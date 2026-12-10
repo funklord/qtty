@@ -449,8 +449,10 @@ would have nothing behind it.
 
 Qt's layouts mirror themselves, and qtty follows for the handful of
 controls it positions rather than lays out: a progress bar fills from the
-right, a scroll bar's thumb and a spin box's step arrows change side, and
-a tool button's menu arrow moves to the left of its label. A `QLabel` is
+right, a scroll bar's thumb and a spin box's step arrows change side, a
+tool button's menu arrow moves to the left of its label, and a menu has its
+labels at the right, its shortcuts at the left, and its submenu arrows
+pointing the way they open. A `QLabel` is
 **not** mirrored -- that is Qt's own behaviour, measured against plain Qt
 with Fusion, and not a gap here.
 

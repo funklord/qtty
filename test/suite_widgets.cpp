@@ -12,6 +12,7 @@
 #include <QDataWidgetMapper>
 #include <cstdio>
 #include <functional>
+#include <memory>
 
 using namespace Qtty;
 
@@ -54,6 +55,17 @@ static QPoint findText(const CellBuffer &b, const QString &s) {
 		}
 	}
 	return {-1, -1};
+}
+
+// An item as a list in a popup draws it, with the border it stands beside.
+// Qt 5 gives such a list its older QItemDelegate, which draws a row without
+// asking the style, so there it has no indent.
+static QString popup_item(const char *name) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+	return QStringLiteral("\u2502 ") + QLatin1String(name);
+#else
+	return QStringLiteral("\u2502") + QLatin1String(name);
+#endif
 }
 
 static void show(QWidget &w, int cols, int rows) {
@@ -3390,6 +3402,210 @@ int suite_widgets() {
 			      "letter");
 			CHECK(marked(QLatin1Char('&') + marhaba) == QStringLiteral("\uFEE3"),
 			      "and an Arabic label's first letter at the right, where it is");
+
+			// TYPING INTO IT. Qt hangs a tick on the caret beside right-to-
+			// left text, two short lines that became a rule over whatever
+			// stood in the caret's cell, and hands a selection over as a
+			// path, which took a cell too many at each end.
+			{
+				QWidget win;
+				auto *v = new QVBoxLayout(&win);
+				v->setContentsMargins(0, 0, 0, 0);
+				auto *edit = new QLineEdit(QStringLiteral("abc ") + marhaba
+				                           + QStringLiteral(" xy"));
+				v->addWidget(edit);
+				v->addStretch();
+				show(win, 20, 3);
+				edit->setFocus();
+				InputRouter router(&win);
+				set_focus_widget(edit);
+				const QString whole = QStringLiteral("[abc ") + marhaba_cells
+				    + QStringLiteral(" xy      ]");
+				QString spoiled, carets;
+				int field_row = 0;
+				for (int at = 0; at <= 12; ++at) {
+					edit->setCursorPosition(at);
+					Compositor c(&win, &router);
+					CellBuffer b(20, 3);
+					c.compose(b);
+					const auto cell = c.cursor_cell();
+					// The field's own row: windows this suite left standing
+					// put a strip above it.
+					field_row = cell ? cell->y() : 0;
+					if (b.to_text().split(QLatin1Char('\n')).value(field_row) != whole)
+						spoiled += QString::number(at) + QLatin1Char(' ');
+					// Where the scripts meet there are two places that are
+					// both right, and Qt 5 and Qt 6 choose differently.
+					if (cell && at != 4 && at != 9)
+						carets += QString::number(cell->x()) + QLatin1Char(' ');
+				}
+				CHECK(spoiled.isEmpty(),
+				      "a caret beside Arabic leaves the text as it is, at "
+				      "every position in the field");
+				CHECK(carets == QStringLiteral("1 2 3 4 9 8 7 6 11 12 13 "),
+				      "and walks right to left through the word and left to "
+				      "right around it");
+				// AND WITHOUT ANY ARABIC, WHEREVER THE TEXT IS ALIGNED. Qt
+				// insets it from the edge it is aligned to, so a right-
+				// aligned number's caret stood a cell before where typing
+				// went, and a click landed after the digit it was on.
+				QString adrift;
+				for (const Qt::Alignment align : { Qt::AlignLeft,
+				                                   Qt::AlignRight,
+				                                   Qt::AlignHCenter }) {
+					edit->setText(QStringLiteral("12345"));
+					edit->setAlignment(align);
+					for (int at = 0; at <= 5; ++at) {
+						edit->setCursorPosition(at);
+						Compositor c(&win, &router);
+						CellBuffer b(20, 3);
+						c.compose(b);
+						const auto cell = c.cursor_cell();
+						const int from = cell ? int(
+						    b.to_text().split(QLatin1Char('\n'))
+						        .value(cell->y()).indexOf(QLatin1Char('1'))) : -1;
+						if (!cell || cell->x() != from + at) {
+							adrift += QStringLiteral("caret %1 ").arg(at);
+							continue;
+						}
+						edit->setCursorPosition(5 - at);
+						Qtty::test::click(router,
+						                  QPoint(from + at, cell->y()));
+						if (edit->cursorPosition() != at)
+							adrift += QStringLiteral("click %1 ").arg(at);
+					}
+				}
+				CHECK(adrift.isEmpty(),
+				      adrift.isEmpty()
+				          ? "a caret stands before its character and a click "
+				            "lands on it, in text aligned left, right or centre"
+				          : qPrintable(QStringLiteral("a caret or a click is a "
+				                                      "cell off its character: ")
+				                       + adrift));
+				edit->setText(QStringLiteral("abc ") + marhaba
+				              + QStringLiteral(" xy"));
+				edit->setAlignment(Qt::AlignLeft);
+				edit->setSelection(2, 4);       // "c", a space, two letters
+				Compositor c(&win, &router);
+				CellBuffer b(20, 3);
+				c.compose(b);
+				QString reversed;
+				for (int x = 0; x < 20; ++x)
+					if (b.at(x, field_row).attrs & Attr::Reverse)
+						reversed += QString::number(x) + QLatin1Char(' ');
+				CHECK(reversed == QStringLiteral("3 4 8 9 "),
+				      "a selection across the two scripts reverses exactly the "
+				      "selected characters' cells");
+			}
+
+			// THE CONTROLS THEMSELVES, mirrored: what a list of names kept
+			// missing, so each is drawn both ways and compared whole. A
+			// closable tab lost its title's first letter to the button, a
+			// heading stood at the far side of its column, and a menu was
+			// not mirrored at all.
+			{
+				const auto both = [&](const std::function<QWidget *()> &make,
+				                      int cols, int rows, int row) {
+					QStringList out;
+					for (const Qt::LayoutDirection d : { Qt::LeftToRight,
+					                                     Qt::RightToLeft }) {
+						QApplication::setLayoutDirection(d);
+						const std::unique_ptr<QWidget> w(make());
+						out += row_of(*w, cols, rows, row);
+					}
+					QApplication::setLayoutDirection(Qt::LeftToRight);
+					return out.join(QLatin1Char('\n'));
+				};
+				const auto menu = [] {
+					auto *m = new QMenu;
+					m->addAction(QStringLiteral("&Open"))
+					    ->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_O));
+					auto *wrap = m->addAction(QStringLiteral("Wrap"));
+					wrap->setCheckable(true);
+					wrap->setChecked(true);
+					m->addMenu(QStringLiteral("Export"));
+					return m;
+				};
+				// At its own width, which differs by two cells between Qt 5
+				// and Qt 6.
+				int wide = 0;
+				{
+					const std::unique_ptr<QMenu> m(menu());
+					m->ensurePolished();
+					wide = m->sizeHint().width() / cw;
+				}
+				const auto line = [wide](const char16_t *left,
+				                         const char16_t *right) {
+					const QString a = QString::fromUtf16(left),
+					              b = QString::fromUtf16(right);
+					return a + QString(qMax(0, wide - int(a.size() + b.size())),
+					                   QLatin1Char(' ')) + b;
+				};
+				const auto pair = [](const QString &ltr, const QString &rtl) {
+					return ltr + QLatin1Char('\n') + rtl;
+				};
+				CHECK(both(menu, wide, 5, 1)
+				          == pair(line(u"\u2502   Open", u"Ctrl+O \u2502"),
+				                  line(u"\u2502 Ctrl+O", u"Open   \u2502"))
+				      && both(menu, wide, 5, 2)
+				          == pair(line(u"\u2502 \u2713 Wrap", u"\u2502"),
+				                  line(u"\u2502", u"Wrap \u2713 \u2502"))
+				      && both(menu, wide, 5, 3)
+				          == pair(line(u"\u2502   Export", u"\u25B8\u2502"),
+				                  line(u"\u2502\u25C2", u"Export   \u2502")),
+				      "a menu runs right to left whole: its marks and labels "
+				      "at the right, its shortcuts and submenu arrows at the "
+				      "left");
+				const auto closable = [] {
+					auto *t = new QTabBar;
+					t->setTabsClosable(true);
+					t->addTab(QStringLiteral("One"));
+					return t;
+				};
+				CHECK(both(closable, 12, 1, 0) == QStringLiteral(
+				          "[One      \u2715]\n[\u2715      One]"),
+				      "a closable tab's button is at the other end from its "
+				      "title, not over the title's first letter");
+				const auto tree = [] {
+					auto *t = new QTreeWidget;
+					t->setHeaderLabel(QStringLiteral("Name"));
+					auto *folder = new QTreeWidgetItem(
+					    t, { QStringLiteral("folder") });
+					new QTreeWidgetItem(folder, { QStringLiteral("file") });
+					return t;
+				};
+				CHECK(both(tree, 20, 5, 2) == QStringLiteral(
+				          "\u2502 \u25B8 folder         \u2502\n"
+				          "\u2502         folder \u25C2 \u2502"),
+				      "a tree's expander stands beside its label and points at "
+				      "what it would open");
+				const auto table = [] {
+					auto *t = new QTableWidget(1, 3);
+					t->setHorizontalHeaderLabels({ QStringLiteral("Net"),
+					    QStringLiteral("Via"), QStringLiteral("Cost") });
+					t->setItem(0, 0, new QTableWidgetItem(QStringLiteral("a")));
+					t->setItem(0, 1, new QTableWidgetItem(
+					                     QStringLiteral("192.0.2.7")));
+					t->setItem(0, 2, new QTableWidgetItem(QStringLiteral("200")));
+					t->verticalHeader()->hide();
+					t->horizontalHeader()->setSectionResizeMode(
+					    QHeaderView::Stretch);
+					t->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+					return t;
+				};
+				CHECK(both(table, 25, 4, 1) == QStringLiteral(
+				          "\u2502 Net     Via    Cost   \u2502\n"
+				          "\u2502   Cost    Via     Net \u2502"),
+				      "a heading nobody aligned is at the side its column's "
+				      "data starts from");
+				// 230 pixels for three columns: sections of 77, 77 and 76,
+				// none of them on the grid.
+				CHECK(both(table, 25, 4, 2).section(QLatin1Char('\n'), 0, 0)
+				          .contains(QRegularExpression(
+				              QStringLiteral("192\\.0\u2026[ \u2502]200"))),
+				      "and two columns stretched off the grid keep a cell "
+				      "between their text");
+			}
 
 			// THE ORDER ITSELF, AGAINST QT'S. A style's text is ordered by
 			// qtty's own UAX #9 and a QLabel's by Qt's, so the two are
@@ -9046,8 +9262,8 @@ int suite_widgets() {
 			// frame below the last row, so the list belongs ABOVE the
 			// field -- where it covers those rows, so each name appears
 			// once, inside the list's frame.
-			const QVector<int> client = rows_of(screen, QStringLiteral("\u2502 client"));
-			const QVector<int> server = rows_of(screen, QStringLiteral("\u2502 server"));
+			const QVector<int> client = rows_of(screen, popup_item("client"));
+			const QVector<int> server = rows_of(screen, popup_item("server"));
 			CHECK(field.size() == 1 && client.size() == 1 && server.size() == 1
 			          && client.first() < server.first()
 			          && server.first() < field.first(),
@@ -9180,9 +9396,9 @@ int suite_widgets() {
 			};
 			const int field = row_with(QStringLiteral("[client"));
 			const bool placed = field > 0
-			    && row_with(QStringLiteral("\u2502 client")) == field + 2
-			    && row_with(QStringLiteral("\u2502 server")) == field + 3
-			    && row_with(QStringLiteral("\u2502 broadcast")) == field + 4
+			    && row_with(popup_item("client")) == field + 2
+			    && row_with(popup_item("server")) == field + 3
+			    && row_with(popup_item("broadcast")) == field + 4
 			    && field + 5 < lines.size()
 			    && lines.at(field + 1).contains(QChar(0x250c))
 			    && lines.at(field + 5).contains(QChar(0x2514));

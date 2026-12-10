@@ -21,6 +21,7 @@
 #include <QFocusEvent>
 #include <QStatusTipEvent>
 #include <QAction>
+#include <QFileDialog>
 #include <QFontDatabase>
 #include <QLayout>
 #include <dlfcn.h>
@@ -3129,7 +3130,9 @@ void GridStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPai
 		case PE_IndicatorBranch: {                    // tree expanders (section 17.2)
 			QString g = QStringLiteral(" ");
 			if (opt->state & State_Children)
-				g = (opt->state & State_Open) ? QStringLiteral("▾") : QStringLiteral("▸");
+				g = (opt->state & State_Open) ? QStringLiteral("▾")
+				  : opt->direction == Qt::RightToLeft ? QStringLiteral("◂")
+				                                      : QStringLiteral("▸");
 			// AND IT CARRIES ITS ROW'S SELECTION. It took with_state() alone,
 			// which is Dim and nothing else, so on a selected row every cell
 			// was reversed except this one -- measured on a tree whose top
@@ -3163,7 +3166,11 @@ void GridStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPai
 			// fix.
 			Attrs a = with_state(opt);
 			if (opt->state & State_Selected) a |= Attr::Reverse;
-			dev->buffer().text(c.right(), c.top(), g, Color(), Color(), a);
+			// Beside the label, which is the other end of the branch when the
+			// tree runs right to left.
+			dev->buffer().text(opt->direction == Qt::RightToLeft
+			                       ? c.left() : c.right(),
+			                   c.top(), g, Color(), Color(), a);
 			return;
 		}
 		case PE_IndicatorTabClose: {
@@ -3472,7 +3479,16 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// was in the option all along. A recorded limitation whose
 				// stated cause is false is worse than an unrecorded one,
 				// because it tells the next reader not to look.
-				int label_at = c.left() + 1;
+				// FROM THE LEADING EDGE, so a menu that runs right to left has
+				// its marks and labels at the right, its shortcuts and its
+				// submenu arrows at the left, and the arrow pointing the way
+				// the submenu opens. Offsets until each is written: `at` is
+				// where a piece of that width lands.
+				const auto at = [&](int offset, int cells) {
+					return leading_edge(c.left(), c.right(), offset, cells,
+					                    opt->direction);
+				};
+				int label_at = 1;
 				if (mi->checkType == QStyleOptionMenuItem::NotCheckable
 				    && mi->menuHasCheckableItems)
 					label_at += 2;
@@ -3482,7 +3498,7 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 					const QString mark = !mi->checked ? QStringLiteral(" ")
 					                   : one_of       ? QStringLiteral("•")
 					                                  : QStringLiteral("✓");
-					dev->buffer().text(label_at, c.top(), mark, Color(), Color(), la);
+					dev->buffer().text(at(label_at, 1), c.top(), mark, Color(), Color(), la);
 					label_at += 2;
 				}
 				const QStringList parts = mi->text.split(QLatin1Char('\t'));
@@ -3507,7 +3523,7 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// reads as a complete item called "Save" rather than a
 				// truncated one. A menu that lies about which command it is
 				// offering is worse than one that elides.
-				int last = c.right();
+				int last = c.width() - 1;
 				if (mi->menuItemType == QStyleOptionMenuItem::SubMenu) --last;
 				// The shortcut is dropped rather than allowed to take the
 				// whole row. Reserving room for it can leave the label a
@@ -3525,22 +3541,27 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				}
 				const QString shown = elide_to_cells(label,
 				                                     last - label_at + 1);
-				dev->buffer().text(label_at, c.top(), shown,
+				const int label_x = at(label_at, text_cells(shown));
+				dev->buffer().text(label_x, c.top(), shown,
 				                   Color(), Color(), la, opt->direction);
 				// The mnemonic, underlined -- and it is a working key here,
 				// not decoration: measured, pressing 'o' in an open menu
 				// carrying "&Open" triggers it. After the write, because
 				// writing a run sets each cell's attributes; guarded
 				// against the elision having cut the marked letter off.
-				mark_mnemonic(dev, label_at, c.top(), shown, label, mn,
+				mark_mnemonic(dev, label_x, c.top(), shown, label, mn,
 				              opt->direction);
 				if (room_for_shortcut) {              // right-aligned shortcut
 					const QString sc = parts[1];
-					dev->buffer().text(c.right() - sc.size(), c.top(), sc,
+					dev->buffer().text(at(c.width() - 1 - int(sc.size()),
+					                      int(sc.size())), c.top(), sc,
 					                   Color(), Color(), la | Attr::Dim);
 				}
 				if (mi->menuItemType == QStyleOptionMenuItem::SubMenu)
-					dev->buffer().text(c.right(), c.top(), QStringLiteral("▸"),
+					dev->buffer().text(at(c.width() - 1, 1), c.top(),
+					                   opt->direction == Qt::RightToLeft
+					                       ? QStringLiteral("◂")
+					                       : QStringLiteral("▸"),
 					                   Color(), Color(), a);
 				return;
 			}
@@ -3879,7 +3900,8 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// terminal user who has met one in a tree has met this.
 				const bool open = opt->state & State_Selected;
 				const QString mark = open ? QStringLiteral("\u25be")
-				                          : QStringLiteral("\u25b8");
+				    : opt->direction == Qt::RightToLeft
+				        ? QStringLiteral("\u25c2") : QStringLiteral("\u25b8");
 				const QString label =
 				    elide_to_cells(strip_mnemonic(tb->text),
 				                   qMax(0, c.width() - 2));
@@ -3889,9 +3911,17 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// stop, so it needs to say when it has the keys.
 				Attrs a = open ? Attrs(Attr::Reverse) : Attrs();
 				const Attrs ta = label_attrs(opt, w, a | focus_attrs(w));
-				dev->buffer().text(c.left(), c.top(), mark + QLatin1Char(' '),
+				const int label_x = leading_edge(c.left(), c.right(), 2,
+				                                 text_cells(label),
+				                                 opt->direction);
+				dev->buffer().text(leading_edge(c.left(), c.right(), 0, 1,
+				                                opt->direction),
+				                   c.top(), mark, Color(), Color(), ta);
+				dev->buffer().text(leading_edge(c.left(), c.right(), 1, 1,
+				                                opt->direction),
+				                   c.top(), QStringLiteral(" "),
 				                   Color(), Color(), ta);
-				dev->buffer().text(c.left() + 2, c.top(), label,
+				dev->buffer().text(label_x, c.top(), label,
 				                   Color(), Color(), ta, opt->direction);
 				// AND THE MNEMONIC UNDERLINED, which matters more here than
 				// on a menu item. A section header is Qt::NoFocus and in
@@ -3905,7 +3935,7 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// Offset by the two cells the mark and its space take, and
 				// guarded against the elide having cut the letter off, which
 				// is the same shape CE_MenuItem and the tool button use.
-				mark_mnemonic(dev, c.left() + 2, c.top(), label,
+				mark_mnemonic(dev, label_x, c.top(), label,
 				              strip_mnemonic(tb->text),
 				              mnemonic_index(tb->text), opt->direction);
 				return;
@@ -4024,7 +4054,13 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				const Qt::Alignment hal =
 				    QStyle::visualAlignment(opt->direction, h->textAlignment);
 				int at = from;
-				if (hal & Qt::AlignRight)
+				// A heading nobody aligned is centred by Qt and led by the
+				// edge its column starts at here, which is the right one when
+				// the table runs that way: read as "not right", it stood at
+				// the far side of its column from the data.
+				if ((hal & Qt::AlignRight)
+				    || (opt->direction == Qt::RightToLeft
+				        && !(hal & Qt::AlignLeft)))
 					at = from + room - fits;
 				dev->buffer().text(at, c.top(), label, Color(), Color(),
 				                   label_attrs(opt, w, Attr::Bold),
@@ -4106,10 +4142,18 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				}
 				dev->buffer().text(c.left(), c.top(), QStringLiteral("["),
 				                   Color(), Color(), la);
-				const int after = c.left() + 1
-				    + dev->buffer().text(c.left() + 1, c.top(), inner,
-				                         Color(), Color(), la, opt->direction);
-				dev->buffer().text(after, c.top(), pad + QLatin1Char(']'),
+				// The spare cells hold the close button, which Qt puts at the
+				// trailing end: on the left when the bar runs right to left,
+				// where it was drawn over the title's first letter.
+				const int title_at = c.left() + 1
+				    + (opt->direction == Qt::RightToLeft ? int(pad.size()) : 0);
+				const int pad_at = opt->direction == Qt::RightToLeft
+				    ? c.left() + 1 : title_at + text_cells(inner);
+				dev->buffer().text(title_at, c.top(), inner, Color(), Color(),
+				                   la, opt->direction);
+				dev->buffer().text(pad_at, c.top(), pad, Color(), Color(), la);
+				dev->buffer().text(c.left() + 1 + qMax(room, text_cells(inner)),
+				                   c.top(), QStringLiteral("]"),
 				                   Color(), Color(), la);
 				// THE MNEMONIC, underlined, but only while the key
 				// answers. 8.37 recorded a tab's letter as doing nothing
@@ -4133,7 +4177,7 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// letter for is one of the others.
 				const int mn = keyboard_conventions()
 				               ? mnemonic_index(t->text) : -1;
-				mark_mnemonic(dev, c.left() + 1, c.top(), inner,
+				mark_mnemonic(dev, title_at, c.top(), inner,
 				              strip_mnemonic(t->text), mn, opt->direction);
 				return;
 			}

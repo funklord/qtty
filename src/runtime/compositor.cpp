@@ -1541,7 +1541,14 @@ void Compositor::compose(CellBuffer &out) {
 			           + owner->mapTo(cursor_layer,
 			                          QPoint(cr.x() + cr.width() / 2 + adrift,
 			                                 cr.y() + cr.height() / 2));
-			QPoint cell(g.x() / cw, g.y() / ch);
+			// ROUNDED ACROSS, as the text is. The engine puts a run in the
+			// cell nearest its pixel, and Qt insets a field's text by two
+			// pixels from whichever edge it is aligned to: 12 for a
+			// left-aligned one, which either rounding calls cell 1, and
+			// 138 for a right-aligned one, drawn from cell 14 while the
+			// caret before its first digit stood on cell 13. A caret is
+			// the boundary BEFORE a character, so down is still a floor.
+			QPoint cell(qRound(g.x() / double(cw)), g.y() / ch);
 			if (cell.x() >= 0 && cell.y() >= 0
 			    && cell.x() < out.cols() && cell.y() < out.rows()) {
 				cursor_ = cell;

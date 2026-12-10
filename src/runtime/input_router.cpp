@@ -18,6 +18,7 @@
 #include <QShortcut>
 #include "../qt_compat.h"
 #include "../cell_geometry.h"
+#include "../core/bidi.h"
 
 namespace Qtty {
 
@@ -3305,20 +3306,32 @@ static int text_x_for_cell(QWidget *target, const QPoint &pos) {
 	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
 	const QFontMetrics fm(target->font());
 	const QRect cr = where.toRect();
+	// RIGHT-TO-LEFT TEXT has no origin to count from, so the click is only
+	// put where the text's pixels are: the cell's, shifted as the caret's
+	// own pixel is from the cell it is drawn in, and left of a letter's
+	// middle, so that the caret lands on the cell that was clicked.
+	if (has_right_to_left(text)) {
+		const int caret = cr.x() + cr.width() / 2;
+		return pos.x() / cw * cw + caret - qRound(caret / double(cw)) * cw
+		     + cw * 3 / 10;
+	}
 	const int origin = cr.x() + cr.width() / 2
 	                 - fm.horizontalAdvance(text.left(qMax(0, at.toInt())));
 	if (origin < 0) return pos.x();
 	if (pos.y() / ch != (cr.y() + cr.height() / 2) / ch) return pos.x();
-	if (pos.x() < origin) return pos.x();
+	// In cells and not in pixels, the cell the text is DRAWN from being the
+	// nearest to its origin: a right-aligned field's is the next one along.
+	const int first = qRound(origin / double(cw));
+	if (pos.x() / cw < first) return pos.x();
 	// Which cell of the text was clicked, counted in cells from the cell
 	// the text starts in rather than from its pixel, so a sub-cell inset
 	// cannot shift the count.
-	const int k = pos.x() / cw - origin / cw;
+	const int k = pos.x() / cw - first;
 	int cells = 0, px = origin;
 	for (const QString &cl : to_clusters(text)) {
 		const int w = cluster_width(cl);
 		const int adv = fm.horizontalAdvance(cl);
-		if (cells + w > k) return px + adv / 2;
+		if (cells + w > k) return px + qMax(0, adv / 2 - 1);
 		cells += w;
 		px += adv;
 	}

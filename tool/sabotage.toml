@@ -27,7 +27,7 @@
 name = "text runs at the same origin are consecutive"
 file = "src/render/cell_paint.cpp"
 find = "\tif (same_line && q.x() > last_x_ && col < last_end_col_)"
-into = "\tif (same_line && q.x() >= last_x_ && col < last_end_col_)"
+into = "\tif (row == last_row_ && q.x() >= last_x_ && col < last_end_col_)"
 count = 1
 check = "selecting a field's text does not draw it twice"
 
@@ -90,8 +90,8 @@ check = "a framed list two rows tall shows it too"
 [[sabotage]]
 name = "the probe's budget is charged only while the terminal is silent"
 file = "src/backend/ansi/term_caps.cpp"
-find = "\t\tbuf.append(chunk, int(got));\n\t\tif (!caps_complete(buf)) continue;"
-into = "\t\tbuf.append(chunk, int(got));\n\t\tclock.start();\n\t\tif (!caps_complete(buf)) continue;"
+find = "\t\tbuf.append(chunk, int(got));\n\t}\n\tif (raw) *raw = buf;"
+into = "\t\tbuf.append(chunk, int(got));\n\t\tclock.start();\n\t}\n\tif (raw) *raw = buf;"
 count = 1
 check = "a probe honours its timeout while bytes keep arriving"
 
@@ -971,8 +971,8 @@ check = "Down moves to the next control"
 [[sabotage]]
 name = "Ctrl+PageDown does not step the tabs"
 file = "src/runtime/input_router.cpp"
-find = "\t\t\t\ttabs->setCurrentIndex((tabs->currentIndex() + step + n) % n);"
-into = "\t\t\t\t;"
+find = "\t\t\ttabs->setCurrentIndex((tabs->currentIndex() + step + n) % n);"
+into = "\t\t\t(void)step; (void)n;"
 count = 1
 check = "Ctrl+PageDown and Ctrl+PageUp step through the tabs"
 
@@ -1870,8 +1870,8 @@ check = "a right-aligned column lines its digits up"
 # reads as a right-aligned body under a left-aligned title. 8.141.
 name = "a heading ignores the alignment its column was given"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\t\tif (hal & Qt::AlignRight)\n\t\t\t\t\tat = from + room - fits;"
-into = "\t\t\t\tif (false)\n\t\t\t\t\tat = from + room - fits;"
+find = "\t\t\t\tif ((hal & Qt::AlignRight)\n"
+into = "\t\t\t\tif (false\n"
 count = 1
 check = "a right-aligned heading ends where its right-aligned data does"
 
@@ -3278,8 +3278,8 @@ check = "and the later placement wins when z agrees with the order"
 # written -- while no placement ever states one. 8.235.
 name = "kitty placements all go out at depth zero"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t\t\t\tout += encode_kitty_image(id, for_terminal(img), ci.z);\n\t\t\t\t\tif (!whole) out += kitty_place(id, ci.z, src);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, ci.z, whole ? QRect() : src);"
-into = "\t\t\t\t\tout += encode_kitty_image(id, for_terminal(img));\n\t\t\t\t\tif (!whole) out += kitty_place(id, 0, src);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, 0, whole ? QRect() : src);"
+find = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()), ci.z);\n\t\t\t\t\tif (!whole) out += kitty_place(id, ci.z, src);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, ci.z, src);"
+into = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()));\n\t\t\t\t\tif (!whole) out += kitty_place(id, 0, src);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, 0, src);"
 count = 1
 check = "each kitty placement states its own z on the wire"
 
@@ -3292,8 +3292,8 @@ check = "each kitty placement states its own z on the wire"
 # z, which is why the check that catches this counts them. 8.235.
 name = "a kitty upload displays before it is told its depth"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "out += encode_kitty_image(id, for_terminal(img), ci.z);"
-into = "out += encode_kitty_image(id, for_terminal(img));"
+find = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()), ci.z);\n"
+into = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()));\n"
 count = 1
 check = "on the upload that displays it and on the re-place"
 
@@ -3305,8 +3305,8 @@ check = "on the upload that displays it and on the re-place"
 # Every ordering check above stays green under this one. 8.235.
 name = "a frame whose only change is a z compares equal"
 file = "include/qtty/cell.h"
-find = "\t\treturn identity() == o.identity() && cell_rect == o.cell_rect\n\t\t    && z == o.z\n"
-into = "\t\treturn identity() == o.identity() && cell_rect == o.cell_rect\n"
+find = "\t\t    && z == o.z && drawn_px() == o.drawn_px()\n"
+into = "\t\t    && drawn_px() == o.drawn_px()\n"
 count = 1
 check = "and the frame gate still calls that a different frame"
 
@@ -4782,8 +4782,8 @@ check = "a spell-check squiggle marks the word it is under"
 # a separate entry. 8.279.
 name = "a wave's fill is not folded into the underline"
 file = "src/render/cell_paint.cpp"
-find = "\tif (thin) {\n\t\tconst QRectF m = xf_.mapRect(rn).translated(dev_->origin);\n\t\tconst qreal mid = m.center().y();"
-into = "\tif (false) {\n\t\tconst QRectF m = xf_.mapRect(rn).translated(dev_->origin);\n\t\tconst qreal mid = m.center().y();"
+find = "\t\tif (fold_into_underline(QPointF(m.left(), mid),"
+into = "\t\tif (false && fold_into_underline(QPointF(m.left(), mid),"
 count = 1
 check = "a spell-check squiggle marks the word it is under"
 
@@ -8097,8 +8097,8 @@ check = "and it is bare without them, a mark for a key that does nothing being w
 # And it is not marked at all, so a key that works is invisible. 8.493.
 name = "a tab's mnemonic is never marked"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\t\tmark_mnemonic(dev, c.left() + 1, c.top(), inner,"
-into = "\t\t\t\tif (false) mark_mnemonic(dev, c.left() + 1, c.top(), inner,"
+find = "\t\t\t\tmark_mnemonic(dev, title_at, c.top(), inner,"
+into = "\t\t\t\tif (false) mark_mnemonic(dev, title_at, c.top(), inner,"
 count = 1
 check = "a tab's mnemonic letter is underlined under the keyboard conventions, which is when Alt and that letter reach it"
 
@@ -10058,3 +10058,140 @@ find = "\tconst int cell = cell_of_index(shown, full, index, direction);"
 into = "\tconst int cell = index < shown.size() ? index : -1; (void)full; (void)direction;"
 count = 1
 check = "a mnemonic after wide characters is underlined on its own letter"
+
+# Qt's direction tick on a bidi caret drawn as a rule again.
+[[sabotage]]
+name = "a bidi caret's tick is drawn"
+file = "src/render/cell_paint.cpp"
+find = "\t\tif (qAbs(a.x() - caret_.x()) < 0.5 && qAbs(b2.x() - a.x()) <= 2"
+into = "\t\tif (false && qAbs(a.x() - caret_.x()) < 0.5 && qAbs(b2.x() - a.x()) <= 2"
+count = 1
+check = "a caret beside Arabic leaves the text as it is, at every position in the field"
+
+# A selection's path filled by the scanline, every cell it touches.
+[[sabotage]]
+name = "a path of rectangles is filled by coverage"
+file = "src/render/cell_paint.cpp"
+find = "\t\t} else if (separate_rects(path, xf_, &rects)) {"
+into = "\t\t} else if (false && separate_rects(path, xf_, &rects)) {"
+count = 1
+check = "a selection across the two scripts reverses exactly the selected characters' cells"
+
+# The size a picture was drawn at forgotten, so one at the terminal's
+# resolution is scaled a second time. 8.788.
+[[sabotage]]
+name = "a placement forgets the size it was drawn at"
+file = "src/render/cell_paint.cpp"
+find = "\ttiled.drawn = xf_.mapRect(r).size().toSize().expandedTo(QSize(1, 1));"
+into = ""
+count = 1
+check = "a placement carries the size it was drawn at, which is not the pixmap's own"
+
+# The same at the other end: the sixel tier scales by the pixmap's size.
+[[sabotage]]
+name = "a sixel picture is scaled by its own size"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tconst QSize px = drawn.isValid() ? drawn : img;"
+into = "\tconst QSize px = img; (void)drawn;"
+count = 1
+check = "while one already at the terminal's resolution is not scaled a second time"
+
+# A combo box's page steps by Ctrl+PageDown, and its tab page stays. 8.788.
+[[sabotage]]
+name = "a combo box keeps Ctrl+PageDown"
+file = "src/runtime/input_router.cpp"
+find = "\tif (page_keys_ignore_ctrl(target) && step_tab()) return;"
+into = ""
+count = 1
+check = "and from a combo box, a spin box, a slider and a calendar, whose values it leaves alone"
+
+# $TMUX believed whatever the terminal calls itself. 8.788.
+[[sabotage]]
+name = "a stale $TMUX is believed"
+file = "src/backend/ansi/term_caps.cpp"
+find = "\tif (s_not_tmux) return false;"
+into = ""
+count = 1
+check = "a terminal that gives another name than tmux's is asked directly, whatever $TMUX says"
+
+# A menu laid out left to right whichever way it runs. 8.789.
+[[sabotage]]
+name = "a menu is not mirrored"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\t\treturn leading_edge(c.left(), c.right(), offset, cells,\n\t\t\t\t\t                    opt->direction);"
+into = "\t\t\t\t\treturn leading_edge(c.left(), c.right(), offset, cells,\n\t\t\t\t\t                    Qt::LeftToRight);"
+count = 1
+check = "a menu runs right to left whole: its marks and labels at the right, its shortcuts and submenu arrows at the left"
+
+# A closable tab's title written where its button goes.
+[[sabotage]]
+name = "a mirrored tab's title starts under its close button"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\t    + (opt->direction == Qt::RightToLeft ? int(pad.size()) : 0);"
+into = "\t\t\t\t    + 0;"
+count = 1
+check = "a closable tab's button is at the other end from its title, not over the title's first letter"
+
+# The expander at the far end of its branch when the tree is mirrored.
+[[sabotage]]
+name = "a mirrored tree's expander stands apart from its label"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\tdev->buffer().text(opt->direction == Qt::RightToLeft\n\t\t\t                       ? c.left() : c.right(),"
+into = "\t\t\tdev->buffer().text(c.right(),"
+count = 1
+check = "a tree's expander stands beside its label and points at what it would open"
+
+# A centred heading, which is every heading nobody aligned, read as not
+# right and so put at the left of a column that starts at the right.
+[[sabotage]]
+name = "a mirrored heading stands at the far side"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\t    || (opt->direction == Qt::RightToLeft\n\t\t\t\t        && !(hal & Qt::AlignLeft)))"
+into = "\t\t\t\t    || false)"
+count = 1
+check = "a heading nobody aligned is at the side its column's data starts from"
+
+# A section's width rounded by itself, so it runs into the next one.
+[[sabotage]]
+name = "two touching sections overlap in cells"
+file = "src/cell_geometry.h"
+find = "\t             qMax(1, qRound((tl.x() + r.width()) / double(cw)) - left),"
+into = "\t             qMax(1, qRound(r.width() / double(cw))),"
+count = 1
+check = "and two columns stretched off the grid keep a cell between their text"
+
+# The file dialog's buttons back to two cells of a tool tip each. 8.790.
+[[sabotage]]
+name = "the file dialog's buttons show their tips"
+file = "src/grid/grid_style.cpp"
+find = "\t\tif (qobject_cast<const QFileDialog *>(w->window())) {"
+into = "\t\tif (false) {"
+count = 1
+check = "every mark the page publishes is the mark the style draws, all of them rather than a sample"
+
+# And their 19 pixels back, so that one of them is drawn over another.
+[[sabotage]]
+name = "a fixed square tool button is left off the grid"
+file = "src/grid/grid_style.cpp"
+find = "\t\t    && width % GridMetrics::cw())"
+into = "\t\t    && false)"
+count = 1
+check = "every mark the page publishes is the mark the style draws, all of them rather than a sample"
+
+# The caret's pixel floored where the text's is rounded. 8.791.
+[[sabotage]]
+name = "a right-aligned field's caret is floored to its cell"
+file = "src/runtime/compositor.cpp"
+find = "\t\t\tQPoint cell(qRound(g.x() / double(cw)), g.y() / ch);"
+into = "\t\t\tQPoint cell(g.x() / cw, g.y() / ch);"
+count = 1
+check = "a caret stands before its character and a click lands on it, in text aligned left, right or centre"
+
+# And the click counted from the floored origin.
+[[sabotage]]
+name = "a click counts from the cell before the text"
+file = "src/runtime/input_router.cpp"
+find = "\tconst int first = qRound(origin / double(cw));"
+into = "\tconst int first = origin / cw;"
+count = 1
+check = "a caret stands before its character and a click lands on it, in text aligned left, right or centre"

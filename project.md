@@ -32,7 +32,7 @@ open there is done, below.
 **Bidi is for Arabic, not Hebrew** (holder, 2026-11-25: "focus on arabic
 etc, we do not support hebrew"), **and Arabic is done, 2026-12-10.** The
 right-to-left code is generic; the checks, the guide and what is promised
-are Arabic's. Four things, each with a sabotage entry:
+are Arabic's. Five things, each with a sabotage entry:
 
 - **Shaping.** `src/core/bidi.cpp` replaces each letter by the presentation
   form its neighbours ask for, the table built from Qt's character data, and
@@ -50,6 +50,12 @@ are Arabic's. Four things, each with a sabotage entry:
 - **A line's runs are laid out together**, `CellPaintEngine::lay_line()`:
   sorted by pixel, set in adjacent cells, kept to the edge they were
   aligned to. A line with no right-to-left run takes the old road.
+
+- **Typing.** Qt hangs a direction tick on the caret beside right-to-left
+  text, which became a rule over the cell the caret stood on, and hands a
+  selection over as a path of rectangles, which the scanline gave a cell too
+  many. The tick is recognised by where it starts, and a path that is only
+  separate upright rectangles is filled as rectangles are.
 
 **A compiler fault is worked around in `lay_line()`.** GCC 14.2 at `-Os`
 with `QT_NO_DEBUG` read a `QVector<int>(n)`'s `size()` back as 0 there, and
@@ -78,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2580 checks, 0 failures (2026-12-10: Arabic). **The duration is 8.54 seconds of user time, taken
+2595 checks, 0 failures (2026-12-10: Arabic). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -1173,15 +1179,10 @@ faith looks like rendered.
 
 An index, because these are recorded where they were found -- scattered
 through a document that has long outgrown reading end to end -- and a
-question nobody can locate is one nobody answers. **One is a defect and the rest are not, and
-none blocks anything**; all but one are decisions that were deliberately
-not taken while working on something else. The exception is 8.749, added
-2026-11-10: a real cached-inset fault whose three remedies each cost
-something, one of them measured to break a guarded case -- so what is
-open there is which price to pay, not whether anything is wrong. It is
-indexed here because this is where a question is looked for, and a
-defect whose fix is a decision is still a question. The sections named carry the measurement
-and the options.
+question nobody can locate is one nobody answers. **None is a defect and
+none blocks anything**: they are decisions that were deliberately not taken
+while working on something else. The sections named carry the measurement and
+the options.
 
 **`doc/design.md` MAY NOW BE CORRECTED WHERE MEASUREMENT FALSIFIES IT.**
 A standing permission from the copyright holder, 2026-11-02. It is narrow
@@ -1251,7 +1252,7 @@ Owned by the copyright holder:
 | **Should a dashed pen render as dashed at all?** Measured 2026-11-02: every `Qt::PenStyle` -- Dash, Dot, DashDot, DashDotDot -- renders cell for cell identically to Solid, so a chart telling series apart by dashing has that removed, which matters most where colour is scarce. **It is a decision rather than a defect, and the direction of the ink is why**: weight and colour ADD to cells drawn anyway, while dashing REMOVES ink, and a twenty-cell line rendered as ten reads as damage rather than style against N2's legible reinterpretation. Both remedies are known -- Unicode's dashed box family, unused here but with no diagonals, so dashing would vanish when a line slopes; or skipping cells, which works at every angle and is about twenty-five lines, threading the dash phase through `stroke_polyline` so it carries across segments. 8.658 | 8.658 |
 | **~~Should qtty say that the DOCUMENTED surface is the supported one?~~ TAKEN on the holder's instruction 2026-11-24: we document what is needed as public surface.** The README now says that the supported API is what it and `doc/keyboard-first.md` name, held by guide-check, and that a need for something undocumented is met by documenting it. The row as it stood: Not the parked question, which was whether to promise API stability; measurement narrowed it. 203 names are declared in the public headers and **87 are named in the documentation** -- 80 when this was measured, plus the five of 8.663 and the two the same passage documents beside them, `Qtty::Color` itself and its `Default` kind -- which `make guide-check` compiles against those headers on every `make check` -- so a documented name cannot be removed without failing our own gate. Of the **44** names that were ever public and are not now, **not one was ever documented**, and 33 of the 44 are a single event, the camelCase-to-snake_case migration of 2026-08-27. So the guarantee a consumer wants already exists mechanically; what is missing is the sentence saying so. That sentence is a statement to other projects -- fuzznet keeps its qtty render test out of its own `make check` for want of it -- and committing this tree to a supported subset is the holder's call, not a recording | 8.662, 8.648 |
 | **~~What does Phase 4's scope become now that the unit is a BINARY rather than a product?~~ TAKEN on the holder's instruction 2026-11-24: qtty targets builds that link Qt, for now and subject to later change.** So netcfgd's libc-only `ncfg tui` is outside qtty's scope rather than a product for it to move, and Phase 4 and G3 count the binaries that link Qt. Said in the README beside the platform scope. The row as it stood: design.md's OQ-4 asks whether any product needs the TUI where QtWidgets cannot be linked, and says a product that does "goes to 13.2 permanently". Its factual half is answered for all three named products (8.664) and the answer does not fit its shape: **netcfgd is both**, deliberately. Its `gui/` links Qt and reaches qtty from production; its `ncfg tui` is in a core whose `NEEDED` list is gated by `make linkage` to libc and the kernel, which no Qt build can meet. So it is not a product to move to the fallback, it is a product with two TUIs on two linkage budgets, one of which qtty can never serve. fuzzypickles states no such constraint and raidcfgd has no TUI. The consolidation goal G3 inherits the same assumption, which is part of why four has been hard to count. What Phase 4 covers, and whether G3's count is of products or of binaries, is the holder's | 8.664, 8.641, design.md 14 |
-| **A frame shown before a layout sized it caches a ten-pixel inset and keeps it.** `QFrame` derives four frame widths from `SE_ShapedFrameContents` and caches them, and Qt never recomputes them on a resize -- so a frame resized under three rows and shown takes the base style's `PM_DefaultFrameWidth` on all four sides and holds a ten-pixel vertical inset where a row is nineteen, permanently. Narrow to reach and silent when reached. The obvious remedy is measured and costs a guarded case: constant insets fail `a popup is a whole number of rows tall`, because the combo popup SIZES itself from the same rectangle while unlaid-out. Three options are costed in the entry and the third -- post a `StyleChange` when a frame is resized onto the grid, leaving every style answer alone -- is unmeasured and the one to cost first | 8.749 |
+| **~~A frame shown before a layout sized it caches a ten-pixel inset and keeps it.~~ FIXED 2026-11-13 by the third option**, which cost nothing: `GridSnap` already watched every resize and re-asks the style at the one moment the cache becomes wrong, a popup excepted. Verified on both Qt versions. Original row: `QFrame` derives four frame widths from `SE_ShapedFrameContents` and caches them, and Qt never recomputes them on a resize -- so a frame resized under three rows and shown takes the base style's `PM_DefaultFrameWidth` on all four sides and holds a ten-pixel vertical inset where a row is nineteen, permanently. Narrow to reach and silent when reached. The obvious remedy is measured and costs a guarded case: constant insets fail `a popup is a whole number of rows tall`, because the combo popup SIZES itself from the same rectangle while unlaid-out. Three options are costed in the entry and the third -- post a `StyleChange` when a frame is resized onto the grid, leaving every style answer alone -- is unmeasured and the one to cost first | 8.749, 8.771, 8.778 |
 
 Owned elsewhere, and signalled rather than fixed here:
 
@@ -63278,14 +63279,9 @@ terminal (`TMUX`, `TMUX_PANE`, `STY`, `TERM_PROGRAM`,
 `TERM_PROGRAM_VERSION`, `KITTY_WINDOW_ID`, `COLORTERM`) before starting
 any, and passes from tmux.
 
-**The same leak reaches a user, and `inside_tmux()` is left as it is.**
-A GUI terminal started from a tmux pane inherits `$TMUX`, and an
-application in it will wrap its graphics for a tmux that is not there.
-`term_caps.cpp` says yes to tmux on `$TMUX` alone, and `$TERM` cannot
-say no: people set tmux's `default-terminal` to an xterm name. Telling
-the two apart needs the terminal's own answer (XTVERSION, or DA3) rather
-than the environment, so this is recorded rather than patched with a
-`$TERM` heuristic.
+**The same leak reached a user, and is closed as of 8.788**: a GUI terminal
+started from a tmux pane inherits `$TMUX`, and an application in it wrapped
+its graphics for a tmux that was not there.
 
 **From Qt, not here, and situ's to work around** (it said so itself): the
 key that opens a delegate editor under `AnyKeyPressed` does not trigger
@@ -63349,3 +63345,129 @@ plain combo a height of one row plus a pixel, and a sabotage entry
 restoring the outward rounding reddens it. 2562 checks, 0 failures. Why
 tmux showed the field a pixel shorter than the snapshot is not known;
 nearest rounding makes the answer the same either way.
+
+### 8.788 Four reports from the inbox, and the leaked `$TMUX` (2026-12-10)
+
+**A picture is scaled by the size it was DRAWN at** (bbq-predictor). Every
+placement was scaled by the terminal's cell over the grid's, whatever size
+the pixmap was, so one rendered at the terminal's resolution was scaled
+twice and covered nine tenths of its cells. `CellImage::drawn` carries the
+painter's target rectangle and the kitty and sixel tiers scale to that; a
+picture in the grid's pixels goes out as before. **Scaling to the cell
+rectangle instead, which the report suggested, was not taken**: an icon or a
+photograph rarely fills its cells exactly, and stretching it to them would
+distort every picture that is right today. Two more cases are right for the
+same reason: a pixmap with a device pixel ratio of 2, and one drawn smaller
+than it is, both of which used to spill past their cells.
+
+**`Ctrl+PageDown` leaves a tab page whose focus is on a combo box** (hull).
+`QComboBox`, `QAbstractSpinBox`, `QAbstractSlider` and a calendar take the
+page keys without reading the modifier, so the chord changed the setting and
+the page stayed. Under the conventions those four give it up to a tab widget
+around them. **A view, a text editor and an application's own widget are
+still asked first**: `Ctrl+PageDown` moves an extended-selection list's
+current item without selecting, and an application may mean anything by it.
+
+**qmake recorded a sibling checkout's headers** where qtty is vendored
+beside `~/src/qtty`, so moving the submodule could rebuild nothing.
+Reproduced with a copy at `app/qtty` and `src.pro` built from
+`app/build/v/src`: 92 of the library's dependencies and all 22 of the
+negotiator's named the sibling, and none after. `qtty.pri` turns
+`depend_includepath` off and names `DEPENDPATH`; **a `.pro` here that adds to
+`INCLUDEPATH` adds the same to `DEPENDPATH`**.
+
+**The README has its pictures**, `doc/screenshot/`, by `make screenshots`:
+one dialog, built by one function, drawn by Qt and by qtty.
+
+**The terminal is asked its name before `$TMUX` is believed.** `CSI > q`
+(XTVERSION) goes out unwrapped when the environment says tmux; tmux answers
+for itself, and any other name means there is none on the line. Measured
+with `$TMUX` stale: XTerm(398), kitty(0.41.1), and tmux 3.5a from inside
+one, all within 13 ms. Silence leaves the environment believed, at the cost
+of one more probe window under a multiplexer that does not know the query.
+
+**For an application, from bbq-predictor's report**: a widget that calls
+`QWidget::render()` on itself inside its own `paintEvent` cannot paint on
+itself afterwards; draw through a function that takes a `QPainter` instead.
+That is Qt's rule and not qtty's.
+
+### 8.789 The controls drawn both ways and compared (2026-12-10)
+
+**8.420 recorded that a list of mirrored controls is evidence about what it
+names and silent about the rest, and then kept a list.** Rendering nineteen
+controls under each direction and setting the two beside each other took one
+probe and found five the list had never named, in a tree that said a mirrored
+layout was done:
+
+- **a menu was not mirrored at all** -- marks, labels, shortcuts and submenu
+  arrows all stood where they stand left to right;
+- **a closable tab lost its title's first letter**, Qt putting the button at
+  the trailing end and the title being written there too;
+- **a heading nobody aligned stood at the far side of its column** from the
+  data. It is centred by Qt and led by the column's edge here, and 8.422 had
+  checked the two explicit alignments;
+- **a tree's expander stood a cell away from its label**, and pointed right;
+- **a tool box's mark** was at the left of a title it opens from the right.
+
+The suite draws four of them both ways and compares the rows whole. A
+`QSpinBox` that shows nothing in a `snapshot_of()` is Qt's: it writes its
+text when it is first shown.
+
+**And one fault that had nothing to do with direction, seen because the
+columns were looked at**: `cells_of_rect()` rounded a rectangle's width by
+itself, so two sections touching at 77 pixels overlapped by a cell, and a
+stretched table read `192.0.…200`. It rounds both edges across now, which
+is what `to_cells()` has always done and changes nothing that is on the grid.
+
+### 8.790 The file dialog's buttons, read rather than counted (2026-12-10)
+
+**The same look, at the compound dialogs.** Twenty-four were rendered and
+read; one had a part no user could. `QFileDialog`'s six navigation buttons
+carry a picture and a tool tip, the tip is what an icon-only button shows
+here, and the dialog fixes each to a square of its own height, so the bar
+read `B…FP…C…L…D…` in every program that opens a file. The suite had
+counted them as labelled, which they were.
+
+**They are marks now**, `◂ ▸ ▴ + ∷ ≡`, by the names Qt gives them and
+only inside a `QFileDialog`, and **a tool button fixed off the grid is
+widened onto it**: six squares of 19 pixels rounded unevenly, one to a
+single cell with its neighbour drawn over it.
+
+**Read and left**: `QColorDialog`'s luminance strip leaves a few rules at
+its edge, and the dock's two borders side by side are 0b's nested-frame row.
+
+### 8.791 A right-aligned field's caret was a cell early (2026-12-10)
+
+**Met by typing Arabic, and Arabic had nothing to do with it.** Qt insets a
+field's text two pixels from the edge it is aligned to. Aligned left that is
+pixel 12 of a ten-pixel cell; aligned right it is 138, which the paint engine
+rounds to cell 14 and the caret's arithmetic floored to 13. So in every
+right-aligned or centred `QLineEdit`, a number field above all, the terminal's
+cursor stood one cell before the insertion point and a click on a digit put
+the caret after it. The caret is rounded as the text is, and a click is
+counted from the cell the text is drawn in.
+
+**The comment above the old line had argued each axis from a left-aligned
+field**, where either rounding gives the same cell, which is why both
+corrections before it (8.488, 8.489) were measured and neither saw this. The
+check asks left, right and centre, at six positions each, caret and click.
+
+### 8.792 Naming the fonts that would do took three minutes (2026-12-10)
+
+**Found because a gate timed out and "the machine is busy" was not taken for
+the answer.** The suite's CPU time was 156 seconds against the 8.5 recorded,
+and 190 of its 219 wall seconds were one line: the sweep that asks every
+installed family whether it could carry the grid. Since 2026-11-24
+`grid_font_problem()` had asked each one for a Chinese glyph, to accept a
+dual-width font, and a glyph a font lacks sends Qt through every fallback it
+has: 37 ms a family, over this machine's 2334.
+
+**It reached a user too.** The same sweep writes the "these pass:" half of
+the startup refusal, and it stops at six, so the wait is as long as it takes
+to meet six that pass.
+
+**A font is asked about itself before it is asked anything that can fall
+back**: only one that is not fixed pitch, has an `M` of its own, and gives
+its `i` the same width can be dual, and only that one is asked for the wide
+glyph. Dropping the second condition alone left 57 seconds, 1831 of the
+families having no Latin letters at all.

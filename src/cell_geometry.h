@@ -490,8 +490,15 @@ inline QRect cells_of_rect(const QRect &r, const QWidget *m, const QPoint &origi
 	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
 	QPoint tl = m ? m->mapTo(m->window(), r.topLeft()) : r.topLeft();
 	tl += origin;
-	return QRect(qRound(tl.x() / double(cw)), qRound(tl.y() / double(ch)),
-	             qMax(1, qRound(r.width() / double(cw))),
+	// ACROSS, BOTH EDGES are rounded and the width is what lies between, so
+	// two rectangles that touch in pixels touch in cells. A table whose
+	// columns stretch has sections off the grid, 77 pixels from x 77, and
+	// rounding the width gave the second column 8 cells from cell 8: its
+	// text ran over the third column's indent and "192.0.2.7" and "200"
+	// read as one value. The two are the same for whatever is on the grid.
+	const int left = qRound(tl.x() / double(cw));
+	return QRect(left, qRound(tl.y() / double(ch)),
+	             qMax(1, qRound((tl.x() + r.width()) / double(cw)) - left),
 	             qMax(1, qRound(r.height() / double(ch))));
 }
 

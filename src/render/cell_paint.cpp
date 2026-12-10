@@ -686,6 +686,7 @@ bool CellPaintEngine::begin(QPaintDevice *pdev) {
 	last_x_ = 0;
 	last_clip_.reset();
 	line_.clear();
+	caret_ = QPointF(-1, -1);
 	underline_bands_.clear();
 	text_bands_.clear();
 	return true;
@@ -1189,13 +1190,15 @@ void CellPaintEngine::lay_line(int row, const std::optional<QRect> &clip) {
 	const int right = clip ? clip->right() + 1 : buf.cols();
 	int taken = std::numeric_limits<int>::min();
 	for (int i = 0; i < order.size(); ) {
+		// One run always, so that the loop ends whatever a transform made
+		// of the positions: nothing is less than a NaN.
 		int j = i, cells = 0;
 		qreal end = line_.at(order.at(i)).x;
-		while (j < order.size() && line_.at(order.at(j)).x - end < cw / 2) {
+		do {
 			end = qMax(end, line_.at(order.at(j)).end);
 			cells += text_cells(line_.at(order.at(j)).text);
 			++j;
-		}
+		} while (j < order.size() && line_.at(order.at(j)).x - end < cw / 2);
 		const qreal start = line_.at(order.at(i)).x;
 		const qreal room_l = start - left * cw, room_r = right * cw - end;
 		const bool starts_right = line_.at(order.at(j - 1)).rtl;
@@ -1232,6 +1235,28 @@ void CellPaintEngine::drawRects(const QRect *r, int n)  { if (segment_sink_) ret
 void CellPaintEngine::drawLines(const QLineF *l, int n) { if (segment_sink_) return; for (int i = 0; i < n; ++i) line(l[i]); }
 void CellPaintEngine::drawLines(const QLine *l, int n)  { if (segment_sink_) return; for (int i = 0; i < n; ++i) line(QLineF(l[i])); }
 
+// Whether a path is nothing but upright rectangles with no two overlapping,
+// and which. Overlapping ones are a hole or a union, which the scanline is
+// for.
+static bool separate_rects(const QPainterPath &path, const QTransform &xf,
+                           QVector<QRectF> *out) {
+	if (xf.type() > QTransform::TxScale || path.elementCount() > 5 * 32)
+		return false;
+	for (const QPolygonF &p : path.toSubpathPolygons(QTransform())) {
+		const QRectF r = p.boundingRect();
+		if (p.size() != 5 || !p.isClosed() || r.isEmpty()) return false;
+		for (int i = 0; i < 4; ++i) {
+			const QPointF d = p.at(i + 1) - p.at(i);
+			if (!qFuzzyIsNull(d.x()) && !qFuzzyIsNull(d.y())) return false;
+			if (qFuzzyIsNull(d.x()) && qFuzzyIsNull(d.y())) return false;
+		}
+		for (const QRectF &had : std::as_const(*out))
+			if (had.intersects(r)) return false;
+		out->append(r);
+	}
+	return !out->isEmpty();
+}
+
 // Solid-brush paths are fills -- this is how QTextLayout paints selection
 // regions (section 17.2) -- and brushless ones are strokes. Both were the
 // bounding rectangle: a fill of the box around the shape, or box() drawn round
@@ -1254,8 +1279,16 @@ void CellPaintEngine::drawPath(const QPainterPath &path) {
 		// nothing where this used to colour a blank cell. Kept on the old road
 		// for exactly that case, which is also the only case where the
 		// bounding rectangle and the shape are the same thing by construction.
+		QVector<QRectF> rects;
 		if (is_thin(path.boundingRect())) {
 			fill_rectf(path.boundingRect());
+		} else if (separate_rects(path, xf_, &rects)) {
+			// A path that IS rectangles is filled as they are, its edges
+			// rounded to cells. Qt spells a selection so as soon as the
+			// line has right-to-left text in it, and the scanline below,
+			// which takes every cell a shape touches, gave it one cell too
+			// many: a field's text starts two pixels into a cell.
+			for (const QRectF &r : std::as_const(rects)) fill_rectf(r);
 		} else {
 			for (const QPolygonF &poly : path.toFillPolygons(xf_))
 				fill_polygon(poly.translated(origin),
@@ -1608,6 +1641,8 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 	// looked exactly like a correctly spelled word.
 	if (thin) {
 		const QRectF m = xf_.mapRect(rn).translated(dev_->origin);
+		if (m.width() <= 2 && m.height() * 2 > GridMetrics::ch())
+			caret_ = m.topLeft();
 		const qreal mid = m.center().y();
 		if (fold_into_underline(QPointF(m.left(), mid),
 		                        QPointF(m.right(), mid)))
@@ -1975,6 +2010,14 @@ void CellPaintEngine::line(const QLineF &l) {
 	{
 		const QPointF a = xf_.map(l.p1()) + QPointF(dev_->origin);
 		const QPointF b2 = xf_.map(l.p2()) + QPointF(dev_->origin);
+		// QTextLayout::drawCursor()'s direction tick: two lines of two
+		// pixels from the caret's own edge, in its top four. Each became a
+		// rule in the caret's cell, so moving through Arabic put a dash
+		// between two words, over the space that was there.
+		if (qAbs(a.x() - caret_.x()) < 0.5 && qAbs(b2.x() - a.x()) <= 2
+		    && qAbs(b2.y() - a.y()) <= 2 && a.y() >= caret_.y()
+		    && a.y() <= caret_.y() + 4)
+			return;
 		if (qFuzzyCompare(a.y(), b2.y())) {
 			for (const QRectF &band : underline_bands_)
 				if (band.contains(QPointF(a.x(), a.y()))

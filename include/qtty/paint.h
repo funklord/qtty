@@ -263,6 +263,9 @@ private:
 		int   band = -1;                        // in text_bands_
 	};
 	QVector<TextRun> line_;
+	// Where the last caret was drawn, in device pixels: beside right-to-left
+	// text Qt hangs a tick on it that says which way typing goes.
+	QPointF caret_{-1, -1};
 	void place_run(TextRun &run, int col, int row,
 	               const std::optional<QRect> &clip);
 	void lay_line(int row, const std::optional<QRect> &clip);
