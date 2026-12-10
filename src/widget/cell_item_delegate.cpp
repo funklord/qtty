@@ -204,7 +204,7 @@ void CellItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
 		    QStyle::visualAlignment(opt.direction, opt.displayAlignment);
 		if (al & Qt::AlignRight)        x = col + budget - width;
 		else if (al & Qt::AlignHCenter) x = col + (budget - width) / 2;
-		buffer.text(x, row, s, fg, bg, attrs);
+		buffer.text(x, row, s, fg, bg, attrs, opt.direction);
 	}
 }
 

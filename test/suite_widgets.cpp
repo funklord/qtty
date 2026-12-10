@@ -2,6 +2,7 @@
 // the widgets_gallery snapshot.
 #include <qtty/qtty.h>
 #include <qtty/delegate.h>
+#include "src/core/bidi.h"
 #include "src/runtime/terminal_owner.h"
 #include "src/standard_icons.h"
 #include <QtWidgets>
@@ -3255,33 +3256,48 @@ int suite_widgets() {
 		}
 
 		// BIDIRECTIONAL TEXT reaches the cells in VISUAL order, as the
-		// Unicode bidirectional algorithm (UAX #9) lays it out. Until
-		// 2026-11-24 each right-to-left run was written in its LOGICAL order,
-		// so Hebrew read back to front, and a right-aligned run lost its last
-		// letter off the edge. Qt's text layout resolves the levels; the
-		// paint engine places each right-to-left run reversed, mirrors its
-		// brackets (L4), and asks the terminal not to reorder it again.
+		// Unicode bidirectional algorithm (UAX #9) lays it out, and Arabic
+		// in its JOINED forms, since the terminal is asked not to reorder
+		// and most terminals do not shape. The expected cells are read off
+		// the Unicode charts, Arabic Presentation Forms-B, and not off
+		// qtty's own table.
 		{
-			const QString hebrew = QString::fromUtf8("\xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d");
-			QString reversed;
-			for (int i = hebrew.size() - 1; i >= 0; --i) reversed += hebrew[i];
+			// "marhaba" and "salaam": meem initial, reh final, hah initial,
+			// beh medial, alef final; and seen initial, the lam-alef ligature
+			// final, meem isolated -- three cells for four letters.
+			const QString marhaba = QStringLiteral("\u0645\u0631\u062D\u0628\u0627");
+			const QString marhaba_cells =
+			    QStringLiteral("\uFE8E\uFE92\uFEA3\uFEAE\uFEE3");
+			const QString salaam = QStringLiteral("\u0633\u0644\u0627\u0645");
+			const QString salaam_cells = QStringLiteral("\uFEE1\uFEFC\uFEB3");
+			const auto row_of = [&](QWidget &w, int cols, int rows, int row) {
+				show(w, cols, rows);
+				CellBuffer b(cols, rows);
+				render_once(w, b);
+				return b.to_text().split(QLatin1Char('\n')).value(row);
+			};
 			const auto first_row = [&](const QString &text, Qt::Alignment align) {
 				QLabel lab(text);
 				if (align) lab.setAlignment(align);
-				lab.setFixedSize(cw * 20, ch);
-				show(lab, 20, 2);
-				CellBuffer b(20, 2);
-				render_once(lab, b);
-				return b.to_text().split(QLatin1Char('\n')).value(0);
+				return row_of(lab, 20, 1, 0);
 			};
-			const QString right = first_row(hebrew, Qt::Alignment());
-			CHECK(right.trimmed() == reversed && right.endsWith(reversed),
-			      "a right-to-left word reaches the cells whole and in visual "
-			      "order, ending at the label's right edge -- its last letter "
-			      "was lost there, Hebrew being narrower in pixels than in cells");
-			const QString left = first_row(hebrew, Qt::AlignLeft | Qt::AlignAbsolute);
-			CHECK(left.startsWith(reversed),
+			const QString right = first_row(marhaba, Qt::Alignment());
+			CHECK(right.trimmed() == marhaba_cells && right.endsWith(marhaba_cells),
+			      "an Arabic word reaches the cells whole, joined and in visual "
+			      "order, ending at the label's right edge");
+			CHECK(first_row(marhaba, Qt::AlignLeft | Qt::AlignAbsolute)
+			          .startsWith(marhaba_cells),
 			      "and whole when it is aligned to the left instead");
+			CHECK(first_row(salaam, Qt::Alignment()).endsWith(salaam_cells)
+			      && text_cells(salaam) == 3,
+			      "a lam and its alef become the one-cell ligature, and the "
+			      "text is counted as the cells it takes");
+			// A mark between two letters does not part them.
+			CHECK(first_row(QStringLiteral("\u0628\u064E\u0628"),
+			                Qt::Alignment()).trimmed()
+			          == QStringLiteral("\uFE90\uFE91\u064E"),
+			      "a vowel mark between two letters leaves them joined, and "
+			      "stays on its own");
 			// L4 measured where no fallback font is involved: an override
 			// makes Latin right-to-left, so every glyph is the grid font's.
 			const QString overridden = first_row(
@@ -3291,20 +3307,119 @@ int suite_widgets() {
 			      "a bracket in right-to-left text is mirrored, so it still "
 			      "opens towards what it encloses");
 
-			// MIXED SCRIPTS ON ONE LINE, PINNED AS MEASURED RATHER THAN AS
-			// WANTED. The order is right -- "abc", a space, then the Hebrew
-			// reversed -- and one letter is still lost. Qt hands the runs over
-			// out of visual order and shapes the Hebrew from a proportional
-			// font, 31 pixels for four cells, so the space run drawn after it
-			// claims the cell where the Hebrew begins. Placing each run as it
-			// arrives cannot settle that; laying a line's runs out together
-			// can, and is the next step (project.md). Meant to be UPDATED.
-			const QString mixed = first_row(hebrew + QStringLiteral(" abc"),
-			                                 Qt::Alignment()).trimmed();
-			CHECK(mixed.size() == 7 && mixed.startsWith(QStringLiteral("abc "))
-			      && reversed.endsWith(mixed.mid(4)),
-			      "mixed-script text is in visual order and one letter short -- "
-			      "pinned as measured until a line's runs are laid out together");
+			// A LINE OF SEVERAL RUNS IS LAID OUT TOGETHER. The second line
+			// is four letters of a script the grid font lacks, 31 pixels
+			// for four cells, which is what one run at a time could not
+			// place: the space drawn after the word took its first cell.
+			CHECK(first_row(marhaba + QStringLiteral(" abc ") + salaam,
+			                Qt::Alignment()).trimmed()
+			          == salaam_cells + QStringLiteral(" abc ") + marhaba_cells,
+			      "a line mixing Arabic and Latin is whole, and reads from the "
+			      "right as its first word asks");
+			const QString narrow =
+			    QStringLiteral("\u05E9\u05DC\u05D5\u05DD");
+			CHECK(first_row(narrow + QStringLiteral(" abc"), Qt::Alignment())
+			          .endsWith(QStringLiteral("abc \u05DD\u05D5\u05DC\u05E9")),
+			      "and so is one whose letters are narrower in pixels than in "
+			      "cells, which lost a letter while runs were placed singly");
+
+			// AND WHAT A STYLE WRITES ITSELF, which Qt never splits into
+			// runs: a button's label went out in logical order, back to
+			// front, while a label beside it was right. The brackets and the
+			// arrow are the control's, and stay where they were.
+			const QString mixed = QStringLiteral("abc ") + marhaba;
+			const QString mixed_cells = QStringLiteral("abc ") + marhaba_cells;
+			{
+				QPushButton button(marhaba);
+				CHECK(row_of(button, 7, 1, 0)
+				          == QLatin1Char('<') + marhaba_cells + QLatin1Char('>'),
+				      "a push button's Arabic label is joined and in visual order");
+				QMenu menu;
+				QPushButton drops(marhaba);
+				drops.setMenu(&menu);
+				CHECK(row_of(drops, 8, 1, 0)
+				          == QLatin1Char('<') + marhaba_cells
+				             + QStringLiteral("\u25BE>"),
+				      "and its menu arrow stays after the label, not inside it");
+				QListWidget list;
+				list.addItem(mixed);
+				CHECK(row_of(list, 20, 3, 1).contains(mixed_cells),
+				      "a list item mixing scripts is in visual order");
+				QTabBar tabs;
+				tabs.addTab(marhaba);
+				CHECK(row_of(tabs, 20, 1, 0).startsWith(
+				          QLatin1Char('[') + marhaba_cells),
+				      "and so is a tab's title");
+				QMenuBar bar;
+				bar.addMenu(marhaba);
+				CHECK(row_of(bar, 20, 1, 0).contains(marhaba_cells),
+				      "and a menu bar's");
+				QTreeWidget tree;
+				tree.setHeaderLabel(mixed);
+				CHECK(row_of(tree, 20, 4, 1).contains(mixed_cells),
+				      "and a heading's");
+			}
+
+			// THE MNEMONIC IS MARKED ON ITS LETTER'S CELL, which its index
+			// in the text is not: two cells before it here for each wide
+			// character, and the other end of the word for Arabic.
+			const auto marked = [&](const QString &title) {
+				QMenuBar bar;
+				bar.addMenu(title);
+				show(bar, 20, 1);
+				CellBuffer b(20, 1);
+				render_once(bar, b);
+				QString out;
+				for (int x = 0; x < 20; ++x)
+					if (b.at(x, 0).attrs & Attr::Underline) out += b.at(x, 0).ch;
+				return out;
+			};
+			CHECK(marked(QStringLiteral("\u6587\u4EF6(&F)"))
+			          == QStringLiteral("F"),
+			      "a mnemonic after wide characters is underlined on its own "
+			      "letter");
+			CHECK(marked(QLatin1Char('&') + marhaba) == QStringLiteral("\uFEE3"),
+			      "and an Arabic label's first letter at the right, where it is");
+
+			// THE ORDER ITSELF, AGAINST QT'S. A style's text is ordered by
+			// qtty's own UAX #9 and a QLabel's by Qt's, so the two are
+			// independent and must agree on every line. A fixed seed, and
+			// strings that mix scripts, digits, brackets and punctuation.
+			const QStringList words = {
+				marhaba, salaam, QStringLiteral("abc"), QStringLiteral("x"),
+				QStringLiteral("12"), QStringLiteral("\u0663\u0664"),
+				QStringLiteral("(ab)"), QStringLiteral("(\u0644\u0627)"),
+				QStringLiteral("-"), QStringLiteral("."), QStringLiteral(","),
+				QStringLiteral("5%"), QStringLiteral("[\u0628]"),
+			};
+			quint32 seed = 1;
+			const auto next = [&seed](int n) {
+				seed = seed * 1103515245u + 12345u;
+				return int((seed >> 16) % quint32(n));
+			};
+			int compared = 0;
+			QString differs;
+			for (int i = 0; i < 300; ++i) {
+				QString line;
+				for (int k = 1 + next(5); k > 0; --k)
+					line += words.at(next(int(words.size())))
+					        + (next(4) ? QStringLiteral(" ") : QString());
+				QString ours;
+				for (const VisualCluster &v :
+				     visual_clusters(line, Qt::LayoutDirectionAuto))
+					ours += v.text;
+				QLabel lab(line);
+				lab.setTextFormat(Qt::PlainText);
+				const QString theirs = row_of(lab, 60, 1, 0);
+				++compared;
+				if (theirs.trimmed() != ours.trimmed() && differs.isEmpty())
+					differs = line;
+			}
+			CHECK(compared == 300 && differs.isEmpty(),
+			      differs.isEmpty()
+			          ? "qtty orders 300 mixed lines as Qt's own layout does"
+			          : qPrintable(QStringLiteral("qtty and Qt order a line "
+			                                      "differently: ") + differs));
 		}
 
 		// AND THE HIT TEST AGREES WITH THE PICTURE IN BOTH DIRECTIONS,

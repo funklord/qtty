@@ -1,6 +1,7 @@
 // src/core/cell_buffer.cpp -- L2 implementation (sections 5.2, 6).
 #include "qtty/cell.h"
 #include "../control_chars.h"
+#include "bidi.h"
 #include <QHash>
 #include <QStringList>
 #include <algorithm>
@@ -214,8 +215,13 @@ int text_cells(const QString &s) {
 	// A COUNT, which for this text needs no clusters and no allocation at
 	// all: every character is one column. See plain_narrow_ascii().
 	if (plain_narrow_ascii(s)) return int(s.size());
+	// A LAM AND ITS ALEF ARE ONE CELL, the ligature text() writes for them,
+	// so counting the letters would put a right-aligned Arabic label a cell
+	// short of its edge for each.
+	const bool lam = s.contains(QChar(0x0644));
 	int n = 0;
-	for (const QString &cluster : to_clusters(s)) n += cluster_width(cluster);
+	for (const QString &cluster : to_clusters(lam ? shape_arabic(s) : s))
+		n += cluster_width(cluster);
 	return n;
 }
 
@@ -242,10 +248,8 @@ int text_cells(const QString &s) {
 // the caller has said not to elide, and an ellipsis is an elision.
 QString elide_to_cells(const QString &s, int cells, Qt::TextElideMode mode) {
 	if (cells <= 0) return {};
+	if (text_cells(s) <= cells) return s;
 	const QVector<QString> clusters = to_clusters(s);
-	int width = 0;
-	for (const QString &cluster : clusters) width += cluster_width(cluster);
-	if (width <= cells) return s;
 
 	// Taken from one end while the running width fits, never by chopping
 	// QChars: `out.chop(1)` removes half a surrogate pair and splits a
@@ -477,18 +481,27 @@ void CellBuffer::put_cluster(int x, int y, const QString &cluster,
 	}
 }
 
-int CellBuffer::text(int x, int y, const QString &s, Color fg, Color bg, Attrs attrs) {
+int CellBuffer::text(int x, int y, const QString &s, Color fg, Color bg, Attrs attrs,
+                     Qt::LayoutDirection direction) {
 	int consumed = 0;
-	for (const QString &cl : to_clusters(s)) {
+	const auto put = [&](const QString &cl) {
 		const int w = cluster_width(cl);
 		// Stop at the edge rather than walking past it. This used to add the
 		// width of every cluster it was given, including ones put_cluster then
 		// refused for being out of bounds, so it reported 6 for a 4-column
 		// buffer -- and a caller advancing a cursor by the return value
 		// carried on off the end of the row.
-		if (x + consumed + w > c_) break;
+		if (x + consumed + w > c_) return false;
 		put_cluster(x + consumed, y, cl, fg, bg, attrs);
 		consumed += w;
+		return true;
+	};
+	if (has_right_to_left(s)) {
+		for (const VisualCluster &v : visual_clusters(s, direction))
+			if (!put(v.text)) break;
+	} else {
+		for (const QString &cl : to_clusters(s))
+			if (!put(cl)) break;
 	}
 	return consumed;
 }

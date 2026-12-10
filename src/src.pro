@@ -27,6 +27,7 @@ HEADERS += \
     ../include/qtty/windows.h \
     qt_compat.h \
     standard_icons.h \
+    core/bidi.h \
     backend/ansi/ansi_backend.h \
     backend/ansi/term_caps.h \
     backend/ansi/scroll_settle.h \
@@ -34,6 +35,7 @@ HEADERS += \
     render/content_hash.h \
 
 SOURCES += \
+    core/bidi.cpp \
     core/cell_buffer.cpp \
     core/color.cpp \
     core/theme.cpp \

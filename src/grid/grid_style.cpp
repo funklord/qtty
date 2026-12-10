@@ -5,6 +5,7 @@
 #include "qtty/runtime.h"          // keyboard_conventions(), for the tip below
 #include "qtty/application.h"      // terminal_focused(), for the focus mark
 #include "../cell_geometry.h"
+#include "../core/bidi.h"
 #include "../type_name.h"
 #include "../standard_icons.h"
 #include "../runtime/late_font.h"
@@ -333,6 +334,20 @@ static SpinCells spin_cells(const QStyleOption *opt, int cells) {
 	const int edge = cells >= 2 * want_edge + want_arrows + 1 ? want_edge : 0;
 	const int arrows = cells - 2 * edge >= want_arrows + 1 ? want_arrows : 0;
 	return { edge, arrows };
+}
+
+// Underlines the mnemonic of a label just written at (x, y): character
+// `index` of `full`, where eliding left it. By the CELL that character
+// landed on, which is not its index once a wide cluster stands before it or
+// a right-to-left label has put it somewhere else. "\u6587\u4ef6(&F)",
+// the usual form of a Chinese or Japanese menu, marked the second half of a
+// character two cells before its letter.
+static void mark_mnemonic(CellPaintDevice *dev, int x, int y,
+                          const QString &shown, const QString &full, int index,
+                          Qt::LayoutDirection direction) {
+	const int cell = cell_of_index(shown, full, index, direction);
+	if (cell >= 0 && dev->buffer().writable(x + cell, y))
+		dev->buffer().at(x + cell, y).attrs |= Attr::Underline;
 }
 
 static QString tool_button_label(const QStyleOptionToolButton *tb, const QWidget *w) {
@@ -2961,11 +2976,8 @@ void GridStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPai
 				const Attrs a = with_state(opt);
 				dev->buffer().put_cluster(x++, c.top(), QStringLiteral(" "),
 				                          Color(), Color(), a);
-				for (const QString &cl : to_clusters(name)) {
-					dev->buffer().put_cluster(x, c.top(), cl, Color(),
-					                          Color(), a);
-					x += cluster_width(cl);
-				}
+				x += dev->buffer().text(x, c.top(), name, Color(), Color(), a,
+				                        opt->direction);
 				dev->buffer().put_cluster(x, c.top(), QStringLiteral(" "),
 				                          Color(), Color(), a);
 			}
@@ -3361,12 +3373,19 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				const QString body =
 				    elide_to_cells(strip_mnemonic(b->text),
 				                   qMax(0, bc.width() - 2 - (menu ? 1 : 0)));
-				dev->buffer().text(bc.left(), bc.top(),
-				                   QLatin1Char('<') + body
-				                       + (menu ? QStringLiteral("▾") : QString())
-				                       + QLatin1Char('>'),
-				                   Color(), Color(),
-				                   label_attrs(opt, w, extra));
+				// The label is written APART from the brackets and the
+				// arrow, which are the control's and not its text: in one
+				// string they would be reordered with an Arabic label.
+				const Attrs ba = label_attrs(opt, w, extra);
+				int x = bc.left();
+				x += dev->buffer().text(x, bc.top(), QStringLiteral("<"),
+				                        Color(), Color(), ba);
+				x += dev->buffer().text(x, bc.top(), body, Color(), Color(),
+				                        ba, opt->direction);
+				dev->buffer().text(x, bc.top(),
+				                   menu ? QStringLiteral("▾>")
+				                        : QStringLiteral(">"),
+				                   Color(), Color(), ba);
 			}
 			return;
 		case CE_MenuItem:
@@ -3462,17 +3481,14 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				const QString shown = elide_to_cells(label,
 				                                     last - label_at + 1);
 				dev->buffer().text(label_at, c.top(), shown,
-				                   Color(), Color(), la);
+				                   Color(), Color(), la, opt->direction);
 				// The mnemonic, underlined -- and it is a working key here,
 				// not decoration: measured, pressing 'o' in an open menu
 				// carrying "&Open" triggers it. After the write, because
 				// writing a run sets each cell's attributes; guarded
 				// against the elision having cut the marked letter off.
-				if (mn >= 0 && mn < shown.size()) {
-					const int x = label_at + mn;
-					if (dev->buffer().writable(x, c.top()))
-						dev->buffer().at(x, c.top()).attrs |= Attr::Underline;
-				}
+				mark_mnemonic(dev, label_at, c.top(), shown, label, mn,
+				              opt->direction);
 				if (room_for_shortcut) {              // right-aligned shortcut
 					const QString sc = parts[1];
 					dev->buffer().text(c.right() - sc.size(), c.top(), sc,
@@ -3513,16 +3529,14 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				const int mn = mnemonic_index(mi->text);
 				dev->buffer().text(c.left() + 1, c.top(), label, Color(), Color(),
 				                   label_attrs(opt, w, mi->font,
-				                               hot ? Attrs(Attr::Reverse) : Attrs()));
+				                               hot ? Attrs(Attr::Reverse) : Attrs()),
+				                   opt->direction);
 				// After the text, because writing the run sets each cell's
 				// attributes -- marking first would be overwritten. Guarded
 				// against a label the elision cut short, where the marked
 				// letter is no longer on screen to mark.
-				if (mn >= 0 && mn < label.size()) {
-					const int x = c.left() + 1 + mn;
-					if (dev->buffer().writable(x, c.top()))
-						dev->buffer().at(x, c.top()).attrs |= Attr::Underline;
-				}
+				mark_mnemonic(dev, c.left() + 1, c.top(), label,
+				              strip_mnemonic(mi->text), mn, opt->direction);
 				return;
 			}
 			break;
@@ -3794,7 +3808,8 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 					text_x = text_at + room - shown_cells;
 				else if (al & Qt::AlignHCenter)
 					text_x = text_at + (room - shown_cells) / 2;
-				dev->buffer().text(text_x, caption_row, shown, fg, bg, la);
+				dev->buffer().text(text_x, caption_row, shown, fg, bg, la,
+				                   vi->direction);
 				return;
 			}
 			break;
@@ -3828,10 +3843,11 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// it -- a QToolBox's tab is a QAbstractButton and a Tab
 				// stop, so it needs to say when it has the keys.
 				Attrs a = open ? Attrs(Attr::Reverse) : Attrs();
-				dev->buffer().text(c.left(), c.top(),
-				                   mark + QLatin1Char(' ') + label,
-				                   Color(), Color(),
-				                   label_attrs(opt, w, a | focus_attrs(w)));
+				const Attrs ta = label_attrs(opt, w, a | focus_attrs(w));
+				dev->buffer().text(c.left(), c.top(), mark + QLatin1Char(' '),
+				                   Color(), Color(), ta);
+				dev->buffer().text(c.left() + 2, c.top(), label,
+				                   Color(), Color(), ta, opt->direction);
 				// AND THE MNEMONIC UNDERLINED, which matters more here than
 				// on a menu item. A section header is Qt::NoFocus and in
 				// nobody's tab chain, so a letter in its title is the only
@@ -3844,11 +3860,9 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// Offset by the two cells the mark and its space take, and
 				// guarded against the elide having cut the letter off, which
 				// is the same shape CE_MenuItem and the tool button use.
-				const int mn = mnemonic_index(tb->text);
-				if (mn >= 0 && mn < label.size()
-				    && dev->buffer().writable(c.left() + 2 + mn, c.top()))
-					dev->buffer().at(c.left() + 2 + mn, c.top()).attrs
-					    |= Attr::Underline;
+				mark_mnemonic(dev, c.left() + 2, c.top(), label,
+				              strip_mnemonic(tb->text),
+				              mnemonic_index(tb->text), opt->direction);
 				return;
 			}
 			break;
@@ -3968,7 +3982,8 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				if (hal & Qt::AlignRight)
 					at = from + room - fits;
 				dev->buffer().text(at, c.top(), label, Color(), Color(),
-				                   label_attrs(opt, w, Attr::Bold));
+				                   label_attrs(opt, w, Attr::Bold),
+				                   opt->direction);
 				// AND THE SEPARATOR, on the heading's row too.
 				//
 				// NOT COSMETIC, and the suite is what established it. The
@@ -4024,11 +4039,8 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// truncated then looks as though it is, and the bracket is
 				// what says where a tab ends -- which the comment above
 				// argues at length and this arithmetic then undid.
-				int shown = 0;
-				for (const QString &cl : to_clusters(inner))
-					shown += cluster_width(cl);
-				inner += QString(qMax(0, room - shown), QLatin1Char(' '));
-				const QString label = QLatin1Char('[') + inner + QLatin1Char(']');
+				const QString pad(qMax(0, room - text_cells(inner)),
+				                  QLatin1Char(' '));
 				// Underline rather than reverse, because reverse is taken:
 				// the selected tab already carries it, and the tab bar owning
 				// focus is a different fact from which tab is current. A bar
@@ -4036,8 +4048,24 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// as reversed; one that does not shows it reversed alone.
 				Attrs ta = sel ? Attrs(Attr::Reverse) : Attrs();
 				if (sel && owns_focus(w)) ta |= Attr::Underline;
-				dev->buffer().text(c.left(), c.top(), elide_to_cells(label, c.width()),
-				                   Color(), Color(), label_attrs(opt, w, ta));
+				// The title apart from its brackets and padding, for the
+				// reason the push button gives. A tab too narrow for the
+				// pair says so with an ellipsis rather than half of it.
+				const Attrs la = label_attrs(opt, w, ta);
+				if (c.width() < 2) {
+					dev->buffer().text(c.left(), c.top(),
+					                   elide_to_cells(QStringLiteral("[]"),
+					                                  c.width()),
+					                   Color(), Color(), la);
+					return;
+				}
+				dev->buffer().text(c.left(), c.top(), QStringLiteral("["),
+				                   Color(), Color(), la);
+				const int after = c.left() + 1
+				    + dev->buffer().text(c.left() + 1, c.top(), inner,
+				                         Color(), Color(), la, opt->direction);
+				dev->buffer().text(after, c.top(), pad + QLatin1Char(']'),
+				                   Color(), Color(), la);
 				// THE MNEMONIC, underlined, but only while the key
 				// answers. 8.37 recorded a tab's letter as doing nothing
 				// and left it unmarked on the rule this file states for
@@ -4060,13 +4088,8 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// letter for is one of the others.
 				const int mn = keyboard_conventions()
 				               ? mnemonic_index(t->text) : -1;
-				if (mn >= 0) {
-					const QString before = strip_mnemonic(t->text).left(mn);
-					const int at = c.left() + 1 + text_cells(before);
-					if (at <= c.right() - 1
-					    && dev->buffer().writable(at, c.top()))
-						dev->buffer().at(at, c.top()).attrs |= Attr::Underline;
-				}
+				mark_mnemonic(dev, c.left() + 1, c.top(), inner,
+				              strip_mnemonic(t->text), mn, opt->direction);
 				return;
 			}
 			break;
@@ -4632,7 +4655,8 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 					                ? 1 : 0);
 					dev->buffer().text(at, row, shown, Color(), Color(),
 					                   label_attrs(opt, w, on ? Attrs(Attr::Reverse)
-					                                          : Attrs()));
+					                                          : Attrs()),
+					                   opt->direction);
 					// The mnemonic, where the label IS the action's text.
 					// A toolbar action's Alt key works -- measured, Alt+C
 					// on "&Cut" triggers it -- and nothing said which
@@ -4654,9 +4678,8 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 						if (const QAction *act = btn->defaultAction())
 							if (label == strip_mnemonic(act->text()))
 								mn = mnemonic_index(act->text());
-					if (mn >= 0 && mn < shown.size()
-					    && dev->buffer().writable(at + mn, row))
-						dev->buffer().at(at + mn, row).attrs |= Attr::Underline;
+					mark_mnemonic(dev, at, row, shown, label, mn,
+					              opt->direction);
 				}
 				return;
 			}

@@ -301,8 +301,15 @@ public:
 	void set_glyph(int x, int y, const QString &cluster);
 
 	// Write a string of clusters starting at (x,y); returns cells consumed.
+	//
+	// RIGHT-TO-LEFT TEXT IS WRITTEN IN VISUAL ORDER, Arabic letters in their
+	// joined forms, because the terminal is asked not to reorder anything
+	// itself. `direction` is the paragraph's, which decides the order of a
+	// string mixing scripts; Auto takes it from the first letter that has
+	// one. Text with no right-to-left character in it is unaffected.
 	int text(int x, int y, const QString &s,
-	         Color fg = {}, Color bg = {}, Attrs attrs = {});
+	         Color fg = {}, Color bg = {}, Attrs attrs = {},
+	         Qt::LayoutDirection direction = Qt::LayoutDirectionAuto);
 
 	// Damage vs a previous frame, as a cell-space region.
 	QRegion diff(const CellBuffer &prev) const;

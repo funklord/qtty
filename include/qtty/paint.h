@@ -245,6 +245,27 @@ private:
 	// boundary: rendering a window sets it on every child, which
 	// clip_cells() already relies on.
 	std::optional<QRect> last_clip_;
+	// THE RUNS OF THE LINE BEING DRAWN, kept because one holding right-to-
+	// left text cannot be placed a run at a time: Qt hands its runs over out
+	// of visual order, and shapes Arabic from a proportional font, so a run
+	// is as wide as its cells only by luck. lay_line() takes them up and
+	// puts them down again together. `under` is what the run covered.
+	struct TextRun {
+		qreal x = 0, end = 0;                   // device pixels
+		bool  rtl = false;
+		QString text;                           // in visual order
+		Color color;
+		int   alpha = 255;
+		Attrs attrs;
+		int   col = 0, cells = 0;               // as written, clip applied
+		int   under_at = 0;
+		QVector<Cell> under;
+		int   band = -1;                        // in text_bands_
+	};
+	QVector<TextRun> line_;
+	void place_run(TextRun &run, int col, int row,
+	               const std::optional<QRect> &clip);
+	void lay_line(int row, const std::optional<QRect> &clip);
 	// The underline bands of every run in this pass that carried
 	// Attr::Underline, in device pixels, so line() can tell Qt's own
 	// underline decoration from a rule the application drew.

@@ -26,45 +26,37 @@ terminal to a program under timeout, and test-screen no longer leaks `$TMUX`).
 The holder answered seven 0b rows (53adfbe): Qt-linked builds and Linux only,
 for now; documented means supported; `Qtty::clipboard_limit()` is public; the
 wide-advance check deferred; dual-width fonts accepted, which carry CJK text
-whole; bidi sent in visual order with BDSM explicit. **The next step is the
-one left open there**: a line mixing scripts loses a cell, and laying a line's
-text runs out together, rather than one at a time as Qt hands them over, is
-what fixes it -- see the bidi row in 0b.
+whole; bidi sent in visual order with BDSM explicit. The bidi item left
+open there is done, below.
 
 **Bidi is for Arabic, not Hebrew** (holder, 2026-11-25: "focus on arabic
-etc, we do not support hebrew"). The right-to-left code is generic, but the
-checks, the guide and the 0b row still speak of Hebrew and are to be moved
-to Arabic. **Measured 2026-11-25, before any change**: an Arabic label
-reaches the cells whole and in visual order -- `مرحبا` right-aligned, left-aligned, and mixed as
-`abc ابحرم` all whole, unlike Hebrew, whose fallback font is narrower than
-the cells. **What is missing is SHAPING**: every letter goes out as its
-bare base form, so a terminal that does not shape (xterm, kitty, alacritty)
-shows the word as disconnected letters. **The planned fix, not yet
-written**: in `drawTextItem()`'s right-to-left block, before the reversal,
-replace each letter by its presentation form. Take the form from Unicode
-joining types (`QChar::joiningType()`): a letter joins the previous
-non-transparent one when it is Dual/Right/Causing and that one is
-Dual/Left/Causing, and joins the next when it is Dual/Left/Causing and the
-next is Dual/Right/Causing. Both joins give Medial, the previous only Final,
-the next only Initial, and neither Isolated. Lam followed by an alef
-(U+0622/0623/0625/0627) becomes one lam-alef ligature, Final if the lam
-joins the letter before it and Isolated otherwise. Build the table at first
-use from Qt rather than by hand: walk U+FE70..U+FEFC, then U+FB50..U+FDFF
-for what is still missing, and key each character by `decompositionTag()`
-(Initial/Medial/Final/Isolated) and `decomposition()` (one base letter, or
-lam plus alef). A letter with no such form keeps its base, which covers
-Syriac and N'Ko. Shaping is the terminal's job in the terminal-bidi
-recommendation, but presentation forms are right on both kinds of terminal:
-a terminal that shapes leaves them as they are. The expected cells, from
-the Unicode charts: `مرحبا` -> logical FEE3 FEAE FEA3 FE92 FE8E, so visual
-FE8E FE92 FEA3 FEAE FEE3; `سلام` -> logical FEB3 FEFC FEE1 (3 cells, the
-lam-alef final), so visual FEE1 FEFC FEB3. Then: move the bidi checks and
-the sabotage entries that name them from Hebrew to Arabic. A mixed Arabic
-line is already whole, so the mixed-script check pinned as measured
-becomes a check that it is whole. Add a sabotage entry for the shaping.
-Update doc/keyboard-first.md's bidi section and the 0b row. The probe used
-is a small program linked against build/lib/libqtty.a that prints
-`Qtty::test::snapshot_of()` of a QLabel as code points.
+etc, we do not support hebrew"), **and Arabic is done, 2026-12-10.** The
+right-to-left code is generic; the checks, the guide and what is promised
+are Arabic's. Four things, each with a sabotage entry:
+
+- **Shaping.** `src/core/bidi.cpp` replaces each letter by the presentation
+  form its neighbours ask for, the table built from Qt's character data, and
+  fuses lam-alef into its one cell, which `text_cells()` counts.
+- **What the style writes itself.** `CellBuffer::text()` wrote LOGICAL order
+  while kEnter told the terminal not to reorder, so from 53adfbe on a button,
+  menu, tab, heading or item read back to front where a label beside it was
+  right. It orders now, by the paragraph direction the desktop uses: the
+  option's for a control, the first strong letter's otherwise.
+- **UAX #9 is written out rather than asked of `QTextLayout`.** Caret
+  positions were tried as a way to read Qt's order back, and at the first
+  letter of a right-to-left run `cursorToX()` answers with the run before
+  it. The implementation passes all 91,707 lines of Unicode 15.1's
+  BidiCharacterTest.txt, and the suite compares 300 mixed lines with Qt's.
+- **A line's runs are laid out together**, `CellPaintEngine::lay_line()`:
+  sorted by pixel, set in adjacent cells, kept to the edge they were
+  aligned to. A line with no right-to-left run takes the old road.
+
+**A compiler fault is worked around in `lay_line()`.** GCC 14.2 at `-Os`
+with `QT_NO_DEBUG` read a `QVector<int>(n)`'s `size()` back as 0 there, and
+every Arabic line was drawn as nothing; `-fno-ipa-modref` and clang are both
+right, UBSan is silent, and a ten-line reduction did not reproduce it.
+Appending instead of sizing avoids it. `compositor.cpp` and `graphics.cpp`
+each size a vector the same way and are covered by checks that pass.
 
 **No desktop entry, and none owed** (cc-inbox 20261124T2059Z, the holder's
 rule that every program a person starts from a desktop installs one). qtty
@@ -86,7 +78,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2568 checks, 0 failures (2026-11-24: dual-width fonts, clipboard_limit(), bidi). **The duration is 8.54 seconds of user time, taken
+2580 checks, 0 failures (2026-12-10: Arabic). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -1238,7 +1230,7 @@ Owned by the copyright holder:
 | **An HTML bullet list loses its bullets.** Measured through a `QTextBrowser`: `<ul><li>one</li></ul>` renders the text indented with a one-cell BACKGROUND block and no glyph -- ~~where the bullet belongs~~ **one row BELOW its own item until 8.305**, which also put the last list's block on an empty row underneath the list; the block is beside its item now, and what it should BECOME is still the choice below -- `bg=#000000` on the default dark ground. Qt draws the bullet as `drawPath` with a 6x6 bounding rect, and `is_thin` (`width*2 < cw \|\| height*2 < ch`) is true of it, so a bullet takes the hairline road meant for carets and rules. **The discriminator is clean and is the finding**: a shape smaller than one cell in BOTH dimensions is a mark, not a hairline -- a caret is 1x19 and a rule 50x1, and neither is. What a mark should BECOME is the choice, and it is the holder's | 8.64 |
 | **~~Whether the "too small to be a picture" rule moves to the backend.~~ It has, and the row was right that it was one condition -- and wrong that nothing was left unmeasured.** The tier below read ONE PIXEL per half cell, so a 16x16 tick lost its left cell outright and a status light its right one; the substitution's area sampling moved with the rule, and the sampling change on its own reddened not one check of 2064. 8.383 | §7.2 |
 | **~~Right-to-left: does qtty support it at all?~~ It does, and the row's own list is how the last gap was found.** 8.284 mirrored the progress bar, the scroll bar's thumb, the spin box's arrows and a tool button's menu arrow; 8.304 mirrored the combo box's, which this row still named; 8.420 mirrored the ITEM VIEW, which no version of this list had ever named -- its check box, its label's alignment, the rectangle a click is tested against and the one a rename field opens at, in the style and in CellItemDelegate alike. **A list is evidence about what it names and silent about the rest**, which is the half 8.304's lens did not say: re-reading the row finds a stale entry, and only enumerating the controls finds a missing one. Re-measured 2026-09-22 against plain Qt: **a label's alignment and a line edit's text are NOT gaps** -- Qt does not mirror either, ink left in both directions, so drawing them the same is correct. 8.422 then mirrored `CE_HeaderLabel`, which this row had deferred as unmeasured -- and the measurement found 8.420 had BROKEN it, a heading being positioned to line up with the data it names. So the row's own deferral was the gap, and the commit that wrote it caused the fault it put off. What remains undesigned is bidirectional TEXT, which is a different question and is its own row. `doc/keyboard-first.md` has the section, with the numbers | 8.284, 8.304, 8.420, 8.422 |
-| **~~Should qtty carry bidirectional TEXT, and what order should it send?~~ TAKEN on the holder's instruction 2026-11-24: follow the bidi standard as well as we can. qtty sends VISUAL order and asks the terminal not to reorder** -- the terminal-bidi recommendation VTE implements: a full-screen program that orders its own text sets BDSM explicit (`CSI 8 l`, in kEnter) and kLeave puts back implicit, the default. Qt's layout runs UAX #9; `drawTextItem()` now places each right-to-left run reversed by cluster with its brackets mirrored (L4), and pulls a run that would spill past its clip back inside it. A Hebrew word is whole and in order, left- or right-aligned, and an overridden `(abc)` draws `(cba)`. **Still open, and the next step: a line mixing scripts loses a cell.** Qt shapes Hebrew from a proportional fallback (Linux Libertine here, 31 px for four cells) and hands a line's runs over out of visual order -- traced: `abc` at 129, the Hebrew at 169, then the space at 159 -- so the space claims the cell the Hebrew begins in. Per-run placement cannot settle it; collecting a line's runs and laying them out in cells together can. Pinned as measured by a check meant to be updated. The row as it stood: The right-to-left row above ends *"what remains undesigned is bidirectional TEXT, which is a different question and is its own row"* -- **and no such row was ever written**, so for **42 days** -- the pointer went in on 2026-09-22 in `86f73b7` -- the index has pointed at a record that does not exist. Measured and pinned in `doc/keyboard-first.md`: a `QLabel` holding four Hebrew letters, a space and `abc` -- eight code points -- reaches the cells as **seven**, the runs reordered and the last letter gone. That is content loss rather than a style question, so an application whose TEXT is bidirectional is not one qtty can carry today; a mirrored LAYOUT with left-to-right text is fine and is the row above. Two things make the answer the holder's rather than mine: qtty would have to take a position on which order to SEND, and a terminal decides for itself whether to reorder what it is sent -- so it needs measurements against real terminals, which §0c's probe matrix is for and which this tree cannot take alone | 8.669, `doc/keyboard-first.md` |
+| **~~Should qtty carry bidirectional TEXT, and what order should it send?~~ TAKEN on the holder's instruction 2026-11-24: follow the bidi standard as well as we can. qtty sends VISUAL order and asks the terminal not to reorder** -- the terminal-bidi recommendation VTE implements: a full-screen program that orders its own text sets BDSM explicit (`CSI 8 l`, in kEnter) and kLeave puts back implicit, the default. Qt's layout runs UAX #9; `drawTextItem()` now places each right-to-left run reversed by cluster with its brackets mirrored (L4), and pulls a run that would spill past its clip back inside it. A Hebrew word is whole and in order, left- or right-aligned, and an overridden `(abc)` draws `(cba)`. **CLOSED 2026-12-10: a line's runs are laid out together, Arabic is joined, and what the style writes is ordered too -- section 0a.** As it stood on 2026-11-24: a line mixing scripts lost a cell. Qt shapes Hebrew from a proportional fallback (Linux Libertine here, 31 px for four cells) and hands a line's runs over out of visual order -- traced: `abc` at 129, the Hebrew at 169, then the space at 159 -- so the space claims the cell the Hebrew begins in. Per-run placement cannot settle it; collecting a line's runs and laying them out in cells together can. The row before that: The right-to-left row above ends *"what remains undesigned is bidirectional TEXT, which is a different question and is its own row"* -- **and no such row was ever written**, so for **42 days** -- the pointer went in on 2026-09-22 in `86f73b7` -- the index has pointed at a record that does not exist. Measured and pinned in `doc/keyboard-first.md`: a `QLabel` holding four Hebrew letters, a space and `abc` -- eight code points -- reaches the cells as **seven**, the runs reordered and the last letter gone. That is content loss rather than a style question, so an application whose TEXT is bidirectional is not one qtty can carry today; a mirrored LAYOUT with left-to-right text is fine and is the row above. Two things make the answer the holder's rather than mine: qtty would have to take a position on which order to SEND, and a terminal decides for itself whether to reorder what it is sent -- so it needs measurements against real terminals, which §0c's probe matrix is for and which this tree cannot take alone | 8.669, `doc/keyboard-first.md` |
 | **Tooltips: should a terminal pop one?** The machinery is built and the event is not sent: `InputRouter` tracks `Qt::ToolTip` layers so the compositor stacks them, `theme()` defines ToolTipBase and ToolTipText as black on bright yellow, and a widget with a tooltip hovered for 1.5 s receives no `QEvent::ToolTip`. It needs a hover timer and a decision, not a mechanism. **Asserted since 8.75**, so an accidental tooltip is a red check rather than a surprise. 8.248 adds a second obstacle on the ink half alone: ToolTipText is the same black as WindowText here, and `role_of()` keys on the colour, so a hover timer would light the tooltip's ground and leave its text at body text's index. **And a third, found by 8.515's gate: ToolTipText is in NO list `role_of()` searches**, so the role is not merely out-ranked by WindowText, it is not looked for -- which means the two obstacles are one fix rather than two, and neither can be taken without the other. Measured: ToolTipText and WindowText are both `#000000`, so listing it after WindowText does nothing and listing it before sends every body-text colour to black | §7.2 |
 | **Hover: should a control light up under the pointer?** The state is now reachable -- `InputRouter` sends Enter and Leave, so `underMouse()` answers and `State_MouseOver` will arrive on options for the first time -- and nothing renders it. Qt itself marks widgets as wanting it: `WA_Hover` was already set on a push button while the hover could never come. Whether a terminal control should respond to a pointer merely passing over is a question about what a TUI is, not a defect. **Both halves are asserted since 8.75** -- the hover arrives, and the render is byte-identical with the pointer on the control and off it | §7.2 |
 | **~~Which direction is safe on a grid -- drawing a little more than allowed, or a little less?~~ CLOSED 2026-11-02: it is not a question about direction.** Both comments serve one rule -- **never lose what the application drew, and never invent what it did not** -- and "more" and "less" are its answers on opposite sides. A clip erring outward admits a cell the clip only partly covers, keeping cells the application DREW IN; a fill erring outward colours cells it drew NOTHING in. Both comments now say which rule they are an instance of. §8.656 | §8.656 |

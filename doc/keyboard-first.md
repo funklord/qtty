@@ -471,30 +471,30 @@ sentence, two fixtures. There is a check on the mirrored form now.
 
 ### Bidirectional text
 
-**Right-to-left text reaches the terminal in visual order.** Qt's text
-layout runs the Unicode bidirectional algorithm; qtty places each
-right-to-left run reversed, mirrors its brackets, and on taking the
-screen asks the terminal not to reorder anything itself (BDSM explicit
-mode, `CSI 8 l`, put back to the default on the way out). A Hebrew word
-in a label is whole and reads correctly, aligned left or right, and an
-overridden `(abc)` shows as `(cba)`.
+**Arabic reaches the terminal joined and in visual order.** Qt's text
+layout runs the Unicode bidirectional algorithm for what a widget draws
+itself, and qtty runs it for what the style draws -- a button, a menu, a
+tab, a heading, an item -- so both read the same. The letters are sent in
+their joined forms, because most terminals do not join them, and on taking
+the screen qtty asks the terminal not to reorder anything itself (BDSM
+explicit mode, `CSI 8 l`, put back to the default on the way out).
 
-**A line mixing scripts can still lose a cell.** Measured, a `QLabel`
-holding four Hebrew letters, a space and `abc`:
+    asked for   U+0645 U+0631 U+062D U+0628 U+0627
+    the cells   U+FE8E U+FE92 U+FEA3 U+FEAE U+FEE3
 
-    asked for   U+05E9 U+05DC U+05D5 U+05DD U+0020 U+0061 U+0062 U+0063
-    the cells   abc ולש
+A lam and the alef after it are one cell, the ligature Arabic requires,
+and `Qtty::text_cells()` counts them so. A line mixing scripts is whole
+and in order, and a bracket in right-to-left text is mirrored.
 
-The order is right and one letter is gone. Qt shapes Hebrew from a
-proportional fallback font, so the word is narrower in pixels than the
-four cells it needs, and the runs of one line arrive out of order: the
-space drawn after the Hebrew takes the cell where it begins. Laying a
-line's runs out together rather than one at a time is what fixes it,
-and it is not done yet. A dual-width font does not help here, since the
-fallback is chosen for the script, not the width.
+**Your own cell drawing gets it too.** `CellBuffer::text()` orders and
+joins what it is given; its last argument is the paragraph's direction,
+`Qt::LayoutDirectionAuto` unless you say otherwise. Write a label and the
+marks around it in separate calls, or the marks are ordered with the text.
 
-The measurement is pinned by a check, so that whoever changes it finds
-this page rather than leaving it saying something untrue.
+**The font has to carry the letters.** A script the grid font lacks is
+measured in a proportional fallback, and a label sized by Qt from that
+can be narrower than its cells and lose its end. DejaVu Sans Mono carries
+Arabic, at one cell a letter.
 
 ## The terminal's own keys, and how to ask for them
 

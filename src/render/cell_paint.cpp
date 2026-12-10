@@ -13,6 +13,7 @@
 #include "qtty/grid.h"
 #include "qtty/theme.h"
 #include "../cell_geometry.h"
+#include "../core/bidi.h"
 #include <QGuiApplication>
 #include <QPalette>
 #include <QPainterPath>
@@ -684,6 +685,7 @@ bool CellPaintEngine::begin(QPaintDevice *pdev) {
 	last_end_col_ = 0;
 	last_x_ = 0;
 	last_clip_.reset();
+	line_.clear();
 	underline_bands_.clear();
 	text_bands_.clear();
 	return true;
@@ -942,68 +944,31 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 	const std::optional<QRect> clip = clip_cells();
 	if (clip && (clip->isEmpty() || row < clip->top() || row > clip->bottom())) return;
 	QString text = ti.text();
-	int rtl_cells = -1;          // a right-to-left run's cells, once anchored
 	// A RIGHT-TO-LEFT RUN IS PLACED REVERSED, which is the Unicode
 	// bidirectional algorithm's last step (UAX #9, L2) done at the one place
 	// that knows the run's direction. Qt's text layout has already resolved
 	// levels and split the line into runs, and it hands them over left to
 	// right at their visual positions -- but each run's text() is in LOGICAL
-	// order, and laying it out left to right drew "abc " then the Hebrew of
-	// "shalom" as written, back to front on screen. Reversed by cluster, so
+	// order, and laying it out left to right drew "abc " then the Arabic
+	// after it as written, back to front on screen. Reversed by cluster, so
 	// a combining mark stays on its base, and each paired character
-	// mirrored (L4), so an opening bracket inside Hebrew still faces its
+	// mirrored (L4), so an opening bracket inside Arabic still faces its
 	// text. The terminal is asked not to reorder again: kEnter's BDSM.
 	if (ti.renderFlags() & QTextItem::RightToLeft) {
-		auto clusters = to_clusters(text);
+		auto clusters = to_clusters(shape_arabic(text));
 		std::reverse(clusters.begin(), clusters.end());
 		text.clear();
 		// Every character with a mirror is in the BMP, so the cluster's
 		// first QChar is the whole of what L4 can change; a surrogate
 		// mirrors to itself.
-		int cells = 0;
 		for (QString cl : clusters) {
 			if (!cl.isEmpty()) cl[0] = cl[0].mirroredChar();
-			cells += cluster_width(cl);
 			text += cl;
 		}
-		// PULLED BACK INSIDE ITS CLIP when it would spill past the right.
-		// Hebrew is shaped from a proportional fallback font -- "shalom" is
-		// 31 pixels and needs 40 -- so a right-aligned run, placed by its
-		// left pixel, ended a cell past the label and the trim below cut
-		// its last letter: three letters of four. A right-to-left text
-		// begins at the right, so that is the edge it keeps. Only when it
-		// would spill: a left-aligned run placed by its left pixel fits,
-		// and moving it would push it off the left instead.
-		const int row_end = clip ? clip->right() + 1 : dev_->buffer().cols();
-		if (col + cells > row_end) col = qMax(row_end - cells, clip ? clip->left() : 0);
-		rtl_cells = cells;
 	}
-	if (clip) {
-		// Trimmed by CLUSTER, and from the left as well as the right: a string
-		// that starts before the clip loses its leading clusters and its
-		// origin moves with them, or what is left lands where the whole string
-		// would have. Cut, not elided -- a clip is not a shortage of room and
-		// an ellipsis would be qtty inventing a character nobody drew.
-		//
-		// A cluster straddling the edge is kept whole, which draws at most one
-		// cell more than allowed. Same direction as taking the clip's bounding
-		// rectangle: under-clip rather than lose a glyph.
-		QString visible;
-		int x = col;
-		for (const QString &cl : to_clusters(text)) {
-			const int w = cluster_width(cl);
-			if (x + w - 1 >= clip->left() && x <= clip->right()) {
-				if (visible.isEmpty()) col = x;
-				visible += cl;
-			}
-			x += w;
-		}
-		text = visible;
-		if (text.isEmpty()) return;
-	}
-	// Cluster by cluster, so that a glyph landing on a cell that is already
-	// reversed stays reversed. CellItemDelegate carries the same rule for the
-	// row it draws and says why: text written over a reverse-video cell must
+	// place_run() writes cluster by cluster, so that a glyph landing on a
+	// cell that is already reversed stays reversed. CellItemDelegate carries
+	// the same rule for the row it draws and says why: text written over a reverse-video cell must
 	// carry the attribute too, or the cell's own reverse video hides it.
 	//
 	// The engine has the same problem and had no answer. Qt fills a
@@ -1055,14 +1020,20 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 	// when it renders a window -- the same fact clip_cells() already rests
 	// on. Two runs of one text layout share it; two widgets do not.
 	//
-	// EXCEPT where it would push a right-to-left run, pulled back inside
-	// its clip above, out past the right again; the letters are worth more
-	// than the cell of the run before them that they overwrite instead.
-	const int row_end = clip ? clip->right() + 1 : dev_->buffer().cols();
-	const bool pushed_off = rtl_cells >= 0
-	                     && last_end_col_ + rtl_cells > row_end;
-	if (row == last_row_ && q.x() > last_x_ && col < last_end_col_
-	    && clip == last_clip_ && !pushed_off)
+	// A line with right-to-left text in it does not come this way at all:
+	// its runs are not handed over left to right, so "the one before" means
+	// nothing, and lay_line() places them together instead.
+	const bool same_line = row == last_row_ && clip == last_clip_;
+	if (!same_line) line_.clear();
+	// The same text drawn again over itself -- a field's selection, above --
+	// is a second line on the first one's cells, not more of it.
+	const qreal run_end = q.x() + ti.width();
+	for (const TextRun &r : std::as_const(line_))
+		if (qMin(run_end, r.end) - qMax(q.x(), r.x) > GridMetrics::cw() / 2.0) {
+			line_.clear();
+			break;
+		}
+	if (same_line && q.x() > last_x_ && col < last_end_col_)
 		col = last_end_col_;
 	// The pen carries the state as well as the colour. Qt paints a disabled
 	// widget with the palette's Disabled group, and text_style_for() now
@@ -1083,18 +1054,22 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 	// field holding a value. text_style_for() strips the byte itself, once
 	// it has an answer. 8.248.
 	const TextStyle ts = text_style_for(ink.rgba());
-	int x = col;
-	for (const QString &cl : to_clusters(text)) {
-		const Attrs had = dev_->buffer().at(x, row).attrs & Attrs(Attr::Reverse);
-		// Blended per cell, so a translucent string over two different
-		// grounds reads as two colours rather than one.
-		const Color use = ink_over(ts.color, ink.alpha(),
-		                           dev_->buffer().at(x, row).bg);
-		x += dev_->buffer().text(x, row, cl, use, Color(), a | ts.attrs | had);
-	}
+	TextRun run;
+	run.x = q.x();
+	run.end = run_end;
+	run.rtl = ti.renderFlags() & QTextItem::RightToLeft;
+	run.text = text;
+	run.color = ts.color;
+	run.alpha = ink.alpha();
+	run.attrs = a | ts.attrs;
+	line_.append(run);
+	const bool mixed = std::any_of(line_.cbegin(), line_.cend(),
+	                               [](const TextRun &r) { return r.rtl; });
+	if (mixed) lay_line(row, clip);
+	else       place_run(line_.last(), col, row, clip);
 	last_row_ = row;
 	last_baseline_ = q.y();
-	last_end_col_ = x;
+	last_end_col_ = line_.last().col + line_.last().cells;
 	last_x_ = q.x();
 	last_clip_ = clip;
 	// Qt draws an underline TWICE for a rich-text run: once as
@@ -1129,8 +1104,123 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 	// and a WaveUnderline -- the squiggle every editor uses for a
 	// misspelling -- drew NOTHING, its two-pixel fill being thinner than
 	// half a cell and the row below already occupied by nothing at all.
-	if (x > col)
-		text_bands_.append(TextBand{decoration, row, col, x - 1});
+	if (line_.last().cells > 0) {
+		line_.last().band = int(text_bands_.size());
+		text_bands_.append(TextBand{decoration, row, line_.last().col,
+		                            last_end_col_ - 1});
+	}
+}
+
+// Writes one run at `col`, trimmed to the clip by CLUSTER, and from the left
+// as well as the right: a string that starts before the clip loses its
+// leading clusters. Cut, not elided -- a clip is not a shortage of room and
+// an ellipsis would be qtty inventing a character nobody drew.
+//
+// A cluster straddling the edge is kept whole, which draws at most one cell
+// more than allowed. Same direction as taking the clip's bounding rectangle:
+// under-clip rather than lose a glyph.
+void CellPaintEngine::place_run(TextRun &run, int col, int row,
+                                const std::optional<QRect> &clip) {
+	CellBuffer &buf = dev_->buffer();
+	const QVector<QString> clusters = to_clusters(run.text);
+	int first = -1, end = col, x = col;
+	for (const QString &cl : clusters) {
+		const int w = cluster_width(cl);
+		if (!clip || (x + w - 1 >= clip->left() && x <= clip->right())) {
+			if (first < 0) first = x;
+			end = x + w;
+		}
+		x += w;
+	}
+	run.col = first < 0 ? col : first;
+	run.cells = first < 0 ? 0 : end - first;
+	// A cell more each way, since a write over half of a wide pair clears
+	// the other half.
+	run.under.clear();
+	run.under_at = qMax(0, run.col - 1);
+	const int under_end = qMin(buf.cols(), run.col + run.cells + 1);
+	if (run.cells && row >= 0 && row < buf.rows())
+		for (int i = run.under_at; i < under_end; ++i)
+			run.under.append(buf.at(i, row));
+	x = col;
+	for (const QString &cl : clusters) {
+		const int w = cluster_width(cl);
+		if (run.cells && x >= run.col && x + w <= run.col + run.cells
+		    && x + w <= buf.cols()) {
+			const Attrs had = buf.at(x, row).attrs & Attrs(Attr::Reverse);
+			// Blended per cell, so a translucent string over two different
+			// grounds reads as two colours rather than one.
+			const Color use = ink_over(run.color, run.alpha, buf.at(x, row).bg);
+			buf.put_cluster(x, row, cl, use, Color(), run.attrs | had);
+		}
+		x += w;
+	}
+	if (run.band >= 0 && run.cells)
+		text_bands_[run.band] = TextBand{text_bands_[run.band].band, row,
+		                                 run.col, run.col + run.cells - 1};
+}
+
+// The whole line again, now that it has one run more. The runs are sorted by
+// the pixel Qt gave them, those that touch are set in adjacent cells, and
+// each such stretch keeps the edge it was aligned to: Arabic is narrower or
+// wider in pixels than in cells by its letters, so only one edge can be
+// right, and it is the one nearer the clip's.
+void CellPaintEngine::lay_line(int row, const std::optional<QRect> &clip) {
+	CellBuffer &buf = dev_->buffer();
+	for (int i = int(line_.size()) - 1; i >= 0; --i) {
+		TextRun &r = line_[i];
+		for (int k = 0; k < r.under.size(); ++k)
+			buf.at(r.under_at + k, row) = r.under.at(k);
+		r.under.clear();
+	}
+	// APPENDED, and not sized by the constructor and filled in. GCC 14.2 at
+	// -Os with QT_NO_DEBUG, which is how this library ships, read that
+	// vector's size() back as 0 -- its ipa-modref pass, gone under
+	// -fno-ipa-modref and under clang, with nothing from UBSan -- and every
+	// line with Arabic in it was drawn as nothing at all.
+	QVector<int> order;
+	order.reserve(line_.size());
+	for (int i = 0; i < int(line_.size()); ++i) order.append(i);
+	std::stable_sort(order.begin(), order.end(), [this](int a, int b) {
+		return line_.at(a).x < line_.at(b).x;
+	});
+	const qreal cw = GridMetrics::cw();
+	const int left = clip ? clip->left() : 0;
+	const int right = clip ? clip->right() + 1 : buf.cols();
+	int taken = std::numeric_limits<int>::min();
+	for (int i = 0; i < order.size(); ) {
+		int j = i, cells = 0;
+		qreal end = line_.at(order.at(i)).x;
+		while (j < order.size() && line_.at(order.at(j)).x - end < cw / 2) {
+			end = qMax(end, line_.at(order.at(j)).end);
+			cells += text_cells(line_.at(order.at(j)).text);
+			++j;
+		}
+		const qreal start = line_.at(order.at(i)).x;
+		const qreal room_l = start - left * cw, room_r = right * cw - end;
+		const bool starts_right = line_.at(order.at(j - 1)).rtl;
+		const bool in_l = room_l > -cw / 2, in_r = room_r > -cw / 2;
+		bool by_right = room_r < room_l;
+		if (in_l && in_r && room_l < cw && room_r < cw) by_right = starts_right;
+		else if (in_l != in_r) by_right = in_r;
+		int col = by_right ? qRound(end / cw) - cells : qRound(start / cw);
+		if (in_l && in_r) {
+			// It fits in pixels, so it was meant to be seen whole. Where the
+			// cells do not, what is lost is the end and not the beginning,
+			// which for right-to-left text is on the left.
+			if (col + cells > right) col = right - cells;
+			if (col < left && !(cells > right - left && starts_right))
+				col = left;
+		}
+		col = qMax(col, taken);
+		for (; i < j; ++i) {
+			TextRun &r = line_[order.at(i)];
+			const int w = text_cells(r.text);
+			place_run(r, col, row, clip);
+			col += w;
+		}
+		taken = col;
+	}
 }
 
 // While a segment sink is set these four draw nothing. A segment's OUTLINE

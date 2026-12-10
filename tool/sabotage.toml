@@ -26,16 +26,16 @@
 # anchor and is unaffected.
 name = "text runs at the same origin are consecutive"
 file = "src/render/cell_paint.cpp"
-find = "if (row == last_row_ && q.x() > last_x_ && col < last_end_col_\n\t    && clip == last_clip_ && !pushed_off)"
-into = "if (row == last_row_ && q.x() >= last_x_ && col < last_end_col_ && !pushed_off)"
+find = "\tif (same_line && q.x() > last_x_ && col < last_end_col_)"
+into = "\tif (same_line && q.x() >= last_x_ && col < last_end_col_)"
 count = 1
 check = "selecting a field's text does not draw it twice"
 
 [[sabotage]]
 name = "no wide-cluster overlap guard at all"
 file = "src/render/cell_paint.cpp"
-find = "if (row == last_row_ && q.x() > last_x_ && col < last_end_col_\n\t    && clip == last_clip_ && !pushed_off)"
-into = "if (false && row == last_row_ && q.x() > last_x_\n\t    && col < last_end_col_ && clip == last_clip_ && !pushed_off)"
+find = "\tif (same_line && q.x() > last_x_ && col < last_end_col_)"
+into = "\tif (false && same_line && q.x() > last_x_ && col < last_end_col_)"
 count = 1
 check = "a line edit keeps every one of them"
 
@@ -479,8 +479,8 @@ check = "a default button is marked and an ordinary one is not"
 [[sabotage]]
 name = "a menu bar's mnemonic is not underlined"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\t\tif (mn >= 0 && mn < label.size()) {"
-into = "\t\t\t\tif (false) {"
+find = "\t\t\t\tmark_mnemonic(dev, c.left() + 1, c.top(), label,\n\t\t\t\t              strip_mnemonic(mi->text), mn, opt->direction);"
+into = "\t\t\t\t(void)mn;"
 count = 1
 check = "a menu bar underlines the letter its mnemonic uses"
 
@@ -2686,8 +2686,8 @@ check = "a copy with no text half"
 # 8.205.
 name = "the run guard reaches across widgets"
 file = "src/render/cell_paint.cpp"
-find = "\t    && clip == last_clip_ && !pushed_off)"
-into = "\t    && !pushed_off)"
+find = "\tconst bool same_line = row == last_row_ && clip == last_clip_;"
+into = "\tconst bool same_line = row == last_row_;"
 count = 1
 check = "a widget drawn over another's text lands in its own columns"
 
@@ -4566,8 +4566,8 @@ check = "nor a table's corner button"
 # key the screen does not mark is a key nobody finds. 8.267.
 name = "a tool box hides which letter opens a section"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\t\tconst int mn = mnemonic_index(tb->text);"
-into = "\t\t\t\tconst int mn = -1;"
+find = "\t\t\t\t              mnemonic_index(tb->text), opt->direction);"
+into = "\t\t\t\t              -1, opt->direction);"
 count = 1
 check = "and the letter it uses is underlined"
 
@@ -4769,8 +4769,8 @@ check = "while a negative interval is refused rather than discarding the one the
 # on the row below the word. 8.279.
 name = "only an underlined run remembers its band"
 file = "src/render/cell_paint.cpp"
-find = "\tif (x > col)\n\t\ttext_bands_.append(TextBand{decoration, row, col, x - 1});"
-into = "\tif (false)\n\t\ttext_bands_.append(TextBand{decoration, row, col, x - 1});"
+find = "\tif (line_.last().cells > 0) {"
+into = "\tif (false) {"
 count = 1
 check = "a spell-check squiggle marks the word it is under"
 
@@ -7177,8 +7177,8 @@ check = "and the frame gate calls that a different frame too, so a surface whose
 # numbers differ. 8.500.
 name = "text is measured in code units, not cells"
 file = "src/core/cell_buffer.cpp"
-find = "\tfor (const QString &cluster : to_clusters(s)) n += cluster_width(cluster);"
-into = "\tfor (const QString &cluster : to_clusters(s)) n += cluster.size();"
+find = "\t\tn += cluster_width(cluster);\n\treturn n;"
+into = "\t\tn += int(cluster.size());\n\treturn n;"
 count = 1
 check = "two wide clusters are four cells in two code units"
 
@@ -7466,8 +7466,8 @@ check = "a cell-multiple geometry raises nothing"
 # and the tightened `== 4` does not. 8.455.
 name = "the absence of the last cluster that exactly fits"
 file = "src/core/cell_buffer.cpp"
-find = "\t\tif (x + consumed + w > c_) break;"
-into = "\t\tif (x + consumed + w >= c_) break;"
+find = "\t\tif (x + consumed + w > c_) return false;"
+into = "\t\tif (x + consumed + w >= c_) return false;"
 count = 1
 check = "a full row of wide clusters occupies exactly the row"
 
@@ -8097,8 +8097,8 @@ check = "and it is bare without them, a mark for a key that does nothing being w
 # And it is not marked at all, so a key that works is invisible. 8.493.
 name = "a tab's mnemonic is never marked"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\t\t\t\tdev->buffer().at(at, c.top()).attrs |= Attr::Underline;"
-into = "\t\t\t\t\t\t(void)at;"
+find = "\t\t\t\tmark_mnemonic(dev, c.left() + 1, c.top(), inner,"
+into = "\t\t\t\tif (false) mark_mnemonic(dev, c.left() + 1, c.top(), inner,"
 count = 1
 check = "a tab's mnemonic letter is underlined under the keyboard conventions, which is when Alt and that letter reach it"
 
@@ -9969,7 +9969,7 @@ file = "src/render/cell_paint.cpp"
 find = "\t\tstd::reverse(clusters.begin(), clusters.end());"
 into = ""
 count = 1
-check = "a right-to-left word reaches the cells whole and in visual order, ending at the label's right edge -- its last letter was lost there, Hebrew being narrower in pixels than in cells"
+check = "an Arabic word reaches the cells whole, joined and in visual order, ending at the label's right edge"
 
 [[sabotage]]
 name = "a bracket in right-to-left text is not mirrored"
@@ -9980,12 +9980,12 @@ count = 1
 check = "a bracket in right-to-left text is mirrored, so it still opens towards what it encloses"
 
 [[sabotage]]
-name = "a right-to-left run that spills past its clip is not pulled back"
+name = "a line of runs that spills past its clip is not pulled back"
 file = "src/render/cell_paint.cpp"
-find = "\t\tif (col + cells > row_end) col = qMax(row_end - cells, clip ? clip->left() : 0);"
+find = "\t\t\tif (col + cells > right) col = right - cells;"
 into = ""
 count = 1
-check = "a right-to-left word reaches the cells whole and in visual order, ending at the label's right edge -- its last letter was lost there, Hebrew being narrower in pixels than in cells"
+check = "and so is one whose letters are narrower in pixels than in cells, which lost a letter while runs were placed singly"
 
 [[sabotage]]
 name = "the terminal is not asked for explicit bidi mode"
@@ -10002,3 +10002,59 @@ find = "\\033[?2026l\\033[8h\\033[23;2t"
 into = "\\033[?2026l\\033[23;2t"
 count = 1
 check = "and every mode it set is switched off again"
+
+# Arabic and lines of several runs, 2026-12-10. Letters sent as their bare
+# base forms, which most terminals draw unjoined.
+[[sabotage]]
+name = "Arabic letters are sent unjoined"
+file = "src/core/bidi.cpp"
+find = "\t\t\t\tif (u) c = QChar(u);"
+into = "\t\t\t\t(void)u;"
+count = 1
+check = "an Arabic word reaches the cells whole, joined and in visual order, ending at the label's right edge"
+
+# The ligature Arabic requires, left as two letters.
+[[sabotage]]
+name = "a lam and its alef stay two cells"
+file = "src/core/bidi.cpp"
+find = "\t\t\tif (ligature != table.constEnd()) {"
+into = "\t\t\tif (false) {"
+count = 1
+check = "a lam and its alef become the one-cell ligature, and the text is counted as the cells it takes"
+
+# A run placed as it arrives, as every run was until 2026-12-10.
+[[sabotage]]
+name = "a line's runs are placed one at a time"
+file = "src/render/cell_paint.cpp"
+find = "\tif (mixed) lay_line(row, clip);"
+into = "\tif (false) lay_line(row, clip);"
+count = 1
+check = "and so is one whose letters are narrower in pixels than in cells, which lost a letter while runs were placed singly"
+
+# What a style writes, in logical order on a terminal asked not to reorder.
+[[sabotage]]
+name = "a style's own text is written in logical order"
+file = "src/core/cell_buffer.cpp"
+find = "\tif (has_right_to_left(s)) {"
+into = "\tif (false) {"
+count = 1
+check = "a push button's Arabic label is joined and in visual order"
+
+# UAX #9 rule N0 dropped, so a bracket pair can part.
+[[sabotage]]
+name = "a bracket pair is not resolved together"
+file = "src/core/bidi.cpp"
+find = "\tstd::sort(pairs.begin(), pairs.end());"
+into = "\tpairs.clear();"
+count = 1
+check = "qtty orders 300 mixed lines as Qt's own layout does"
+
+# The mark put at the character's index, as it was for every label but a
+# tab's.
+[[sabotage]]
+name = "a mnemonic is marked at its index"
+file = "src/grid/grid_style.cpp"
+find = "\tconst int cell = cell_of_index(shown, full, index, direction);"
+into = "\tconst int cell = index < shown.size() ? index : -1; (void)full; (void)direction;"
+count = 1
+check = "a mnemonic after wide characters is underlined on its own letter"

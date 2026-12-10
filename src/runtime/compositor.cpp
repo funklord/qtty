@@ -12,6 +12,7 @@
 #include "title_keeper.h"
 #include "placement_paint.h"
 #include "../cell_geometry.h"
+#include "../core/bidi.h"
 #include <QtWidgets>
 #include <algorithm>
 #include <cstdlib>
@@ -616,9 +617,9 @@ static void frame_layer(CellBuffer &out, const QRect &cells,
 	// user saw was a frame with a corner missing.
 	if (text_cells(label) > room) return;
 	int x = ring.left() + 2;
-	for (const QString &cl : to_clusters(label)) {
-		put(x, ring.top(), cl);
-		x += cluster_width(cl);
+	for (const VisualCluster &v : visual_clusters(label, Qt::LayoutDirectionAuto)) {
+		put(x, ring.top(), v.text);
+		x += cluster_width(v.text);
 	}
 }
 
