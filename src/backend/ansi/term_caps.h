@@ -87,7 +87,9 @@ bool mode_usable(const TermCaps &caps, int mode, bool assumed);
 // Inside tmux, everything below is answered by TMUX rather than by the
 // terminal, and anything written for the terminal is swallowed. $TMUX is set
 // by tmux for its own children and is not inherited across ssh into somewhere
-// else, which makes it the one environment variable here that does not lie.
+// else. It IS inherited by a desktop terminal started from a pane, so
+// collect_caps() asks the terminal its name before believing it, and this
+// answers no once another name than tmux's has come back.
 bool inside_tmux();
 
 // Wrap a payload so tmux forwards it to the terminal underneath: DCS tmux ;

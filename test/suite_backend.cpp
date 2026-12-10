@@ -3577,6 +3577,32 @@ int suite_backend() {
 		      "a terminal that answers everything is read completely");
 		CHECK(asked.contains("\033[c"), "and it was asked before being read");
 
+		// $TMUX IS INHERITED by a desktop terminal started from a pane,
+		// where no tmux is in between. The terminal's own name says so, and
+		// the query then goes out bare rather than in a wrapper nothing
+		// there would open. tmux answers the same question for itself and
+		// keeps the wrapper. In this order, so that the second leaves the
+		// process knowing what it knew before.
+		{
+			const QByteArray had = qgetenv("TMUX");
+			qputenv("TMUX", "/tmp/tmux-1000/default,1234,0");
+			QByteArray bare, wrapped;
+			const TermCaps direct =
+			    ask("k\033P>|XTerm(398)\033\\\033[?62;4;22c", 500, &bare);
+			const bool refuted = !inside_tmux();
+			const TermCaps muxed =
+			    ask("\033P>|tmux 3.5a\033\\\033[?62;4;22c", 500, &wrapped);
+			CHECK(refuted && direct.sixel && !bare.contains("\033Ptmux;")
+			      && bare.startsWith("\033[>q") && bare.contains("\033[c"),
+			      "a terminal that gives another name than tmux's is asked "
+			      "directly, whatever $TMUX says");
+			CHECK(inside_tmux() && muxed.answered
+			      && wrapped.contains("\033Ptmux;"),
+			      "and one that answers as tmux is asked through it");
+			if (had.isEmpty()) qunsetenv("TMUX");
+			else qputenv("TMUX", had);
+		}
+
 		// The fence is what ends the wait. Without it the collector must run
 		// out its timeout rather than return early -- and must still keep
 		// what did arrive, because a terminal that answered the graphics

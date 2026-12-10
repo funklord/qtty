@@ -342,7 +342,12 @@ bool mode_usable(const TermCaps &caps, int mode, bool assumed) {
 }
 
 
+// The environment says tmux and the terminal answered with another name. Set
+// by ask_name(), below.
+static bool s_not_tmux = false;
+
 bool inside_tmux() {
+	if (s_not_tmux) return false;
 	if (!qgetenv("TMUX").isEmpty()) return true;
 	// $TERM alone is weaker and is used only to say yes, never to rule tmux
 	// out: a terminal calling itself screen or tmux is one, and being wrong
@@ -537,9 +542,68 @@ static QByteArray strip_escapes(const QByteArray &buf) {
 	return out;
 }
 
+static bool write_all(int fd, const QByteArray &bytes) {
+	int off = 0;
+	while (off < bytes.size()) {
+		const ssize_t w = ::write(fd, bytes.constData() + off, bytes.size() - off);
+		if (w <= 0) return false;
+		off += int(w);
+	}
+	return true;
+}
+
+// WHETHER THE TMUX THE ENVIRONMENT NAMES IS REALLY THERE. $TMUX is inherited
+// by everything started from a pane, a desktop terminal included, so a
+// program in that terminal read it and wrapped its whole query for a
+// multiplexer that was not between them: the terminal dropped the wrapper
+// unread, nothing answered, and pictures were off in a terminal that draws
+// them. $TERM cannot refute it, people giving tmux an xterm name.
+//
+// So whoever is on the other end is asked its name, XTVERSION, NOT wrapped:
+// tmux answers for itself, "tmux 3.5a", and any other name means there is no
+// tmux on this line. Measured 2026-12-10 with $TMUX set and stale: XTerm(398)
+// and kitty(0.41.1), within 13 ms. Silence -- GNU screen, a tmux before it
+// learned the query -- leaves the environment believed, as it always was.
+//
+// What arrives is handed back rather than consumed: a key typed meanwhile,
+// or a late answer to an earlier question, belongs to the caller.
+static QByteArray ask_name(int in_fd, int out_fd, int timeout_ms) {
+	s_not_tmux = false;
+	QByteArray buf;
+	if (!inside_tmux() || !write_all(out_fd, QByteArrayLiteral("\033[>q")))
+		return buf;
+	QElapsedTimer clock;
+	clock.start();
+	while (buf.size() < 4096) {
+		const int at = buf.indexOf("\033P>|");
+		const int end = at < 0 ? -1 : buf.indexOf("\033\\", at);
+		if (end >= 0) {
+			s_not_tmux = !buf.mid(at + 4, end - at - 4).toLower().startsWith("tmux");
+			buf.remove(at, end + 2 - at);
+			break;
+		}
+		// Somebody answering more than was asked has nothing left to say.
+		if (caps_complete(buf)) break;
+		const qint64 left = qint64(timeout_ms) - clock.elapsed();
+		if (left <= 0) break;
+		pollfd p{};
+		p.fd = in_fd;
+		p.events = POLLIN;
+		const int r = ::poll(&p, 1, int(qMin(left, qint64(50))));
+		if (r < 0) break;
+		if (r == 0) continue;
+		char chunk[512];
+		const ssize_t got = ::read(in_fd, chunk, sizeof(chunk));
+		if (got <= 0) break;
+		buf.append(chunk, int(got));
+	}
+	return buf;
+}
+
 TermCaps collect_caps(int in_fd, int out_fd, int timeout_ms, QByteArray *raw,
                       QByteArray *typed) {
 	TermCaps caps;
+	QByteArray buf = ask_name(in_fd, out_fd, timeout_ms);
 	// See term_caps.h: everything before the first ESC is type-ahead, because
 	// a reply cannot begin anywhere else.
 	const auto keep_typed = [&typed](const QByteArray &buf) {
@@ -551,14 +615,8 @@ TermCaps collect_caps(int in_fd, int out_fd, int timeout_ms, QByteArray *raw,
 	// "this terminal has no graphics", which is worse than not asking --
 	// the fence rule would then believe it.
 	const QByteArray query = inside_tmux() ? tmux_wrap(caps_query()) : caps_query();
-	int off = 0;
-	while (off < query.size()) {
-		const ssize_t w = ::write(out_fd, query.constData() + off, query.size() - off);
-		if (w <= 0) return caps;                  // cannot ask; assume nothing
-		off += int(w);
-	}
+	if (!write_all(out_fd, query)) return caps;   // cannot ask; assume nothing
 
-	QByteArray buf;
 	// Charged against a CLOCK rather than against the slices that happened
 	// to expire. This budget was a counter decremented ONLY where poll()
 	// returned nothing, so every slice that found bytes advanced the wall
@@ -579,7 +637,7 @@ TermCaps collect_caps(int in_fd, int out_fd, int timeout_ms, QByteArray *raw,
 	// tmux, plus any input arriving faster than the slice.
 	QElapsedTimer clock;
 	clock.start();
-	while (buf.size() < 4096) {
+	while (buf.size() < 4096 && !caps_complete(buf)) {
 		const qint64 left = qint64(timeout_ms) - clock.elapsed();
 		if (left <= 0) break;
 		pollfd p{};
@@ -593,11 +651,6 @@ TermCaps collect_caps(int in_fd, int out_fd, int timeout_ms, QByteArray *raw,
 		const ssize_t got = ::read(in_fd, chunk, sizeof(chunk));
 		if (got <= 0) break;
 		buf.append(chunk, int(got));
-		if (!caps_complete(buf)) continue;
-		if (raw) *raw = buf;
-		keep_typed(buf);
-		scan_caps(buf, caps);
-		return caps;
 	}
 	if (raw) *raw = buf;
 	keep_typed(buf);
