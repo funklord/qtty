@@ -49,6 +49,7 @@
 #   make hooks        -- install tool/hooks/commit-msg into .git/hooks
 #   make version-check -- VERSION, qtty.pri and version.h still agree
 #   make run          -- build and run the chat example in TUI mode
+#   make screenshots  -- the README's two pictures, from this build
 #   make install      -- headers, the library, qtty-inspect and qtty-replay
 #   make uninstall    -- remove what install put there
 #   make clean        -- remove build intermediates, leaving the tree alone
@@ -2279,6 +2280,18 @@ version-check:
 # Run and install
 # -----------------------------------------------------------------------------
 
+# The README's two pictures, doc/screenshot/: one dialog as the desktop shows
+# it and as a terminal does, from this build. Overwrites the last ones; run it
+# when what they show has changed. Qt 6, as the probes above are.
+screenshots: $(LIB)
+	@mkdir -p doc/screenshot
+	$(CXX) -Os -std=c++17 -fPIC -o $(BUILD_DIR)/screenshot tool/screenshot.cpp \
+		-I include $$(pkg-config --cflags Qt6Widgets) -L $(BUILD_DIR)/lib \
+		-lqtty $$(pkg-config --libs Qt6Widgets Qt6DBus) -lutil
+	QT_QPA_PLATFORM=offscreen timeout 60 $(BUILD_DIR)/screenshot \
+		window doc/screenshot/window.png
+	timeout 60 $(BUILD_DIR)/screenshot terminal doc/screenshot/terminal.svg
+
 run: $(EXAMPLE)
 	$(EXAMPLE) --tui
 
@@ -2386,7 +2399,7 @@ distclean: veryclean
 help:
 	@sed -n '/^# TARGETS/,/^#$$/p' $(firstword $(MAKEFILE_LIST)) | sed 's/^# \{0,1\}//'
 
-.PHONY: all test test-platforms test-sanitize test-valgrind test-tools test-install count-check tests-build coverage record check style style-source style-tool style-docs layout hooks fuzz fuzz-input fuzz-check profiles-check private-check header-check \
+.PHONY: all screenshots test test-platforms test-sanitize test-valgrind test-tools test-install count-check tests-build coverage record check style style-source style-tool style-docs layout hooks fuzz fuzz-input fuzz-check profiles-check private-check header-check \
         version-check run install uninstall clean veryclean distclean help \
         test-screen test-negotiate test-consume test-tray test-pty sabotage \
         test-overlay-z test-versions test-compilers \

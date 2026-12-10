@@ -97,3 +97,7 @@ install = false
 # chosen BEFORE setup is out of reach from inside test/main.cpp. 8.380.
 [target.style-probe]
 install = false
+
+# The README's pictures, compiled and run by `make screenshots` alone.
+[target.screenshot]
+install = false

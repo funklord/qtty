@@ -17,6 +17,13 @@ scrolls to keep the selection visible, `Tab` walks the focus chain Qt
 computed, a `QDialog` runs modal through `exec()`. There is no second view
 codebase to keep in step because there is no second view codebase.
 
+| On the desktop | In a terminal |
+|---|---|
+| ![A connection dialog drawn by Qt: three tabs, a form with a name, a type and an MTU, a checked box, a table of three networks with the second selected, a progress bar at 72 per cent, OK and Cancel](doc/screenshot/window.png) | ![The same dialog drawn by qtty in character cells, with every one of those controls in the same place](doc/screenshot/terminal.svg) |
+
+One function builds that dialog and is never told which it is for
+(`tool/screenshot.cpp`; `make screenshots` takes both again).
+
 It does that without forking Qt and without a QPA plugin of its own, through
 four public seams: `QStyle` metrics resolved on a cell grid, widget
 lifecycle through `Qt::WA_DontShowOnScreen`, a `QPaintDevice` and
