@@ -272,6 +272,42 @@ QRect completer_fit(QWidget *pop, bool qt_placed, int screen_dy, int limit_y,
 	return QRect(x, y, pop->width(), row_h * rows + frame);
 }
 
+// A MESSAGE BOX IS WRAPPED TO THE TERMINAL, where any other dialog too wide
+// for it is scrolled with the focus. Qt sizes one from the SCREEN, whose
+// width here is a fiction, so on forty columns a question was laid out fifty
+// cells wide: words off the end of each line, the third button out of sight,
+// and nothing a key could do about the words, since a label takes no focus.
+// Its text wraps at any width, which a form does not.
+//
+// Refitted when the terminal's width changes, and given back to Qt first, so
+// that a box opened in a narrow window widens with it. Qt sizes the box
+// again on a LayoutRequest -- setText() while it is up posts one -- and the
+// next frame finds it wide and fits it again.
+void fit_message_box(QWidget *w, int room, int ch) {
+	auto *box = qobject_cast<QMessageBox *>(w);
+	if (!box || !box->layout()) return;
+	const char *const fitted = "_qtty_fitted";
+	const QVariant was = box->property(fitted);
+	if (was.isValid() && was.toInt() != room) {
+		box->setProperty(fitted, QVariant());
+		QEvent again(QEvent::LayoutRequest);
+		QApplication::sendEvent(box, &again);
+	}
+	if (box->width() <= room) return;
+	if (auto *text = box->findChild<QLabel *>(QStringLiteral("qt_msgbox_label")))
+		text->setWordWrap(true);
+	QLayout *all = box->layout();
+	all->activate();
+	// Never narrower than its buttons, which do not wrap: past that the box
+	// is an ordinary dialog too wide for the terminal, and scrolls.
+	const int width = qMax(room, all->totalMinimumSize().width());
+	if (width >= box->width()) return;
+	const int height = all->hasHeightForWidth()
+	    ? all->totalHeightForWidth(width) : all->totalMinimumSize().height();
+	box->setFixedSize(width, (height + ch - 1) / ch * ch);
+	box->setProperty(fitted, room);
+}
+
 // Where a dialog goes when nobody has said. Centred in the terminal and
 // snapped to the grid, never negative -- a dialog bigger than the terminal
 // starts at the origin and section 7's scrolling takes over from there.
@@ -1206,6 +1242,7 @@ void Compositor::compose(CellBuffer &out) {
 	QHash<QWidget *, QPoint> mine;
 	for (QWidget *w : std::as_const(modals)) {
 		QPoint at;
+		fit_message_box(w, out.cols() * cw, ch);
 		const bool ours = modal_place_.contains(w)
 		    ? modal_place_.value(w) == w->geometry().topLeft()
 		    : (!w->parentWidget() && !w->testAttribute(Qt::WA_Moved));

@@ -444,6 +444,12 @@ static QString tool_button_label(const QStyleOptionToolButton *tb, const QWidget
 			return bar && bar->orientation() == Qt::Vertical
 			    ? QStringLiteral("▾") : QStringLiteral("▸");
 		}
+		// And a MENU BAR'S, the same button for the same reason: one cell
+		// wide, the way to every menu that did not fit, and drawn as the
+		// closing half of an empty pair of brackets.
+		if (n == QLatin1String("qt_menubar_ext_button"))
+			return tb->direction == Qt::RightToLeft ? QStringLiteral("◂")
+			                                        : QStringLiteral("▸");
 	}
 	QString text = strip_mnemonic(tb->text);
 	// An icon-only action, which is the common toolbar shape and had nothing
