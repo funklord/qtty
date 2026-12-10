@@ -1196,7 +1196,7 @@ check = "Alt+letter is answered by the menu, which closes"
 # on screen saying where. Measured that way before 8.101.
 name = "the view follows a text widget rather than its caret"
 file = "src/runtime/compositor.cpp"
-find = "\t\t\t\treturn QRect(fw->mapTo(layer, caret.topLeft()),\n\t\t\t\t             caret.size());"
+find = "\t\t\t\treturn QRect(caret_space(fw)->mapTo(layer, caret.topLeft()),\n\t\t\t\t             caret.size());"
 into = "\t\t\t\treturn QRect(fw->mapTo(layer, QPoint()), fw->size());"
 count = 1
 check = "with the caret at the far end of that field the cursor is still placed"
@@ -9985,7 +9985,7 @@ file = "src/render/cell_paint.cpp"
 find = "\t\t\tif (col + cells > right) col = right - cells;"
 into = ""
 count = 1
-check = "and so is one whose letters are narrower in pixels than in cells, which lost a letter while runs were placed singly"
+check = "a right-to-left line too long for its cells loses its end and keeps its beginning, whichever side it is aligned to"
 
 [[sabotage]]
 name = "the terminal is not asked for explicit bidi mode"
@@ -10167,7 +10167,7 @@ file = "src/grid/grid_style.cpp"
 find = "\t\tif (qobject_cast<const QFileDialog *>(w->window())) {"
 into = "\t\tif (false) {"
 count = 1
-check = "every mark the page publishes is the mark the style draws, all of them rather than a sample"
+check = "every mark the page publishes is the mark the style draws"
 
 # And their 19 pixels back, so that one of them is drawn over another.
 [[sabotage]]
@@ -10176,7 +10176,7 @@ file = "src/grid/grid_style.cpp"
 find = "\t\t    && width % GridMetrics::cw())"
 into = "\t\t    && false)"
 count = 1
-check = "every mark the page publishes is the mark the style draws, all of them rather than a sample"
+check = "every mark the page publishes is the mark the style draws"
 
 # The caret's pixel floored where the text's is rounded. 8.791.
 [[sabotage]]
@@ -10195,3 +10195,58 @@ find = "\tconst int first = qRound(origin / double(cw));"
 into = "\tconst int first = origin / cw;"
 count = 1
 check = "a caret stands before its character and a click lands on it, in text aligned left, right or centre"
+
+# A message box left at the width Qt took from a screen that is not there.
+# 8.793.
+[[sabotage]]
+name = "a message box is not wrapped to the terminal"
+file = "src/runtime/compositor.cpp"
+find = "\tif (box->width() <= room) return;"
+into = "\tif (true) return;"
+count = 1
+check = "a message box wider than the terminal is wrapped to it, every word and every button in sight"
+
+# And kept narrow once the terminal is wide again.
+[[sabotage]]
+name = "a wrapped message box does not widen again"
+file = "src/runtime/compositor.cpp"
+find = "\tif (was.isValid() && was.toInt() != room) {"
+into = "\tif (false) {"
+count = 1
+check = "and is as wide as Qt made it again when the terminal grows"
+
+# The menu bar's overflow button an empty pair of brackets, cut to one.
+[[sabotage]]
+name = "a menu bar's overflow button says nothing"
+file = "src/grid/grid_style.cpp"
+find = "\t\tif (n == QLatin1String(\"qt_menubar_ext_button\"))"
+into = "\t\tif (false)"
+count = 1
+check = "a menu bar too narrow for its menus says there are more"
+
+# An editor's caret mapped from the editor and not its viewport. 8.794.
+[[sabotage]]
+name = "a framed editor's caret leaves out its frame"
+file = "src/runtime/compositor.cpp"
+find = "\t\t\t           + caret_space(owner)->mapTo(cursor_layer,"
+into = "\t\t\t           + owner->mapTo(cursor_layer,"
+count = 1
+check = "in a field and in both editors the caret stands before its character, and a click on a character puts it there"
+
+# A tab counted as the one cell of a character.
+[[sabotage]]
+name = "a caret after a tab counts the tab as a cell"
+file = "src/runtime/compositor.cpp"
+find = "\treturn before.mid(before.lastIndexOf(QLatin1Char('\\t')) + 1);"
+into = "\treturn before;"
+count = 1
+check = "in a field and in both editors the caret stands before its character, and a click on a character puts it there"
+
+# And a click in an editor left at the cell's centre.
+[[sabotage]]
+name = "a click on wide text in an editor is not corrected"
+file = "src/runtime/input_router.cpp"
+find = "\t\t\tif (plain->viewport() == target) return editor_x_for_cell(plain, pos);"
+into = "\t\t\t(void)plain;"
+count = 1
+check = "in a field and in both editors the caret stands before its character, and a click on a character puts it there"

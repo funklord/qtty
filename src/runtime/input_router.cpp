@@ -3263,6 +3263,46 @@ static void prime_menu_motion(QWidget *target, const QPoint &screen,
 	}
 }
 
+// The same, for a click on a QTextEdit's or a QPlainTextEdit's viewport,
+// which answers none of the queries the function below asks -- so wide text
+// in an editor read a click one character late for every two it followed.
+// The line is asked for its own pixels here rather than counted from the
+// caret, since any line may be clicked and not only the caret's.
+template <typename Editor>
+static int editor_x_for_cell(const Editor *editor, const QPoint &pos) {
+	const QTextCursor near = editor->cursorForPosition(QPoint(0, pos.y()));
+	const QTextBlock block = near.block();
+	if (!block.isValid() || !block.layout()) return pos.x();
+	const QTextLine line =
+	    block.layout()->lineForTextPosition(near.positionInBlock());
+	if (!line.isValid()) return pos.x();
+	const QString text = block.text().mid(line.textStart(), line.textLength());
+	if (has_right_to_left(text)) return pos.x();
+	QTextCursor start(block);
+	start.setPosition(block.position() + line.textStart());
+	const qreal origin = editor->cursorRect(start).x()
+	                   - line.cursorToX(line.textStart());
+	const int cw = GridMetrics::cw(), clicked = pos.x() / cw;
+	int at = line.textStart();
+	int cell = qRound((origin + line.cursorToX(at)) / cw);
+	if (clicked < cell) return pos.x();
+	for (const QString &cl : to_clusters(text)) {
+		const qreal from = origin + line.cursorToX(at);
+		at += int(cl.size());
+		const qreal to = origin + line.cursorToX(at);
+		// A tab ends at a stop Qt places in pixels, where the two agree.
+		const int next = cl == QLatin1String("\t") ? qRound(to / cw)
+		                                           : cell + cluster_width(cl);
+		if (clicked < next) {
+			// In a tab, where it was clicked: its halves are far apart.
+			if (cl == QLatin1String("\t")) return pos.x();
+			return int(from + (to - from) / 2) - 1;
+		}
+		cell = next;
+	}
+	return pos.x();
+}
+
 // Where a click in `pos` has to be put for Qt to read it as the cluster this
 // library drew in that cell. See the call site for the measurement.
 //
@@ -3281,6 +3321,12 @@ static void prime_menu_motion(QWidget *target, const QPoint &screen,
 // widget that is not a text input: a button and a label answer neither
 // query.
 static int text_x_for_cell(QWidget *target, const QPoint &pos) {
+	if (QWidget *parent = target->parentWidget()) {
+		if (const auto *rich = qobject_cast<const QTextEdit *>(parent))
+			if (rich->viewport() == target) return editor_x_for_cell(rich, pos);
+		if (const auto *plain = qobject_cast<const QPlainTextEdit *>(parent))
+			if (plain->viewport() == target) return editor_x_for_cell(plain, pos);
+	}
 	const QVariant at = target->inputMethodQuery(Qt::ImCursorPosition);
 	const QVariant around = target->inputMethodQuery(Qt::ImSurroundingText);
 	const QVariant where = target->inputMethodQuery(Qt::ImCursorRectangle);

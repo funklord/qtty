@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2595 checks, 0 failures (2026-12-10: Arabic). **The duration is 8.54 seconds of user time, taken
+2600 checks, 0 failures (2026-12-10). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63471,3 +63471,58 @@ back**: only one that is not fixed pitch, has an `M` of its own, and gives
 its `i` the same width can be dual, and only that one is asked for the wide
 glyph. Dropping the second condition alone left 57 seconds, 1831 of the
 families having no Latin letters at all.
+
+### 8.793 A message box on a terminal narrower than Qt's screen (2026-12-10)
+
+**Dialogs and a main window rendered at 40x12 and 24x8, and read.** Forms,
+trees and tool bars held. Two things did not.
+
+**A message box kept the width Qt took from a screen that is not there**:
+fifty cells, on a terminal of forty. A layer too wide scrolls with the
+focus, which is design.md section 7's answer and right for a form, and a
+message box's words take no focus: "Do you want to save the changes to this
+document" lost its end on every line, with the third button out of sight.
+`fit_message_box()` wraps the text to the terminal, refits when the width
+changes, and gives the box back to Qt first so that it widens again. **Below
+the width of its own buttons it scrolls as before**, 31 cells for Save,
+Discard and Cancel.
+
+**A menu bar's overflow button was a lone `]`**, the closing half of an
+empty pair of brackets cut to its one cell. It is the arrow a tool bar's is.
+The menus behind it were never out of reach: F10 and the arrows walk into
+them, and a letter opens one.
+
+**The suite's run stopped once, unexplained**, at 1851 of 2595 checks and
+about 300 seconds, near the colour-scheme run in `suite_runtime`
+(2026-12-10, 21:20). Forty runs since are clean, nice or not, on the same
+loaded machine. An older gate of the same session was building in the tree
+at the time, which is a candidate and not a conclusion. `count-check` keeps
+the exit code and the suite's stderr now, so the next one will say whether it
+was the watchdog, the timeout or a signal. 8.530 is the other such sighting.
+
+### 8.794 In every framed editor the caret was on the wrong cell (2026-12-10)
+
+**A column left of the insertion point and a row above it, plain ASCII
+included**, and on the border itself at the start of a document. `QTextEdit`
+and `QPlainTextEdit` answer `ImCursorRectangle` in their VIEWPORT's
+coordinates and the compositor mapped it from the editor, so the frame was
+left out. An unframed editor was right, and 8.488's rows were measured on an
+item view's `QLineEdit`, which has no viewport. `caret_space()` says whose
+coordinates a rectangle is in, and what is scrolled into view asks it too.
+
+**Found by a property rather than a case**: for each text, in each of the
+three text widgets, for EVERY position, the cursor's cell holds the
+character and a click on that cell gives the position back. 8.791 was one
+alignment nobody had tried; this asks all of them. Twenty-seven texts and
+widgets were driven, the first run had twenty wrong, and two more faults came
+out of the same table:
+
+- **a tab counted as one cell** in the caret's correction, so a caret after
+  one stood up to seven cells early. The text is counted from the last place
+  Qt and the grid agree, the start of the WRAPPED line or the last tab;
+- **a click on wide text in an editor** was never corrected, the viewport
+  answering none of the queries the field's correction asks. It asks the
+  clicked line's own layout, so any line may be clicked.
+
+**What a screen reader follows is this cursor**, which is OQ-5's premise and
+was false in every multi-line editor until now.

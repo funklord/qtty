@@ -9988,14 +9988,14 @@ int suite_router() {
 					if (tabs->currentIndex() != 1)
 						stuck += QString::fromLatin1(c->metaObject()->className());
 				}
+				if (!stuck.isEmpty())
+					printf("info: these keep the page: %s\n",
+					       qPrintable(stuck.join(QLatin1Char(' '))));
 				CHECK(stuck.isEmpty() && combo->currentIndex() == 15
 				      && spin->value() == 50 && slider->value() == 50
 				      && calendar->monthShown() == month,
-				      stuck.isEmpty()
-				          ? "and from a combo box, a spin box, a slider and a "
-				            "calendar, whose values it leaves alone"
-				          : qPrintable(QStringLiteral("and these keep the page: ")
-				                       + stuck.join(QLatin1Char(' '))));
+				      "and from a combo box, a spin box, a slider and a "
+				      "calendar, whose values it leaves alone");
 				tabs->setCurrentIndex(0);
 				spin->setFocus();
 				set_focus_widget(win.focusWidget());

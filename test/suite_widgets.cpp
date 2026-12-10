@@ -3345,6 +3345,18 @@ int suite_widgets() {
 			      "and so is one whose letters are narrower in pixels than in "
 			      "cells, which lost a letter while runs were placed singly");
 
+			// Longer than its cells and aligned left: fourteen cells in
+			// thirteen, though 113 pixels of 130. What goes is the end of
+			// the text, which is on the left.
+			const QString long_one = narrow + QLatin1Char(' ') + narrow
+			    + QLatin1Char(' ') + narrow;
+			QLabel tight(long_one);
+			tight.setAlignment(Qt::AlignLeft | Qt::AlignAbsolute);
+			CHECK(row_of(tight, 13, 1, 0)
+			          .endsWith(QStringLiteral(" \u05DD\u05D5\u05DC\u05E9")),
+			      "a right-to-left line too long for its cells loses its end "
+			      "and keeps its beginning, whichever side it is aligned to");
+
 			// AND WHAT A STYLE WRITES ITSELF, which Qt never splits into
 			// runs: a button's label went out in logical order, back to
 			// front, while a label beside it was right. The brackets and the
@@ -3475,13 +3487,11 @@ int suite_widgets() {
 							adrift += QStringLiteral("click %1 ").arg(at);
 					}
 				}
+				if (!adrift.isEmpty())
+					printf("info: off its character: %s\n", qPrintable(adrift));
 				CHECK(adrift.isEmpty(),
-				      adrift.isEmpty()
-				          ? "a caret stands before its character and a click "
-				            "lands on it, in text aligned left, right or centre"
-				          : qPrintable(QStringLiteral("a caret or a click is a "
-				                                      "cell off its character: ")
-				                       + adrift));
+				      "a caret stands before its character and a click lands on "
+				      "it, in text aligned left, right or centre");
 				edit->setText(QStringLiteral("abc ") + marhaba
 				              + QStringLiteral(" xy"));
 				edit->setAlignment(Qt::AlignLeft);
@@ -3641,11 +3651,148 @@ int suite_widgets() {
 				if (theirs.trimmed() != ours.trimmed() && differs.isEmpty())
 					differs = line;
 			}
+			if (!differs.isEmpty())
+				printf("info: ordered differently: %s\n", qPrintable(differs));
 			CHECK(compared == 300 && differs.isEmpty(),
-			      differs.isEmpty()
-			          ? "qtty orders 300 mixed lines as Qt's own layout does"
-			          : qPrintable(QStringLiteral("qtty and Qt order a line "
-			                                      "differently: ") + differs));
+			      "qtty orders 300 mixed lines as Qt's own layout does");
+		}
+
+		// EVERY CARET AND EVERY CLICK AGAINST THE TEXT AS DRAWN, in the three
+		// text widgets. A framed editor's cursor stood on its border, a
+		// column left of the insertion point and a row above it, plain text
+		// included; a tab was counted as one cell; and a click on wide text
+		// landed a character late. The columns wanted are counted here from
+		// the characters, and the cell there has to hold the character.
+		{
+			const QStringList texts = {
+				QStringLiteral("plain"), QStringLiteral("ab\u65E5\u672Ccd"),
+				QStringLiteral("e\u0301a\u0301x"), QStringLiteral("a\tb"),
+				QStringLiteral("\tx\ty"), QStringLiteral("\u65E5\tx"),
+			};
+			QStringList wrong;
+			int asked = 0;
+			for (int kind = 0; kind < 3; ++kind)
+				for (const QString &text : texts) {
+					if (!kind && text.contains(QLatin1Char('\t'))) continue;
+					QWidget win;
+					auto *v = new QVBoxLayout(&win);
+					v->setContentsMargins(0, 0, 0, 0);
+					auto *field = kind == 0 ? new QLineEdit(text) : nullptr;
+					auto *plain = kind == 1 ? new QPlainTextEdit : nullptr;
+					auto *rich = kind == 2 ? new QTextEdit : nullptr;
+					const QString second = QStringLiteral("second ") + text;
+					if (plain) plain->setPlainText(text + QLatin1Char('\n') + second);
+					if (rich) rich->setPlainText(text + QLatin1Char('\n') + second);
+					QWidget *editor = kind == 0 ? static_cast<QWidget *>(field)
+					    : kind == 1 ? static_cast<QWidget *>(plain)
+					                : static_cast<QWidget *>(rich);
+					v->addWidget(editor);
+					show(win, 40, 8);
+					editor->setFocus();
+					InputRouter router(&win);
+					Qtty::set_current_window(&win);
+					set_focus_widget(editor);
+					Compositor c(&win, &router);
+					const auto place = [&](int at) {
+						if (field) field->setCursorPosition(at);
+						QTextCursor t = plain ? plain->textCursor()
+						              : rich ? rich->textCursor() : QTextCursor();
+						if (!field) t.setPosition(at);
+						if (plain) plain->setTextCursor(t);
+						if (rich) rich->setTextCursor(t);
+					};
+					const auto placed = [&] {
+						return field ? field->cursorPosition()
+						     : plain ? plain->textCursor().position()
+						             : rich->textCursor().position();
+					};
+					for (int line = 0; line < (kind ? 2 : 1); ++line) {
+						const QString drawn = line ? second : text;
+						int at = line ? int(text.size()) + 1 : 0, col = 1;
+						QVector<QString> clusters = to_clusters(drawn);
+						clusters.append(QString());         // after the last
+						for (const QString &cl : clusters) {
+							place(at);
+							CellBuffer b(40, 8);
+							c.compose(b);
+							const auto cell = c.cursor_cell();
+							++asked;
+							// The cell under the cursor is the character's.
+							const bool glyph = !cl.isEmpty()
+							    && cl != QLatin1String("\t");
+							if (!cell || cell->x() != col
+							    || (glyph && b.at(col, cell->y()).ch != cl)) {
+								wrong += QStringLiteral("%1/%2 caret %3")
+								             .arg(kind).arg(line).arg(at);
+								break;
+							}
+							if (!cl.isEmpty()) {
+								place(line ? 0 : int(text.size()));
+								Qtty::test::click(router, *cell);
+								if (placed() != at)
+									wrong += QStringLiteral("%1/%2 click %3")
+									             .arg(kind).arg(line).arg(at);
+							}
+							at += int(cl.size());
+							col = cl == QLatin1String("\t")
+							    ? 1 + ((col - 1) / 8 + 1) * 8
+							    : col + (cl.isEmpty() ? 0 : cluster_width(cl));
+						}
+					}
+				}
+			if (!wrong.isEmpty())
+				printf("info: the caret and the text disagree: %s\n",
+				       qPrintable(wrong.mid(0, 8).join(QStringLiteral(", "))));
+			CHECK(asked > 100 && wrong.isEmpty(),
+			      "in a field and in both editors the caret stands before its "
+			      "character, and a click on a character puts it there");
+		}
+
+		// A MESSAGE BOX ON A NARROW TERMINAL, which Qt sizes from a screen
+		// that is not there: fifty cells, or forty on Qt 5, with words lost
+		// off each line and the last button out of sight. Its text wraps to
+		// the terminal, and widens with it again.
+		{
+			QMainWindow win;
+			for (const char *name : { "&File", "&Edit", "&View", "&Help" })
+				win.menuBar()->addMenu(QLatin1String(name))
+				    ->addAction(QStringLiteral("Item"));
+			win.setCentralWidget(new QWidget);
+			show(win, 34, 12);
+			InputRouter router(&win);
+			QMessageBox box(QMessageBox::Question, QStringLiteral("Save"),
+			                QStringLiteral("Do you want to save the changes to "
+			                               "this document before closing?"),
+			                QMessageBox::Save | QMessageBox::Discard
+			                    | QMessageBox::Cancel, &win);
+			box.setAttribute(Qt::WA_DontShowOnScreen);
+			box.open();
+			QCoreApplication::processEvents();
+			const int asked = box.width() / cw;
+			const auto screen = [&](int cols) {
+				return Qtty::test::snapshot_of_screen(win, router, cols, 12)
+				    .section(QStringLiteral("--- attrs"), 0, 0).simplified();
+			};
+			const QString narrow = screen(34);
+			const int fitted = box.width() / cw;
+			CHECK(asked > 34 && fitted <= 34
+			      && narrow.contains(QStringLiteral(
+			             "Do you want to save the changes to this document "
+			             "before closing?"))
+			      && narrow.contains(QStringLiteral("<Save>"))
+			      && narrow.contains(QStringLiteral("<Discard>"))
+			      && narrow.contains(QStringLiteral("<Cancel>")),
+			      "a message box wider than the terminal is wrapped to it, "
+			      "every word and every button in sight");
+			screen(80);
+			CHECK(box.width() / cw == asked,
+			      "and is as wide as Qt made it again when the terminal grows");
+			box.close();
+
+			// The menus that do not fit are behind one button, a cell wide.
+			show(win, 24, 12);
+			CHECK(screen(24).contains(QStringLiteral("View \u25B8")),
+			      "a menu bar too narrow for its menus says there are more");
 		}
 
 		// AND THE HIT TEST AGREES WITH THE PICTURE IN BOTH DIRECTIONS,

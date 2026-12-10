@@ -442,7 +442,9 @@ static QString tool_button_label(const QStyleOptionToolButton *tb, const QWidget
 			const auto *bar =
 			    qobject_cast<const QToolBar *>(w->parentWidget());
 			return bar && bar->orientation() == Qt::Vertical
-			    ? QStringLiteral("▾") : QStringLiteral("▸");
+			    ? QStringLiteral("▾")
+			    : tb->direction == Qt::RightToLeft ? QStringLiteral("◂")
+			                                       : QStringLiteral("▸");
 		}
 		// And a MENU BAR'S, the same button for the same reason: one cell
 		// wide, the way to every menu that did not fit, and drawn as the

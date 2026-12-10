@@ -272,6 +272,45 @@ QRect completer_fit(QWidget *pop, bool qt_placed, int screen_dy, int limit_y,
 	return QRect(x, y, pop->width(), row_h * rows + frame);
 }
 
+// The widget whose coordinates a caret rectangle is in. A QTextEdit and a
+// QPlainTextEdit answer ImCursorRectangle in their VIEWPORT's, which their
+// own documentation does not say, so mapping it from the editor left out its
+// frame: in every framed one the terminal's cursor stood a column left of
+// the insertion point and a row above it, and on the border at the start of
+// the document. An unframed one was right, the two being the same place.
+const QWidget *caret_space(const QWidget *w) {
+	if (qobject_cast<const QTextEdit *>(w)
+	    || qobject_cast<const QPlainTextEdit *>(w))
+		return static_cast<const QAbstractScrollArea *>(w)->viewport();
+	return w;
+}
+
+// The text between the caret and the last place Qt and the grid agree about
+// where they are: the start of the line as it is WRAPPED, or the last tab on
+// it, whose stop Qt places from the line's start. Counting from the start of
+// the paragraph put a caret on a second wrapped line of wide text where the
+// first one's width would have had it, and counted a tab as one cell.
+QString text_before_caret(const QWidget *w) {
+	QString before;
+	const auto *rich = qobject_cast<const QTextEdit *>(w);
+	const auto *plain = qobject_cast<const QPlainTextEdit *>(w);
+	if (rich || plain) {
+		const QTextCursor caret = rich ? rich->textCursor() : plain->textCursor();
+		const QTextBlock block = caret.block();
+		const int at = caret.positionInBlock();
+		const QTextLine line = block.layout()
+		    ? block.layout()->lineForTextPosition(at) : QTextLine();
+		const int from = line.isValid() ? line.textStart() : 0;
+		before = block.text().mid(from, at - from);
+	} else {
+		const QVariant at = w->inputMethodQuery(Qt::ImCursorPosition);
+		const QVariant around = w->inputMethodQuery(Qt::ImSurroundingText);
+		if (!at.isValid() || !around.isValid()) return QString();
+		before = around.toString().left(qMax(0, at.toInt()));
+	}
+	return before.mid(before.lastIndexOf(QLatin1Char('\t')) + 1);
+}
+
 // A MESSAGE BOX IS WRAPPED TO THE TERMINAL, where any other dialog too wide
 // for it is scrolled with the focus. Qt sizes one from the SCREEN, whose
 // width here is a fiction, so on forty columns a question was laid out fifty
@@ -396,7 +435,7 @@ std::optional<QRect> follow_rect(QWidget *layer) {
 		if (v.isValid()) {
 			const QRect caret = v.toRect();
 			if (caret.isValid())
-				return QRect(fw->mapTo(layer, caret.topLeft()),
+				return QRect(caret_space(fw)->mapTo(layer, caret.topLeft()),
 				             caret.size());
 		}
 		return QRect(fw->mapTo(layer, QPoint()), fw->size());
@@ -1561,13 +1600,8 @@ void Compositor::compose(CellBuffer &out) {
 			// one with the scroll offset in it.
 			int adrift = 0;
 			{
-				const QVariant at =
-				    owner->inputMethodQuery(Qt::ImCursorPosition);
-				const QVariant around =
-				    owner->inputMethodQuery(Qt::ImSurroundingText);
-				if (at.isValid() && around.isValid()) {
-					const QString before =
-					    around.toString().left(qMax(0, at.toInt()));
+				const QString before = text_before_caret(owner);
+				if (!before.isEmpty()) {
 					const int qt_px = QFontMetrics(owner->font())
 					                      .horizontalAdvance(before);
 					if (cr.x() + cr.width() / 2 - qt_px >= 0)
@@ -1575,7 +1609,7 @@ void Compositor::compose(CellBuffer &out) {
 				}
 			}
 			QPoint g = cursor_origin
-			           + owner->mapTo(cursor_layer,
+			           + caret_space(owner)->mapTo(cursor_layer,
 			                          QPoint(cr.x() + cr.width() / 2 + adrift,
 			                                 cr.y() + cr.height() / 2));
 			// ROUNDED ACROSS, as the text is. The engine puts a run in the
