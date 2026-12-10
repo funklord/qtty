@@ -42,6 +42,7 @@
 #include <QCoreApplication>
 #include <QFontMetricsF>
 #include <QFontInfo>
+#include <QRawFont>
 // For CE_Splitter, which asks the handle's neighbours whether they draw
 // their own edges before drawing one of its own.
 #include <QSplitter>
@@ -1050,8 +1051,21 @@ QString grid_font_problem(const QFont &font) {
 	// characters on the screen. Accepted only when the wide advance is
 	// EXACTLY double; the narrow probe below still refuses a proportional
 	// font, whose 'i' and 'M' differ.
+	//
+	// ASKED LAST, behind everything that can say no for nothing. A glyph a
+	// font lacks sends Qt through its whole fallback list, 37 ms here, and
+	// grid_font_candidates() runs this over every family on the machine:
+	// 2334 of them took three minutes, and a program refused its font can
+	// wait that long to be told which fonts would do. So the font ITSELF
+	// is asked first, which falls back to nothing, whether it has an 'M' at
+	// all -- 1831 of those do not -- and one whose 'i' is narrower is not
+	// dual either.
 	const QChar wide(u'一');
-	const bool dual = fm.inFont(wide)
+	const bool dual = !info.fixedPitch()
+	               && QRawFont::fromFont(font).supportsCharacter(QChar(u'M'))
+	               && qFuzzyCompare(fm.horizontalAdvance(QChar(u'i')),
+	                                fm.horizontalAdvance(QChar(u'M')))
+	               && fm.inFont(wide)
 	               && qFuzzyCompare(fm.horizontalAdvance(wide),
 	                                2 * fm.horizontalAdvance(QChar(u'M')));
 	if (!info.fixedPitch() && !dual)
