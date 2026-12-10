@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2600 checks, 0 failures (2026-12-10). **The duration is 8.54 seconds of user time, taken
+2601 checks, 0 failures (2026-12-10). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -3088,6 +3088,12 @@ terminalgui), and design.md §13.2 keeps it as the documented fallback.
 - **Version:** one place, the `VERSION` file, currently **0.1.0**.
   `qtty.pri` reads it and `make version-check` asserts that it still
   does, because a second copy of a version number is how the two drift.
+  **It becomes 0.10 at the next build installed somewhere**, the holder's
+  scheme of 2026-12-10 (`MAJOR.NN`, then `MAJOR.NN-BBB`), and the gate
+  refuses that today: `version.h` publishes `version_major`, `version_minor`
+  and `version_patch`, and `version-check` holds all three to the file. The
+  third has no counterpart and becomes the build number, 0 for a release; no
+  sibling tree reads any of them. Both change in that commit.
 
 **qtty is not affiliated with or endorsed by The Qt Company. "Qt" is a
 trademark of The Qt Company Ltd.** The descriptive form -- "qtty:
@@ -63526,3 +63532,10 @@ out of the same table:
 
 **What a screen reader follows is this cursor**, which is OQ-5's premise and
 was false in every multi-line editor until now.
+
+### 8.795 Every mark clicked where it is drawn, both ways (2026-12-10)
+
+Twenty controls in each direction, the mark found in the composed frame and
+clicked there: all forty did what their mark says. The one fault was in the
+drawing. A mirrored calendar has its next month on the left, and the arrow
+there still pointed right, at the month it was not.

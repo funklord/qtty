@@ -2284,7 +2284,7 @@ check = "while an action the application hid answers nothing"
 # two identical empty brackets. 8.169.
 name = "a calendar's month arrows say nothing"
 file = "src/grid/grid_style.cpp"
-find = "\t\tif (n == QLatin1String(\"qt_calendar_prevmonth\"))\n\t\t\treturn QStringLiteral(\"\u25C2\");"
+find = "\t\tif (n == QLatin1String(\"qt_calendar_prevmonth\"))\n\t\t\treturn rtl ? QStringLiteral(\"\u25B8\") : QStringLiteral(\"\u25C2\");"
 into = "\t\tif (false)\n\t\t\treturn QStringLiteral(\"\u25C2\");"
 count = 1
 check = "a calendar's month arrows say which way they go"
@@ -2294,7 +2294,7 @@ check = "a calendar's month arrows say which way they go"
 # the pair would look like and which the obvious check cannot see.
 name = "a calendar's arrows point the same way"
 file = "src/grid/grid_style.cpp"
-find = "\t\tif (n == QLatin1String(\"qt_calendar_nextmonth\"))\n\t\t\treturn QStringLiteral(\"\u25B8\");"
+find = "\t\tif (n == QLatin1String(\"qt_calendar_nextmonth\"))\n\t\t\treturn rtl ? QStringLiteral(\"\u25C2\") : QStringLiteral(\"\u25B8\");"
 into = "\t\tif (n == QLatin1String(\"qt_calendar_nextmonth\"))\n\t\t\treturn QStringLiteral(\"\u25C2\");"
 count = 1
 check = "and the previous one is on the left"
@@ -10250,3 +10250,12 @@ find = "\t\t\tif (plain->viewport() == target) return editor_x_for_cell(plain, p
 into = "\t\t\t(void)plain;"
 count = 1
 check = "in a field and in both editors the caret stands before its character, and a click on a character puts it there"
+
+# The month arrows that stayed put when a calendar was mirrored. 8.795.
+[[sabotage]]
+name = "a mirrored calendar's arrows point inwards"
+file = "src/grid/grid_style.cpp"
+find = "\t\tif (n == QLatin1String(\"qt_calendar_nextmonth\"))\n\t\t\treturn rtl ? QStringLiteral(\"\u25C2\") : QStringLiteral(\"\u25B8\");"
+into = "\t\tif (n == QLatin1String(\"qt_calendar_nextmonth\"))\n\t\t\treturn QStringLiteral(\"\u25B8\");"
+count = 1
+check = "a calendar's month arrows point outwards whichever way it runs, the next month being on the left in one"

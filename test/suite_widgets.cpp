@@ -3576,6 +3576,16 @@ int suite_widgets() {
 				          "[One      \u2715]\n[\u2715      One]"),
 				      "a closable tab's button is at the other end from its "
 				      "title, not over the title's first letter");
+				const auto calendar = [] { return new QCalendarWidget; };
+				const QStringList months =
+				    both(calendar, 40, 9, 0).split(QLatin1Char('\n'));
+				CHECK(months.size() == 2
+				      && months.at(0).startsWith(QStringLiteral("[\u25C2]"))
+				      && months.at(0).endsWith(QStringLiteral("[\u25B8]"))
+				      && months.at(1).startsWith(QStringLiteral("[\u25C2]"))
+				      && months.at(1).endsWith(QStringLiteral("[\u25B8]")),
+				      "a calendar's month arrows point outwards whichever way "
+				      "it runs, the next month being on the left in one");
 				const auto tree = [] {
 					auto *t = new QTreeWidget;
 					t->setHeaderLabel(QStringLiteral("Name"));

@@ -389,10 +389,12 @@ static QString tool_button_label(const QStyleOptionToolButton *tb, const QWidget
 		// tip and no action -- measured, every one of those is empty. They
 		// came out as `[]` twice, a previous and a next that a terminal user
 		// could not tell apart, in Qt's own QCalendarWidget.
+		// The next month is to the LEFT where the calendar runs that way.
+		const bool rtl = tb->direction == Qt::RightToLeft;
 		if (n == QLatin1String("qt_calendar_prevmonth"))
-			return QStringLiteral("◂");
+			return rtl ? QStringLiteral("▸") : QStringLiteral("◂");
 		if (n == QLatin1String("qt_calendar_nextmonth"))
-			return QStringLiteral("▸");
+			return rtl ? QStringLiteral("◂") : QStringLiteral("▸");
 		// THE FILE DIALOG'S SIX, which carry a tool tip and a picture, and
 		// are two cells wide because the dialog fixes their size. The tip is
 		// what an icon-only button shows here and two cells of it is
@@ -400,7 +402,6 @@ static QString tool_button_label(const QStyleOptionToolButton *tb, const QWidget
 		// opens a file. Marks instead, for this dialog alone -- the names
 		// are Qt's but ordinary enough that an application may use one.
 		if (qobject_cast<const QFileDialog *>(w->window())) {
-			const bool rtl = tb->direction == Qt::RightToLeft;
 			if (n == QLatin1String("backButton"))
 				return rtl ? QStringLiteral("▸") : QStringLiteral("◂");
 			if (n == QLatin1String("forwardButton"))
