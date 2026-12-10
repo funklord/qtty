@@ -2167,7 +2167,16 @@ count-check: tests-build
 	@stated=$$(sed -n 's/^\([0-9][0-9]*\) checks, 0 failures.*/\1/p' \
 		project.md | head -1); \
 	out=$(dir $(TEST_BIN))count.out; \
-	$(TEST_ENV) timeout $(TEST_TIMEOUT) $(TEST_BIN) > $$out 2>/dev/null; \
+	err=$(dir $(TEST_BIN))count.err; \
+	$(TEST_ENV) timeout $(TEST_TIMEOUT) $(TEST_BIN) > $$out 2> $$err; rc=$$?; \
+	if [ "$$rc" -ne 0 ] && ! grep -q '^FAILED (' $$out; then \
+		echo "count-check: the suite did not finish: exit $$rc, where 2 is" >&2; \
+		echo "             its own watchdog, 124 the outer timeout and 128+n" >&2; \
+		echo "             a signal. No count was taken. It stopped after:" >&2; \
+		tail -n 2 $$out | cut -c1-200 | sed 's/^/               /' >&2; \
+		tail -n 5 $$err | cut -c1-200 | sed 's/^/               /' >&2; \
+		exit 1; \
+	fi; \
 	ran=$$(grep -c '^PASS:' $$out); \
 	skipped=$$(grep -c '^SKIP:' $$out); \
 	actual=$$((ran + skipped)); \
