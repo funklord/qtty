@@ -120,6 +120,8 @@ int escape_flush_ms();
 //            tiers costs sixel a re-encode of a picture somebody resized,
 //            and a key exactly right for one tier and nearly right for the
 //            other is how a field comes to be dropped from both.
+//   drawn    the size the picture was drawn at, in the grid's pixels. One
+//            pixmap drawn at two sizes is two pictures on the wire.
 //   cell_px  the terminal's cell, which for_terminal() scales by. It is NOT
 //            fixed for the life of a backend: a font-size change in the
 //            terminal moves it, the answer arrives as an ordinary CSI in
@@ -138,18 +140,20 @@ struct ImageEncodeKey {
 	quint64 key = 0;
 	QRect   source;
 	QSize   extent;
+	QSize   drawn;
 	QSize   cell_px;
 	QSize   font_px;
 	int     mode = 0;
 	bool operator==(const ImageEncodeKey &o) const {
 		return key == o.key && source == o.source && extent == o.extent
+		    && drawn == o.drawn
 		    && cell_px == o.cell_px && font_px == o.font_px && mode == o.mode;
 	}
 };
 
 inline size_t qHash(const ImageEncodeKey &k, size_t seed = 0) {
-	return Qtty::hash_multi(seed, k.key, k.source, k.extent, k.cell_px, k.font_px,
-	                  k.mode);
+	return Qtty::hash_multi(seed, k.key, k.source, k.extent, k.drawn, k.cell_px,
+	                        k.font_px, k.mode);
 }
 
 class AnsiBackend : public QObject, public ITerminalBackend,
@@ -194,8 +198,10 @@ public:
 	// qtty's pixel units into the terminal's, for anything about to go on
 	// the wire. Named rather than local because both functions that transmit
 	// an image need it and only one of them used to have it.
-	QImage for_terminal(const QImage &img) const;
-	QRect  for_terminal(const QRect &r) const;
+	// `drawn` is the size the image stands for in the grid's pixels, its
+	// own where nothing says otherwise.
+	QImage for_terminal(const QImage &img, const QSize &drawn = QSize()) const;
+	QSize  size_for_terminal(const QSize &img, const QSize &drawn) const;
 	void clear_overlay(int id) override;
 
 	// ---- the clipboard going OUT (OSC 52) ---------------------------------
@@ -371,7 +377,8 @@ private:
 	// field added to one call site and not the other is a cache that is
 	// complete for sixel and stale for iTerm2.
 	ImageEncodeKey image_key(quint64 key, const QRect &source,
-	                         const QSize &extent) const;
+	                         const QSize &extent,
+	                         const QSize &drawn = QSize()) const;
 	// Least-recently-referenced first. The cache above is upload-ONCE and
 	// was also upload-forever: see retire_uploads().
 	QList<ImageEncodeKey> upload_order_;

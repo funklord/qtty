@@ -373,7 +373,10 @@ guide to the keyboard half.
 resolved onto cells: a diagonal becomes a line of glyphs, a filled path is
 scanline-filled, and a pixmap of any size becomes an image placement --
 real pixels on a terminal with a graphics protocol, a half-block mosaic on
-one without. The one thing
+one without. A picture is shown at the size it was drawn at, so one rendered
+at the terminal's own resolution -- the widget's size times
+`Qtty::capabilities().cell_px` over `Qtty::GridMetrics::cw()` and `ch()` --
+and drawn into `rect()` reaches the screen without being resampled. The one thing
 worth reading before writing one is `doc/design.md` §6.1, because a cell has
 no alpha channel and the four rules it states — zero alpha draws nothing,
 partial alpha blends against what the cell holds, an unknown ground takes

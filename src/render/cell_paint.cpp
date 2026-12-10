@@ -1335,6 +1335,7 @@ void CellPaintEngine::drawPixmap(const QRectF &r, const QPixmap &whole,
 	tiled.key = quint64(pm.cacheKey());
 	tiled.cell_rect = c;
 	tiled.pixmap = pm;
+	tiled.drawn = xf_.mapRect(r).size().toSize().expandedTo(QSize(1, 1));
 	dev_->placements.append(tiled);
 }
 

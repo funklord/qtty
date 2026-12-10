@@ -1262,6 +1262,27 @@ int suite_render(bool record) {
 			p.end();
 			if (!dev.placements.isEmpty()) placed_whole = dev.placements.first().pixmap;
 		}
+		// A picture of another resolution than the grid's, drawn into four
+		// cells by two: what the painter was told is what it stands for.
+		QSize stands_for;
+		{
+			Qtty::CellPaintDevice dev(buf);
+			QPainter p(&dev);
+			p.drawPixmap(QRect(0, 0, cw * 4, ch * 2),
+			             atlas.scaled(cw * 8, ch * 4));
+			p.end();
+			if (!dev.placements.isEmpty())
+				stands_for = dev.placements.first().drawn_px();
+		}
+		if (stands_for == QSize(cw * 4, ch * 2))
+			printf("PASS: a placement carries the size it was drawn at, which"
+			       " is not the pixmap's own\n");
+		else {
+			printf("FAIL: a placement carries the size it was drawn at, which"
+			       " is not the pixmap's own\n      condition: %dx%d\n",
+			       stands_for.width(), stands_for.height());
+			++r;
+		}
 		const QImage part = placed_part.toImage();
 		const QImage all = placed_whole.toImage();
 		const bool part_right = !part.isNull()

@@ -4911,7 +4911,7 @@ int suite_backend() {
 						// itself rather than selecting from a stored one. Its
 						// raster attributes carry the size, so the conversion
 						// is readable straight out of the header.
-						QByteArray splaced;
+						QByteArray splaced, sready;
 						{
 							qputenv("QTTY_GRAPHICS", "sixel");
 							answer_cell(icw * 2, ich * 2);
@@ -4932,6 +4932,22 @@ int suite_backend() {
 							sp.present(sframe, QRegion());
 							pump();
 							splaced = eout;
+							// The same cell again, from a picture the
+							// application made at the TERMINAL's size and
+							// drew into the cell: it stands for as many
+							// grid pixels as the first and is already in
+							// the terminal's, so it goes out as it came.
+							CellBuffer tframe(6, 3);
+							QPixmap tpm = QPixmap::fromImage(
+							    art.copy(0, 0, icw, ich).scaled(icw * 2, ich * 2));
+							splace.key = quint64(tpm.cacheKey());
+							splace.pixmap = tpm;
+							splace.drawn = QSize(icw, ich);
+							tframe.images.append(splace);
+							eout.clear();
+							sp.present(tframe, QRegion());
+							pump();
+							sready = eout;
 						}
 
 						// design.md section 5.7's z, at the tier that has a
@@ -5138,6 +5154,10 @@ int suite_backend() {
 						      + ";" + QByteArray::number(ich * 2)),
 						      "and a sixel placement says the converted size in"
 						      " its raster attributes");
+						CHECK(sready.contains("\"1;1;" + QByteArray::number(icw * 2)
+						      + ";" + QByteArray::number(ich * 2)),
+						      "while one already at the terminal's resolution is"
+						      " not scaled a second time");
 						CHECK(zplaced.contains(",z=7") && zplaced.contains(",z=3"),
 						      "each kitty placement states its own z on the wire");
 						// Counted, not merely found. graphics.cpp emits `,z=`

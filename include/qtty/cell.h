@@ -90,6 +90,17 @@ struct CellImage {
 	bool    has_clip = false;
 	QRect   clip;
 
+	// The size the picture was DRAWN at, in the grid's pixels, where the
+	// painter was told one: the target rectangle of a drawPixmap(). Unset
+	// means the pixmap's own size. The two differ whenever an application
+	// supplies another resolution than the grid's -- a plot rendered at the
+	// terminal's, which Capabilities::cell_px makes possible, a picture
+	// shown smaller than it is, a device pixel ratio of 2 -- and a tier
+	// that scaled the pixmap by the ratio of the two cells scaled such a
+	// one twice, to nine tenths of its cells on a 9x18 terminal.
+	QSize   drawn;
+	QSize drawn_px() const { return drawn.isValid() ? drawn : pixmap.size(); }
+
 	// The identity this placement is actually known by, which is `key`
 	// unless nobody set one.
 	//
@@ -149,7 +160,7 @@ struct CellImage {
 	// wrong slice of itself until something else dirtied the frame.
 	bool operator==(const CellImage &o) const {
 		return identity() == o.identity() && cell_rect == o.cell_rect
-		    && z == o.z
+		    && z == o.z && drawn_px() == o.drawn_px()
 		    && has_clip == o.has_clip && (!has_clip || clip == o.clip);
 	}
 	bool operator!=(const CellImage &o) const { return !(*this == o); }

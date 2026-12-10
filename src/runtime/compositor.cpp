@@ -75,7 +75,8 @@ void paint_placements(QPainter &p, const QVector<CellImage> &images,
 			p.setClipRect(QRect(ci.clip.x() * cw, ci.clip.y() * ch,
 			                    ci.clip.width() * cw, ci.clip.height() * ch));
 		}
-		p.drawPixmap(ci.cell_rect.x() * cw, ci.cell_rect.y() * ch, ci.pixmap);
+		p.drawPixmap(QRect(QPoint(ci.cell_rect.x() * cw, ci.cell_rect.y() * ch),
+		                   ci.drawn_px()), ci.pixmap);
 		if (ci.has_clip) p.restore();
 	}
 }

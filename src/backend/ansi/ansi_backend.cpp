@@ -1321,11 +1321,13 @@ void AnsiBackend::terminal_gone() {
 }
 
 ImageEncodeKey AnsiBackend::image_key(quint64 key, const QRect &source,
-                                      const QSize &extent) const {
+                                      const QSize &extent,
+                                      const QSize &drawn) const {
 	ImageEncodeKey k;
 	k.key = key;
 	k.source = source;
 	k.extent = extent;
+	k.drawn = drawn;
 	k.cell_px = caps_.cell_px;
 	k.font_px = QSize(GridMetrics::cw(), GridMetrics::ch());
 	k.mode = int(mode_);
@@ -1368,6 +1370,26 @@ void AnsiBackend::forget_uploads() {
 	for (const quint32 id : std::as_const(wire_id_)) free_wire_ids_.append(id);
 	wire_id_.clear();
 	upload_order_.clear();
+}
+
+// A rectangle of `img`, in the pixels of the picture for_terminal() made of
+// it. kitty's placement selects its source out of the STORED picture, so
+// the two have to be converted by one ratio or the crop selects the wrong
+// part.
+static QRect source_in(const QRect &source, const QSize &img, const QSize &stored) {
+	if (img == stored || img.isEmpty()) return source;
+	return QRect(source.x() * stored.width() / img.width(),
+	             source.y() * stored.height() / img.height(),
+	             qMax(1, source.width() * stored.width() / img.width()),
+	             qMax(1, source.height() * stored.height() / img.height()));
+}
+
+// What a part of an image was drawn at, the whole having been drawn at
+// `drawn`.
+static QSize drawn_part(const QRect &source, const QSize &img, const QSize &drawn) {
+	if (img.isEmpty() || source.size() == img) return drawn;
+	return QSize(qMax(1, source.width() * drawn.width() / img.width()),
+	             qMax(1, source.height() * drawn.height() / img.height()));
 }
 
 void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
@@ -1644,7 +1666,7 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				// remembering to.
 				const ImageEncodeKey ek =
 				    image_key(ci.identity(), QRect(QPoint(0, 0), img.size()),
-				              QSize());
+				              QSize(), ci.drawn_px());
 				bool minted = false;
 				const quint32 id = wire_id_for(ek, &minted);
 				live_uploads.append(ek);
@@ -1657,7 +1679,9 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				// In the terminal's pixels, both of them. What is stored is
 				// what the source rectangle indexes, so they convert together
 				// or the crop selects the wrong part.
-				const QRect src = for_terminal(cp.source);
+				const QRect src = whole ? QRect()
+				    : source_in(cp.source, img.size(),
+				                size_for_terminal(img.size(), ci.drawn_px()));
 				// The placement's own z reaches the terminal, so kitty
 				// stacks these rather than this tier depending on the order
 				// the bytes happen to go out in. graphics.cpp emits `,z=`
@@ -1675,10 +1699,11 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				// a placement that changes depth the second time it is
 				// drawn, which is worse than one that never had a z.
 				if (minted) {
-					out += encode_kitty_image(id, for_terminal(img), ci.z);
+					out += encode_kitty_image(
+					    id, for_terminal(img, ci.drawn_px()), ci.z);
 					if (!whole) out += kitty_place(id, ci.z, src);
 				} else {
-					out += kitty_place(id, ci.z, whole ? QRect() : src);
+					out += kitty_place(id, ci.z, src);
 				}
 			}
 		} else if (mode_ == Capabilities::Sixel) {
@@ -1695,11 +1720,14 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				// stood here said exactly that; it is the stored copy the key
 				// exists to keep unpoisoned now that something does.
 				const ImageEncodeKey ek =
-				    image_key(ci.identity(), cp.source, cp.cells.size());
+				    image_key(ci.identity(), cp.source, cp.cells.size(),
+				              ci.drawn_px());
 				auto sx = image_bytes_.find(ek);
 				if (sx == image_bytes_.end())
 					sx = image_bytes_.insert(
-					    ek, encode_sixel(for_terminal(img.copy(cp.source))));
+					    ek, encode_sixel(for_terminal(
+					        img.copy(cp.source),
+					        drawn_part(cp.source, img.size(), ci.drawn_px()))));
 				live_images.insert(ek);
 				out += *sx;
 			}
@@ -1719,7 +1747,8 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				// Both are in the cache key for that reason: the cell extent
 				// is on this tier's wire, where sixel states only pixels.
 				const ImageEncodeKey ek =
-				    image_key(ci.identity(), cp.source, cp.cells.size());
+				    image_key(ci.identity(), cp.source, cp.cells.size(),
+				              ci.drawn_px());
 				auto it2 = image_bytes_.find(ek);
 				if (it2 == image_bytes_.end())
 					it2 = image_bytes_.insert(
@@ -1847,30 +1876,36 @@ void AnsiBackend::retire_uploads(const QVector<ImageEncodeKey> &live,
 // is written out rather than a cell count because an overlay is not
 // necessarily a whole number of cells; for the crops that are, it is the
 // same arithmetic.
-// The same conversion for a rectangle INTO such an image. kitty's placement
-// selects a source rectangle out of the stored picture, so scaling the
-// picture without scaling the selection crops the wrong part of it -- the two
-// have to move together or neither may move.
-QRect AnsiBackend::for_terminal(const QRect &r) const {
+// BY THE SIZE IT WAS DRAWN AT, not by its own. The two were taken for one,
+// so a picture could only ever be in the grid's pixels: a plot an
+// application had rendered at the terminal's resolution, which is what
+// Capabilities::cell_px is there for, was scaled by the ratio a second time
+// and covered nine tenths of its cells on a 9x18 terminal. Reported by
+// bbq-predictor 2026-12-10. Now the first is scaled as before and the second
+// goes out as it came.
+QSize AnsiBackend::size_for_terminal(const QSize &img, const QSize &drawn) const {
+	const QSize px = drawn.isValid() ? drawn : img;
 	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
-	if (cw <= 0 || ch <= 0 || r.isNull()) return r;
-	if (!caps_.cell_px.isValid() || caps_.cell_px.width() <= 0
-	    || caps_.cell_px.height() <= 0 || caps_.cell_px == QSize(cw, ch))
-		return r;
-	const int tw = caps_.cell_px.width(), th = caps_.cell_px.height();
-	return QRect(r.x() * tw / cw, r.y() * th / ch,
-	             r.width() * tw / cw, r.height() * th / ch);
+	if (cw <= 0 || ch <= 0 || !caps_.cell_px.isValid()
+	    || caps_.cell_px.width() <= 0 || caps_.cell_px.height() <= 0)
+		return px;
+	const QSize to(qMax(1, px.width()  * caps_.cell_px.width()  / cw),
+	               qMax(1, px.height() * caps_.cell_px.height() / ch));
+	// Rendered for this terminal already, give or take the caller's
+	// rounding: resampling a whole picture for one pixel would blur what
+	// was made to be exact. Not for a picture in the grid's own pixels,
+	// where that pixel is one over the neighbouring cell.
+	if (px != img && qAbs(to.width() - img.width()) <= 1
+	    && qAbs(to.height() - img.height()) <= 1)
+		return img;
+	return to;
 }
 
-QImage AnsiBackend::for_terminal(const QImage &img) const {
-	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
-	if (cw <= 0 || ch <= 0) return img;
-	if (!caps_.cell_px.isValid() || caps_.cell_px.width() <= 0
-	    || caps_.cell_px.height() <= 0 || caps_.cell_px == QSize(cw, ch))
-		return img;
-	return img.scaled(img.width()  * caps_.cell_px.width()  / cw,
-	                  img.height() * caps_.cell_px.height() / ch,
-	                  Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+QImage AnsiBackend::for_terminal(const QImage &img, const QSize &drawn) const {
+	if (img.isNull()) return img;
+	const QSize to = size_for_terminal(img.size(), drawn);
+	if (to == img.size()) return img;
+	return img.scaled(to, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 }
 
 void AnsiBackend::present_pixels(const QImage &frame, const QRegion &damage) {
