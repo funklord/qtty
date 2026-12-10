@@ -2563,6 +2563,8 @@ int suite_widgets() {
 				{ "a vertical scroll bar",    "\u25B2",         27, 4 },
 				{ "a dock's float button",    "\u2197",         28, 24 },
 				{ "a left-pointing arrow",    "\u25C2",         29, 8 },
+				{ "the file dialog's buttons",
+				  "\u25C2 \u25B8 \u25B4 + \u2237 \u2261",         30, 80 },
 				{ "a widget out of reach",    "QGraphicsView", 22, 22 },
 				// The shaded cell, the one row of the table that is not a
 				// control's own mark. It used to stand for a picture too
@@ -2742,6 +2744,13 @@ int suite_widgets() {
 					t->setArrowType(Qt::LeftArrow);
 					return t;
 				}
+				case 30: {
+					auto *d = new QFileDialog(
+					    nullptr, QString(),
+					    QStringLiteral(QTTY_SOURCE_DIR) + QStringLiteral("/doc"));
+					d->setOption(QFileDialog::DontUseNativeDialog);
+					return d;
+				}
 				case 22:
 					return new QGraphicsView;
 				case 23: {
@@ -2763,7 +2772,8 @@ int suite_widgets() {
 				// rows, so a framed fixture given one row draws no box
 				// and the row would fail for want of space rather than
 				// for want of the mark.
-				const int high = qobject_cast<QMenu *>(w)
+				const int high = qobject_cast<QFileDialog *>(w) ? 22
+				              : qobject_cast<QMenu *>(w)
 				              || qobject_cast<QTreeWidget *>(w)
 				              || qobject_cast<QListWidget *>(w)
 				              || qobject_cast<QScrollBar *>(w)

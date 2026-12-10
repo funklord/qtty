@@ -392,6 +392,27 @@ static QString tool_button_label(const QStyleOptionToolButton *tb, const QWidget
 			return QStringLiteral("◂");
 		if (n == QLatin1String("qt_calendar_nextmonth"))
 			return QStringLiteral("▸");
+		// THE FILE DIALOG'S SIX, which carry a tool tip and a picture, and
+		// are two cells wide because the dialog fixes their size. The tip is
+		// what an icon-only button shows here and two cells of it is
+		// nothing: the bar read `B...FP...C...L...D...` in every program that
+		// opens a file. Marks instead, for this dialog alone -- the names
+		// are Qt's but ordinary enough that an application may use one.
+		if (qobject_cast<const QFileDialog *>(w->window())) {
+			const bool rtl = tb->direction == Qt::RightToLeft;
+			if (n == QLatin1String("backButton"))
+				return rtl ? QStringLiteral("▸") : QStringLiteral("◂");
+			if (n == QLatin1String("forwardButton"))
+				return rtl ? QStringLiteral("◂") : QStringLiteral("▸");
+			if (n == QLatin1String("toParentButton"))
+				return QStringLiteral("▴");
+			if (n == QLatin1String("newFolderButton"))
+				return QStringLiteral("+");
+			if (n == QLatin1String("listModeButton"))
+				return QStringLiteral("∷");
+			if (n == QLatin1String("detailModeButton"))
+				return QStringLiteral("≡");
+		}
 		// A TOOLBAR'S EXTENSION BUTTON, which is the third widget along in
 		// this family and the one where the cost is highest. It appears when
 		// a toolbar's actions do not fit and holds every one that did not --
@@ -2848,6 +2869,16 @@ void GridStyle::polish(QWidget *w) {
 		QMetaObject::invokeMethod(bar,
 		    [bar] { bar->setSizeGripEnabled(false); },
 		    Qt::QueuedConnection);
+	// A TOOL BUTTON FIXED TO A SQUARE gets its width on the grid. The file
+	// dialog fixes its six to the height of one, 19 pixels, and six of those
+	// side by side round to cells unevenly: the second was one cell wide and
+	// the third drawn over it.
+	if (auto *button = qobject_cast<QToolButton *>(w))
+		if (const int width = button->minimumWidth();
+		    width > 0 && width == button->maximumWidth()
+		    && width % GridMetrics::cw())
+			button->setFixedWidth((width / GridMetrics::cw() + 1)
+			                      * GridMetrics::cw());
 	// A TABLE'S GRID IS TAKEN OVER RATHER THAN LEFT TO QT, because Qt's
 	// costs a pixel and a terminal cannot spend a pixel.
 	//
