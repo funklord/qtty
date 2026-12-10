@@ -21,6 +21,7 @@ DEFINES += QTTY_SOURCE_DIR=\\\"$$QTTY_ROOT\\\"
 # NullBackend is the section 9 harness backend and lives in src/ rather than
 # in the public headers, the same way tool/replay reaches AnsiBackend.
 INCLUDEPATH += $$QTTY_ROOT
+DEPENDPATH += $$QTTY_ROOT
 
 # THE PROJECT'S OWN EXAMPLE, built into the suite so that the reports
 # doc/keyboard-first.md tells applications to assert empty are asserted on
@@ -29,6 +30,7 @@ INCLUDEPATH += $$QTTY_ROOT
 # that paints its own rows draws no panel and the panel is where the focus
 # mark lives. A guide whose own example fails it is a guide nobody has run.
 INCLUDEPATH += $$QTTY_ROOT/example/chat
+DEPENDPATH += $$QTTY_ROOT/example/chat
 HEADERS += $$QTTY_ROOT/example/chat/chat.h
 
 # One reader for the guide's markdown tables, shared by the suites that

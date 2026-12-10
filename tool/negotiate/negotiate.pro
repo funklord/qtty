@@ -11,4 +11,5 @@ PRE_TARGETDEPS += $$QTTY_LIB
 # Reaches into src/ for AnsiBackend the same way tool/replay does: the backend
 # is not public API, and this tool exists to report on it.
 INCLUDEPATH += $$QTTY_ROOT
+DEPENDPATH += $$QTTY_ROOT
 SOURCES += main.cpp

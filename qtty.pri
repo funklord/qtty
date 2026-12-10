@@ -18,6 +18,15 @@ QTTY_LIB = $$QTTY_LIB_DIR/libqtty.a
 CONFIG += c++17
 INCLUDEPATH += $$QTTY_ROOT/include
 
+# DEPENDENCIES FROM THIS COPY'S HEADERS AND NO OTHER'S. Scanning for them,
+# qmake resolves an INCLUDEPATH entry one level too high first, so a qtty
+# vendored in a tree with ~/src/qtty beside it recorded THAT checkout's
+# headers while the compiler read its own -- and moving the submodule then
+# rebuilt nothing. With this off the scan uses DEPENDPATH alone, so a .pro
+# that adds to INCLUDEPATH adds the same to DEPENDPATH.
+CONFIG -= depend_includepath
+DEPENDPATH += $$QTTY_ROOT/include
+
 QMAKE_CXXFLAGS += -Wall -Wextra
 
 # -Os, not qmake's -O2 release default. Replaced rather than appended: two -O
