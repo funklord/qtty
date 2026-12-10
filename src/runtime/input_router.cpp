@@ -2465,6 +2465,15 @@ bool InputRouter::readline_edit(const KeyEvent &k) {
 	return true;
 }
 
+// The stock controls that take PageUp and PageDown without reading the
+// modifiers. A calendar's keys go to the table inside it.
+static bool page_keys_ignore_ctrl(const QWidget *w) {
+	return qobject_cast<const QComboBox *>(w)
+	    || qobject_cast<const QAbstractSpinBox *>(w)
+	    || qobject_cast<const QAbstractSlider *>(w)
+	    || (w && qobject_cast<const QCalendarWidget *>(w->parentWidget()));
+}
+
 void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	const Qt::KeyboardModifiers mods = qt_modifiers(k.ctrl, k.alt, k.shift);
 	// NO TEXT when Alt is held, which is what a desktop delivers and what
@@ -2501,6 +2510,31 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	// The press is still read afterwards because it is a stack object: what
 	// dies is the widget, not the event.
 	QPointer<QWidget> alive(target);
+	const auto step_tab = [&] {
+		if (!s_conventions || !k.ctrl || (k.qt_key != Qt::Key_PageUp
+		                                  && k.qt_key != Qt::Key_PageDown))
+			return false;
+		for (QWidget *w = key_target(); w; w = w->parentWidget()) {
+			auto *tabs = qobject_cast<QTabWidget *>(w);
+			if (!tabs || tabs->count() < 2) continue;
+			const int step = k.qt_key == Qt::Key_PageDown ? 1 : -1;
+			const int n = tabs->count();
+			tabs->setCurrentIndex((tabs->currentIndex() + step + n) % n);
+			set_focus_widget(input_scope()->focusWidget());
+			if (frame_requested) frame_requested();
+			return true;
+		}
+		return false;
+	};
+	// BEFORE THE CONTROL SEES IT, for the stock controls whose page keys
+	// never look at Ctrl. A QComboBox steps its value on PageDown whatever
+	// is held with it and accepts the event, so a settings page whose first
+	// field is one -- hull's, which reported it 2026-11-30 -- could not be
+	// left by the key at all, and the key changed the setting instead.
+	// These mean nothing more by the chord than by PageDown alone, which
+	// they keep. A view, an editor and an application's own widget may mean
+	// something by it, and are asked first as ever.
+	if (page_keys_ignore_ctrl(target) && step_tab()) return;
 	QKeyEvent press(QEvent::KeyPress, k.qt_key, mods, text);
 	QApplication::sendEvent(target, &press);
 	if (!alive) return;
@@ -2592,19 +2626,7 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 		// FOCUSED widget is inside, rather than the first one in the
 		// layer: a page holding its own tabs is an ordinary arrangement
 		// and the inner one is the one being used.
-		if (k.ctrl && (k.qt_key == Qt::Key_PageUp
-		               || k.qt_key == Qt::Key_PageDown)) {
-			for (QWidget *w = key_target(); w; w = w->parentWidget()) {
-				auto *tabs = qobject_cast<QTabWidget *>(w);
-				if (!tabs || tabs->count() < 2) continue;
-				const int step = k.qt_key == Qt::Key_PageDown ? 1 : -1;
-				const int n = tabs->count();
-				tabs->setCurrentIndex((tabs->currentIndex() + step + n) % n);
-				set_focus_widget(scope->focusWidget());
-				if (frame_requested) frame_requested();
-				return;
-			}
-		}
+		if (step_tab()) return;
 		// Ctrl+W CLOSES THE TAB OR THE DOCK THE FOCUS IS IN, outside a
 		// text widget. Measured 2026-10-22 against plain Qt with no
 		// qtty: a closable QTabWidget ignores Ctrl+W, Ctrl+F4 and

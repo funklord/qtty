@@ -506,7 +506,7 @@ One line turns on the habits a terminal user has and Qt does not:
 |---|---|
 | `Enter` | Activates the control that has focus |
 | `Up`, `Down` | Move between controls |
-| `Ctrl+PageUp`, `Ctrl+PageDown` | Move between tabs, wrapping at the ends |
+| `Ctrl+PageUp`, `Ctrl+PageDown` | Move between tabs, wrapping at the ends; from a combo box, a spin box, a slider or a calendar too, which keep the plain keys |
 | `F6`, `Shift+F6` | Move between top-level windows |
 | `F10` | Open the window's menu bar |
 | `Alt` + a tab's letter | Switch to that tab |

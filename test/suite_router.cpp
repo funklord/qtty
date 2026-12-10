@@ -9953,6 +9953,65 @@ int suite_router() {
 			CHECK(forward == 1 && tabs->currentIndex() == 0,
 			      "Ctrl+PageDown and Ctrl+PageUp step through the tabs the "
 			      "focused widget is inside");
+			// FROM THE CONTROLS THAT SWALLOWED IT. Each takes a page key
+			// without reading Ctrl, so the chord changed its value and the
+			// page stayed; the plain key is still the control's.
+			{
+				auto *page = tabs->currentWidget();
+				auto *combo = new QComboBox;
+				for (int i = 0; i < 30; ++i) combo->addItem(QString::number(i));
+				auto *spin = new QSpinBox;
+				spin->setRange(0, 99);
+				auto *slider = new QSlider(Qt::Horizontal);
+				auto *calendar = new QCalendarWidget;
+				for (QWidget *c : { static_cast<QWidget *>(combo),
+				                    static_cast<QWidget *>(spin),
+				                    static_cast<QWidget *>(slider),
+				                    static_cast<QWidget *>(calendar) })
+					page->layout()->addWidget(c);
+				QCoreApplication::processEvents();
+				combo->setCurrentIndex(15);
+				spin->setValue(50);
+				slider->setValue(50);
+				const int month = calendar->monthShown();
+				QStringList stuck;
+				for (QWidget *c : { static_cast<QWidget *>(combo),
+				                    static_cast<QWidget *>(spin),
+				                    static_cast<QWidget *>(slider),
+				                    calendar->findChild<QWidget *>(
+				                        QStringLiteral("qt_calendar_calendarview")) }) {
+					tabs->setCurrentIndex(0);
+					c->setFocus();
+					set_focus_widget(win.focusWidget());
+					r.on_key({Qt::Key_PageDown, QString(), true, false, false});
+					QCoreApplication::processEvents();
+					if (tabs->currentIndex() != 1)
+						stuck += QString::fromLatin1(c->metaObject()->className());
+				}
+				CHECK(stuck.isEmpty() && combo->currentIndex() == 15
+				      && spin->value() == 50 && slider->value() == 50
+				      && calendar->monthShown() == month,
+				      stuck.isEmpty()
+				          ? "and from a combo box, a spin box, a slider and a "
+				            "calendar, whose values it leaves alone"
+				          : qPrintable(QStringLiteral("and these keep the page: ")
+				                       + stuck.join(QLatin1Char(' '))));
+				tabs->setCurrentIndex(0);
+				spin->setFocus();
+				set_focus_widget(win.focusWidget());
+				r.on_key({Qt::Key_PageDown, QString(), false, false, false});
+				QCoreApplication::processEvents();
+				CHECK(spin->value() == 40 && tabs->currentIndex() == 0,
+				      "while PageDown alone still steps the spin box");
+				tabs->setCurrentIndex(0);
+				for (QWidget *c : { static_cast<QWidget *>(combo),
+				                    static_cast<QWidget *>(spin),
+				                    static_cast<QWidget *>(slider),
+				                    static_cast<QWidget *>(calendar) })
+					delete c;
+				page->findChild<QLineEdit *>()->setFocus();
+				set_focus_widget(win.focusWidget());
+			}
 			// And it wraps, because a person holding the key expects to
 			// come round rather than stop at an end with no signal.
 			r.on_key({Qt::Key_PageUp, QString(), true, false, false});
