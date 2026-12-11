@@ -3591,7 +3591,8 @@ int suite_backend() {
 			    ask("k\033P>|XTerm(398)\033\\\033[?62;4;22c", 500, &bare);
 			const bool refuted = !inside_tmux();
 			const TermCaps muxed =
-			    ask("\033P>|tmux 3.5a\033\\\033[?62;4;22c", 500, &wrapped);
+			    ask("\033P>|tmux 3.5a\033\\\033]11;rgb:1c1c/1c1c/1c1c\007"
+			        "\033[?62;4;22c", 500, &wrapped);
 			CHECK(refuted && direct.sixel && !bare.contains("\033Ptmux;")
 			      && bare.startsWith("\033[>q") && bare.contains("\033[c"),
 			      "a terminal that gives another name than tmux's is asked "
@@ -3599,6 +3600,13 @@ int suite_backend() {
 			CHECK(inside_tmux() && muxed.answered
 			      && wrapped.contains("\033Ptmux;"),
 			      "and one that answers as tmux is asked through it");
+			// But not for its ground, which tmux answers for the pane and
+			// would never pass on with passthrough off (8.800).
+			const int ground_at = wrapped.indexOf("\033]11;?\033\\");
+			CHECK(ground_at >= 0 && ground_at < wrapped.indexOf("\033Ptmux;")
+			      && !wrapped.contains("\033\033]11;") && muxed.bg_known
+			      && muxed.bg[0] == 0x1c,
+			      "and its ground is asked of tmux itself, outside the wrapper");
 			if (had.isEmpty()) qunsetenv("TMUX");
 			else qputenv("TMUX", had);
 		}

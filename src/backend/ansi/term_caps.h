@@ -102,7 +102,10 @@ QByteArray tmux_wrap(const QByteArray &payload);
 // The batched query. One write rather than five, because five sequential
 // probes cost five round trips before the first frame and over ssh that is
 // the whole of a visible startup delay.
-QByteArray caps_query();
+//
+// Without the ground pair where `ground` is false: inside tmux that is sent
+// bare beside the wrapped rest, for the reason at collect_caps().
+QByteArray caps_query(bool ground = true);
 
 // The two halves of it that a HANDOVER asks again, each named rather than
 // spelled a second time at the second caller. A terminal's colours are not

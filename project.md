@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2640 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
+2641 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63789,11 +63789,9 @@ cell was reported, or one more than four times off the grid's, nothing
 changes. So a plot needs no picture code of its own to be sharp.
 
 **Round two, and tmux.** Rerun by bbq-predictor at ff2a180 under tmux
-3.5a, which answers no OSC 11 query: measured here too, `-f /dev/null`
-under xterm on Xvfb, no reply in three seconds, where xterm alone says
-`#1c1c1c`. So there `wash()` has no ground to mix with and lays a shade down
-opaque, as 6.1 decided for widgets -- and in a plot that was the fault bbq
-reported: the chance of rain at 60 of 255 a solid block over the rain bars,
+3.5a, where qtty learned no ground. Under tmux `wash()` had no ground to mix
+with and laid a shade down opaque, as 6.1 decided for widgets -- and in a
+plot that was the fault bbq reported: the chance of rain at 60 of 255 a solid block over the rain bars,
 the spread behind the temperature solid along the curve. **In a plot a
 shade under half its alpha over a ground nobody reported is now left
 out.** Of the two things such a cell can show, the ground untouched or the
@@ -63805,3 +63803,17 @@ vanish -- where in a plot it lies over data that matters more.
 bbq-predictor keeps its text graph for terminals without pictures (its
 1643Z): the chance as an outline and no spread are choices for cells it
 already makes, and the provider band behind its hour labels is its own.
+
+**And tmux does answer; qtty was not asking it.** I first recorded tmux as
+silent on OSC 11 from a three-second probe that got nothing. Probed again,
+a bare `ESC ] 11 ; ? BEL` in a tmux 3.5a pane under xterm is answered at
+once, `rgb:1c1c/1c1c/1c1c`, before the device attributes, at any delay
+after the session starts -- and `qtty-negotiate` in the same pane said
+*background not reported*. qtty wrapped its whole startup query in tmux's
+DCS passthrough, which is off unless set, so the wrapper was eaten and the
+question reached nobody. Why the first probe, a shell script asking bare
+with `dd` reading the reply, got nothing was not found; a reader in Python
+gets the reply on every run, with BEL or ST. The ground pair now goes bare beside the wrapped rest, at startup and
+at a handover alike, and tmux answers with the ground it draws the pane on,
+which is the one qtty is drawn over. The plot rule above stays for a
+terminal or multiplexer that really says nothing.

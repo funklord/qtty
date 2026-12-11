@@ -481,16 +481,16 @@ void AnsiBackend::query_geometry() {
 // slightly off. A handover is also the one moment where the cost is
 // invisible: the screen is being redrawn whole anyway.
 //
-// Wrapped for tmux exactly as the startup query is. An unwrapped OSC 11
-// inside tmux is answered by TMUX with its own background, so the two asks
-// would reach different responders and the ground would appear to move at
-// the first handover on every multiplexed session. Where passthrough is off
-// the wrapper is eaten, nothing answers, and the stored pair stands -- which
-// is the right answer for a tmux that will not forward a query.
+// Split for tmux exactly as the startup query is: the ground pair bare, which
+// tmux answers with the ground it draws the pane on, and the palette wrapped.
+// The two asks must reach the same responder, or the ground would appear to
+// move at the first handover on every multiplexed session. Where passthrough
+// is off the wrapped half is eaten, nothing answers it, and the stored
+// palette stands.
 void AnsiBackend::query_colors() {
 	if (!tty_out_) return;
-	const QByteArray q = ground_query() + palette_query();
-	write_out(inside_tmux() ? tmux_wrap(q) : q);
+	const QByteArray palette = palette_query();
+	write_out(ground_query() + (inside_tmux() ? tmux_wrap(palette) : palette));
 }
 
 void AnsiBackend::read_winch() {

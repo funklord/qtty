@@ -396,7 +396,7 @@ QByteArray palette_query() {
 	    ";8;?;9;?;10;?;11;?;12;?;13;?;14;?;15;?\033\\");
 }
 
-QByteArray caps_query() {
+QByteArray caps_query(bool ground) {
 	// In the order the replies are expected back, with primary device
 	// attributes LAST as the fence.
 	return QByteArray(
@@ -408,7 +408,7 @@ QByteArray caps_query() {
 	    // Direct colour, asked rather than inherited.
 	    "\033P+q524742;5463\033\\"
 	    // The ground pair, from ground_query() for the same reason.
-	    + ground_query() +
+	    + (ground ? ground_query() : QByteArray()) +
 	    // The text area and one cell, both in pixels. The cell is what keeps
 	    // an image's aspect ratio: a half-block pixel is one cell wide and
 	    // half a cell tall, and treating that as square squashes every
@@ -614,7 +614,17 @@ TermCaps collect_caps(int in_fd, int out_fd, int timeout_ms, QByteArray *raw,
 	// about what it is sitting in. That reply would arrive as a measured
 	// "this terminal has no graphics", which is worse than not asking --
 	// the fence rule would then believe it.
-	const QByteArray query = inside_tmux() ? tmux_wrap(caps_query()) : caps_query();
+	//
+	// EXCEPT THE GROUND PAIR, which is sent bare. tmux answers OSC 11 and 10
+	// itself, with the ground it draws the pane on -- the terminal's own,
+	// learned from it, or the pane's style -- and that is the ground qtty
+	// is drawn over. Wrapped, it reached nobody: tmux's passthrough is off
+	// unless set, so the wrapper was eaten and every program in tmux had no
+	// ground to mix a translucent shade with. Measured in tmux 3.5a under
+	// xterm (8.800): a bare OSC 11 is answered at once, rgb:1c1c/1c1c/1c1c,
+	// and qtty-negotiate reported "background not reported".
+	const QByteArray query = inside_tmux() ? ground_query() + tmux_wrap(caps_query(false))
+	                                       : caps_query();
 	if (!write_all(out_fd, query)) return caps;   // cannot ask; assume nothing
 
 	// Charged against a CLOCK rather than against the slices that happened
