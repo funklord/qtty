@@ -1329,6 +1329,15 @@ product can capture its existing screens before porting them, which is what "sna
 first" asks for. What remains is which screen, in which product, and that is what this
 phase has always waited on rather than on anything here.
 
+**Picked 2026-12-11, the holder having left the choice here: bbq-predictor, its forecast
+graph.** Its window is one source for both targets already, and the graph is the one part
+still written twice: painted for the desktop, and as characters in `src/graph/text_graph.cpp`
+for a terminal that shows no pictures. Since `d491ad0` and `eafecd0` the painted one can be
+drawn in cells. situ's other terminal editor is no candidate, being kept on purpose for
+needing only Python; raidcfgd and hull have one source for both and nothing to retire.
+The work is bbq-predictor's, and so is the judgement whether the painted graph in cells is
+good enough to retire the other.
+
 **Phase 4 — Roll out.** Screen by screen, product by product, deleting legacy TUI code as
 each lands. Expect Tier 3 variants (§7) for the two or three densest screens; that is a
 success condition, not a failure.

@@ -92,6 +92,14 @@ public:
 	}
 };
 
+// What qtty says of a style sheet's font. A function, qInstallMessageHandler()
+// taking nothing else.
+static QStringList s_sheet_said;
+static void keep_sheet_words(QtMsgType, const QMessageLogContext &,
+                             const QString &m) {
+	if (m.contains(QLatin1String("style sheet"))) s_sheet_said.append(m);
+}
+
 int suite_widgets() {
 	fails = 0;
 	// A FIXED-WIDTH TABLE LOSES QT'S SEPARATORS AS SOON AS IT HAS AN
@@ -3701,6 +3709,38 @@ int suite_widgets() {
 			CHECK(most > 0 && most < 20,
 			      "a style sheet that sets a font is settled with and not "
 			      "argued with until the stack ends");
+		}
+
+		// And it is said, once for each font and for no sheet that leaves the
+		// font alone, since a word can go missing at the end of a line.
+		{
+			const auto styled = [](const char *sheet, int labels) {
+				QWidget win;
+				auto *v = new QVBoxLayout(&win);
+				for (int i = 0; i < labels; ++i) {
+					auto *label = new QLabel(QStringLiteral("words"));
+					label->setObjectName(QStringLiteral("small_print"));
+					v->addWidget(label);
+				}
+				win.setStyleSheet(QLatin1String(sheet));
+				show(win, 30, 6);
+			};
+			s_sheet_said.clear();
+			QtMessageHandler prev = qInstallMessageHandler(keep_sheet_words);
+			styled("QLabel { font-size: 11px }", 3);
+			const QStringList small = s_sheet_said;
+			s_sheet_said.clear();
+			styled("QLabel { font-size: 11px }", 1);
+			styled("QLabel { color: red; font-weight: bold }", 1);
+			const QStringList quiet = s_sheet_said;
+			qInstallMessageHandler(prev);
+			printf("info: a sheet's 11px said %d thing(s): %s\n",
+			       int(small.size()), qPrintable(small.join(QLatin1Char('|'))));
+			CHECK(small.size() == 1 && quiet.isEmpty()
+			      && small.first().contains(QStringLiteral("small_print"))
+			      && small.first().contains(QStringLiteral("11px")),
+			      "a style sheet's own font is warned of, once, by name and "
+			      "size, and a sheet that leaves the font alone is not");
 		}
 
 		// EVERY CARET AND EVERY CLICK AGAINST THE TEXT AS DRAWN, in the three

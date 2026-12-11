@@ -1546,6 +1546,12 @@ by `exec()`, or by an application's own frame loop -- so a widget deep in a
 tree can branch without being told which frontend built it. That is the general escape for anything a desktop
 wants and a terminal cannot use.
 
+**A sheet that sets a font is warned of**, once for each font, when the
+program ends. `font-size: 12px` has no right answer on a terminal, which has
+one size of character: Qt lays the text out for twelve pixels, the terminal
+draws it in its own, and a word can go missing at the end of a line. Leave
+`font-size` and `font-family` out; bold and italic are fine.
+
 **And you can assert that none is in force**, which is the ninth question
 under *Checking it without a terminal*:
 

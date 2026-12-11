@@ -10425,3 +10425,12 @@ find = "\t\t    && !w->testAttribute(Qt::WA_ShowWithoutActivating);"
 into = "\t\t    && w;"
 count = 1
 check = "one that asks to open without activating does not come forward"
+
+# A style sheet's font left standing in silence. project.md 0b, style sheets.
+[[sabotage]]
+name = "a style sheet's font is not warned of"
+file = "src/runtime/application.cpp"
+find = "\t\twarn_if_kept(w);\n"
+into = ""
+count = 1
+check = "a style sheet's own font is warned of, once, by name and size, and a sheet that leaves the font alone is not"

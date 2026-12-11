@@ -417,10 +417,35 @@ public:
 		busy_.append(w);
 		w->setFont(want);
 		busy_.removeOne(w);
+		warn_if_kept(w);
 		return false;                            // never consume
 	}
 private:
+	// A FONT THAT STANDS IS SAID, the holder's word of 2026-12-11: there is
+	// no right answer to a sheet that asks for twelve pixels on a terminal,
+	// where one size is all there is, so whoever wrote it is told. Once for
+	// each font, since a sheet on a container reaches everything in it.
+	void warn_if_kept(const QWidget *w) {
+		const QFont kept = w->font();
+		if (kept.family() == base.family() && kept.pixelSize() == base.pixelSize())
+			return;
+		const QString size = kept.pixelSize() > 0
+		    ? QStringLiteral("%1px").arg(kept.pixelSize())
+		    : QStringLiteral("%1pt").arg(kept.pointSizeF());
+		const QString font = kept.family() + QLatin1Char(' ') + size;
+		if (said_.contains(font)) return;
+		said_.append(font);
+		const QString name = w->objectName().isEmpty()
+		    ? QString() : QStringLiteral(" '%1'").arg(w->objectName());
+		qWarning("qtty: a style sheet gives %s%s the font %s, and a terminal"
+		         " has one size of character. Text is laid out for the sheet's"
+		         " font, so words can be cut off or wrap in the wrong place;"
+		         " set it only where Qtty::is_tui_active() is false.",
+		         w->metaObject()->className(), qPrintable(name),
+		         qPrintable(font));
+	}
 	QVector<const QWidget *> busy_;
+	QStringList said_;
 };
 
 // The one in play, so a font chosen after setup() can tell it. See
