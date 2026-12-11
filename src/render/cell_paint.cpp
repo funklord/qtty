@@ -1640,6 +1640,29 @@ static void wash(Cell &cell, const QColor &src, int alpha, const Color &opaque,
 	                          mix(src.blue(), qBlue(d))));
 }
 
+// Can wash() mix over `under`, or would it lay the shade down opaque?
+static bool can_mix(const Color &under, const std::optional<QRgb> &terminal_ground) {
+	return under.kind() == Color::Rgb
+	    || (under.kind() == Color::Default && terminal_ground);
+}
+
+// IN A PLOT, A FAINT SHADE OVER A GROUND NOTHING CAN MIX WITH IS LEFT OUT.
+// Of the two things a cell can show there -- the ground untouched, or the
+// shade opaque -- the true mix is nearer the ground below half its alpha
+// and nearer the shade above, whatever the ground is; so below half, the
+// ground is the better answer. Measured in bbq-predictor's forecast graph
+// under tmux, which reports no background (8.800): the chance of rain at
+// 60 of 255 came out a solid block over the rain bars it shades, and the
+// spread behind the temperature solid blocks along the curve.
+//
+// Only in a plot, where what a shade lies over is data and the shade is
+// the lesser thing. A widget's overlay -- beerssh's drop zone at 0.35, its
+// strip at 0.22 -- is the signal itself, and keeps the visible fallback.
+static bool left_out(bool in_plot, int alpha, const Color &under,
+                     const std::optional<QRgb> &terminal_ground) {
+	return in_plot && alpha * 2 < 255 && !can_mix(under, terminal_ground);
+}
+
 // The terminal's own background where it has said, for wash().
 static std::optional<QRgb> terminal_ground() {
 	const Capabilities can = capabilities();
@@ -1934,8 +1957,11 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 		const QColor src = brush_colour(brush_);
 		const std::optional<QRgb> ground = terminal_ground();
 		for (int y = c.top(); y <= c.bottom(); ++y)
-			for (int x = c.left(); x <= c.right(); ++x)
-				wash(dev_->buffer().at(x, y), src, alpha, f.cell.bg, ground);
+			for (int x = c.left(); x <= c.right(); ++x) {
+				Cell &cell = dev_->buffer().at(x, y);
+				if (left_out(fine_fills_, alpha, cell.bg, ground)) continue;
+				wash(cell, src, alpha, f.cell.bg, ground);
+			}
 		return;
 	}
 	// A plot's own bar, opaque and of a colour that is not a surface's.
@@ -3334,9 +3360,8 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 				// down opaque, and so only where the shape is most of the
 				// cell: a band grazing it would otherwise be a solid cell.
 				const Color &under = buf.at(x, y).bg;
-				const bool mixes = under.kind() == Color::Rgb
-				                || (under.kind() == Color::Default && ground);
-				if (!mixes && share * 2 < cw * ch) continue;
+				if (!can_mix(under, ground) && share * 2 < cw * ch) continue;
+				if (left_out(fine_fills_, a, under, ground)) continue;
 				wash(buf.at(x, y), src, a, written.bg, ground);
 			}
 	}

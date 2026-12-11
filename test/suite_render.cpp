@@ -3336,6 +3336,54 @@ int suite_render(bool record) {
 			      " not a cell of it");
 		}
 
+		// A faint shade in a plot, over a ground the terminal has not
+		// reported: left out there, mixed over a bar, and a strong one laid
+		// down as before (8.800, bbq-predictor's chance of rain in tmux).
+		{
+			struct Shades : Qtty::PixelSurface {
+				using Qtty::PixelSurface::PixelSurface;
+				void paintEvent(QPaintEvent *) override {
+					const double cw = GridMetrics::cw(), ch = GridMetrics::ch();
+					QPainter p(this);
+					p.fillRect(QRectF(cw, ch, cw * 2, ch * 4), QColor(0, 135, 215));
+					p.setPen(Qt::NoPen);
+					p.setBrush(QColor(0, 200, 255, 60));
+					p.drawPolygon(QPolygonF({QPointF(0, 0), QPointF(cw * 8, 0),
+					                         QPointF(cw * 8, ch * 5), QPointF(0, ch * 5)}));
+					p.fillRect(QRectF(cw * 10, 0, cw * 3, ch * 2), QColor(255, 0, 0, 60));
+					p.setBrush(QColor(0, 200, 0, 200));
+					p.drawPolygon(QPolygonF({QPointF(cw * 14, 0), QPointF(cw * 17, 0),
+					                         QPointF(cw * 17, ch * 2), QPointF(cw * 14, ch * 2)}));
+				}
+			};
+			QWidget board;
+			board.setAttribute(Qt::WA_DontShowOnScreen);
+			auto *shades = new Shades(&board);
+			shades->setGeometry(0, 0, GridMetrics::cw() * 20, GridMetrics::ch() * 6);
+			board.resize(GridMetrics::cells(20, 6));
+			board.show();
+			QCoreApplication::processEvents();
+			Qtty::set_pixel_surfaces(false);
+			Qtty::CellBuffer c(20, 6);
+			Qtty::render_once(board, c);
+			Qtty::set_pixel_surfaces(true);
+			const auto bg = [&c](int x, int y) { return c.at(x, y).bg; };
+			const bool faint_out = bg(5, 2).kind() == Qtty::Color::Default
+			                    && bg(11, 0).kind() == Qtty::Color::Default;
+			const bool over_bar = bg(1, 2).kind() == Qtty::Color::Rgb
+			                   && bg(1, 2).value() != qRgb(0, 135, 215)
+			                   && bg(1, 2).value() != qRgb(0, 200, 255);
+			const bool strong = bg(15, 1).kind() == Qtty::Color::Rgb;
+			const bool ok = faint_out && over_bar && strong;
+			printf("%s: in a plot a faint shade over a ground nobody reported is"
+			       " left out, mixed over a bar, and a strong one laid down\n",
+			       ok ? "PASS" : "FAIL");
+			if (!ok) {
+				++r;
+				printf("info: %d %d %d\n", faint_out, over_bar, strong);
+			}
+		}
+
 		// A plot's labels, which it clips to their own size in pixels and
 		// draws in a font smaller than the grid's: the clip took their last
 		// letters (8.800). And a label drawn over itself for a halo, whose

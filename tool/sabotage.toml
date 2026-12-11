@@ -10449,7 +10449,7 @@ check = "a translucent shape covering a sixth of a cell tints it less than one c
 [[sabotage]]
 name = "a shape grazing an unknown ground is laid down solid"
 file = "src/render/cell_paint.cpp"
-find = "\t\t\t\tif (!mixes && share * 2 < cw * ch) continue;"
+find = "\t\t\t\tif (!can_mix(under, ground) && share * 2 < cw * ch) continue;"
 into = "\t\t\t\t;"
 count = 1
 check = "and over a ground it cannot resolve, a sixth of a cell is left alone where most of one is laid down"
@@ -10527,3 +10527,12 @@ find = "\t\tconst QSize at = terminal_pixels(w->size());"
 into = "\t\tconst QSize at = w->size();"
 count = 1
 check = "a pixel surface is harvested at the cell the terminal reported, and says the grid's size it stands for"
+
+# A faint shade in a plot laid opaque over an unreported ground. 8.800.
+[[sabotage]]
+name = "a plot's faint shade hides what it lies over"
+file = "src/render/cell_paint.cpp"
+find = "\treturn in_plot && alpha * 2 < 255 && !can_mix(under, terminal_ground);"
+into = "\treturn false;"
+count = 1
+check = "in a plot a faint shade over a ground nobody reported is left out, mixed over a bar, and a strong one laid down"

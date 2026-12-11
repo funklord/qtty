@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2639 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
+2640 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63787,3 +63787,21 @@ painter scaled to the reported cell and marks the placement `drawn` at the
 grid's size, which `size_for_terminal()` already sends as it came. Where no
 cell was reported, or one more than four times off the grid's, nothing
 changes. So a plot needs no picture code of its own to be sharp.
+
+**Round two, and tmux.** Rerun by bbq-predictor at ff2a180 under tmux
+3.5a, which answers no OSC 11 query: measured here too, `-f /dev/null`
+under xterm on Xvfb, no reply in three seconds, where xterm alone says
+`#1c1c1c`. So there `wash()` has no ground to mix with and lays a shade down
+opaque, as 6.1 decided for widgets -- and in a plot that was the fault bbq
+reported: the chance of rain at 60 of 255 a solid block over the rain bars,
+the spread behind the temperature solid along the curve. **In a plot a
+shade under half its alpha over a ground nobody reported is now left
+out.** Of the two things such a cell can show, the ground untouched or the
+shade opaque, the true mix is nearer the ground below half and nearer the
+shade above, whatever the ground is. Over a bar, a concrete colour, it
+mixes as before. Outside a plot the opaque fallback stays: there a shade is
+the signal itself -- beerssh's drop zone at 0.35 and strip at 0.22 would
+vanish -- where in a plot it lies over data that matters more.
+bbq-predictor keeps its text graph for terminals without pictures (its
+1643Z): the chance as an outline and no spread are choices for cells it
+already makes, and the provider band behind its hour labels is its own.
