@@ -1635,6 +1635,59 @@ int suite_render(bool record) {
 				       " shape is laid down opaque\n");
 				++r;
 			}
+
+			// BY HOW MUCH OF THE CELL IT COVERS. A band three pixels thick
+			// across a nineteen-pixel row is a sixth of the cell, and
+			// washing the whole cell at the brush's alpha made
+			// bbq-predictor's range band a smear over its own curve
+			// (8.800). So the band's cell is nearer the ground than a whole
+			// cell's wash, and still not the ground.
+			auto band_over = [&](QColor ground, int thick) {
+				Qtty::CellBuffer b(6, 1);
+				Qtty::CellPaintDevice dev(b);
+				QPainter p(&dev);
+				if (ground.isValid())
+					p.fillRect(QRect(0, 0, cw * 6, ch), ground);
+				p.setPen(Qt::NoPen);
+				p.setBrush(QColor(0xff, 0x8b, 0x33, 80));
+				// Slanted by a pixel, so it is a shape and not a rectangle.
+				p.drawPolygon(QPolygonF({QPointF(0, 6), QPointF(cw * 6, 7),
+				                         QPointF(cw * 6, 7 + thick),
+				                         QPointF(0, 6 + thick)}));
+				p.end();
+				return b.at(2, 0).bg;
+			};
+			const Qtty::Color thin_band = band_over(QColor(0xd5, 0x20, 0x2a), 3);
+			const QRgb tb = thin_band.value(), wb = washed.value(),
+			           gb = plain.value();
+			if (thin_band.kind() == Qtty::Color::Rgb
+			    && (tb & 0xffffff) != (gb & 0xffffff)
+			    && qAbs(qGreen(tb) - qGreen(gb)) < qAbs(qGreen(wb) - qGreen(gb)))
+				printf("PASS: a translucent shape covering a sixth of a cell"
+				       " tints it less than one covering all of it, and still"
+				       " tints it\n");
+			else {
+				printf("FAIL: a translucent shape covering a sixth of a cell"
+				       " tints it less than one covering all of it, and still"
+				       " tints it\n");
+				++r;
+			}
+
+			// Over a ground nothing can mix with, the shade is laid down
+			// opaque, and so only where the shape is most of the cell: the
+			// same band there would otherwise be a solid row.
+			const Qtty::Color graze = band_over(QColor(), 3);
+			const Qtty::Color most = band_over(QColor(), 15);
+			if (graze.kind() == Qtty::Color::Default
+			    && most.kind() == Qtty::Color::Rgb
+			    && (most.value() & 0xffffff) == 0xff8b33u)
+				printf("PASS: and over a ground it cannot resolve, a sixth of a"
+				       " cell is left alone where most of one is laid down\n");
+			else {
+				printf("FAIL: and over a ground it cannot resolve, a sixth of a"
+				       " cell is left alone where most of one is laid down\n");
+				++r;
+			}
 		}
 
 		// The PEN path, which had the same two defects as the fill and one

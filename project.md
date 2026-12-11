@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2631 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
+2633 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63701,3 +63701,19 @@ terminal reported** (OSC 11), which is what the desktop shows. Where it
 reported none the shade is still laid down opaque, as 6.1 decided. In the
 detached tmux this was looked at in the rain areas stayed solid, so no
 background reached the wash there; why was not established.
+
+**A translucent shape washes a cell by how much of it the shape covers.**
+bbq-predictor's range behind the mean, a band a few pixels thick that on the
+desktop lies inside the curve's own stroke, washed every cell it touched at
+its full 70 of 255 and became a dark-red smear over the dots it backs. The
+coverage pass counts the pixels of each cell the shape covers, and the mix
+is the brush's alpha times that share: the average the desktop's pixels make
+of the cell, which an opaque shape cannot have, a cell holding one ground,
+and a translucent one can. An area's edge is a lighter cell rather than a
+step. Over a ground nothing can mix with, the shade is still laid down
+opaque, and now only where the shape covers at least half of the cell, as a
+fill must to stand for one.
+
+**What stays bbq-predictor's**: its halo, fills of the ground colour either
+side of the curve, has nothing to separate once the curve is dots, and in a
+plot those fills are drawn as the thin bars they are.

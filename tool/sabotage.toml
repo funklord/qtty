@@ -10435,15 +10435,24 @@ into = ""
 count = 1
 check = "a style sheet's own font is warned of, once, by name and size, and a sheet that leaves the font alone is not"
 
-# A translucent shape washed once for every pixel row that finds a cell,
-# rather than once. 8.800.
+# A translucent shape washes a cell it grazes as fully as one it covers.
+# 8.800.
 [[sabotage]]
-name = "a shape's cell is washed at every finding"
+name = "a shape's wash ignores how much of the cell it covers"
 file = "src/render/cell_paint.cpp"
-find = "\t\tfor (int x = from; x <= to; ++x) marked[x - bounded.left()] = 1;"
-into = "\t\tfor (int x = from; x <= to; ++x) if (buf.writable(x, y)) wash(buf.at(x, y), src, alpha, written.bg, ground);"
+find = "\t\t\t\tconst int a = (alpha * share + cw * ch / 2) / (cw * ch);"
+into = "\t\t\t\tconst int a = share > 0 ? alpha : 0;"
 count = 1
-check = "a translucent filled shape washes a cell exactly as a translucent rectangle does, once"
+check = "a translucent shape covering a sixth of a cell tints it less than one covering all of it, and still tints it"
+
+# A grazed cell laid down opaque where nothing can mix with it. 8.800.
+[[sabotage]]
+name = "a shape grazing an unknown ground is laid down solid"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\t\tif (!mixes && share * 2 < cw * ch) continue;"
+into = "\t\t\t\t;"
+count = 1
+check = "and over a ground it cannot resolve, a sixth of a cell is left alone where most of one is laid down"
 
 # The terminal's own ground, reported and not used. 8.800.
 [[sabotage]]

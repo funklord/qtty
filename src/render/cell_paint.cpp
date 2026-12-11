@@ -2985,22 +2985,32 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 	// is washed over what is there instead, and a wholly transparent one
 	// draws nothing, as Qt draws nothing.
 	//
-	// ONCE A CELL. The passes below mark a cell from every pixel row that
-	// finds it, and marking is idempotent only while it overwrites, so a
-	// wash collects the row's cells first and mixes each one once.
+	// ONCE A CELL, AND BY HOW MUCH OF IT THE SHAPE COVERS. The coverage
+	// pass below finds a cell once for every pixel row it covers, so a wash
+	// counts the pixels instead and mixes each cell once, at the brush's
+	// alpha times the share of the cell that is under the shape. That is
+	// the average the desktop's own pixels make of the cell, which an
+	// opaque shape cannot have -- a cell holds one ground -- and a
+	// translucent one can. A band two pixels thick along a curve is then
+	// the faint thing it is on the desktop, where washing the whole cell
+	// made bbq-predictor's range-behind-the-mean a dark-red smear over its
+	// own curve, and an area's edge is a lighter cell rather than a step.
 	const QColor src = brush_colour(brush_);
 	const int alpha = qBound(0, int(src.alpha() * opacity_ + 0.5), 255);
 	if (alpha <= 0) return;                     // a shape Qt draws nothing of
 	const bool washing = !erasing && alpha < 255;
 	const std::optional<QRgb> ground = washing ? terminal_ground() : std::nullopt;
-	QVector<char> marked;
-	if (washing) marked.resize(bounded.width());
+	QVector<int> covered;
+	if (washing) covered.resize(bounded.width());
 	const auto put = [&](int from, int to, int y) {
-		if (!washing) {
-			buf.fill(QRect(from, y, to - from + 1, 1), written);
-			return;
-		}
-		for (int x = from; x <= to; ++x) marked[x - bounded.left()] = 1;
+		if (!washing) buf.fill(QRect(from, y, to - from + 1, 1), written);
+	};
+	// The pixels of one sample row's span that fall in each cell.
+	const auto count = [&](int first_px, int last_px) {
+		for (int x = qMax(first_px / cw, bounded.left());
+		     x <= qMin(last_px / cw, bounded.right()); ++x)
+			covered[x - bounded.left()] +=
+			    qMin(last_px, (x + 1) * cw - 1) - qMax(first_px, x * cw) + 1;
 	};
 
 	// Hoisted out of the row loop and cleared per row: a chart's area polygon
@@ -3115,6 +3125,10 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 				const int first_px = int(std::ceil(lo - 0.5));
 				const int last_px = int(std::ceil(hi - 0.5)) - 1;
 				if (last_px < first_px) continue;
+				if (washing) {
+					count(qMax(first_px, 0), last_px);
+					continue;
+				}
 				int first = first_px / cw;
 				int last = last_px / cw;
 				if (last < first) last = first;
@@ -3126,7 +3140,7 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 	};
 
 	for (int y = bounded.top(); y <= bounded.bottom(); ++y) {
-		if (washing) std::fill(marked.begin(), marked.end(), 0);
+		if (washing) std::fill(covered.begin(), covered.end(), 0);
 		mark_covered(y);
 		const double sample = (double(y) + 0.5) * ch;
 		crossings.clear();
@@ -3224,9 +3238,19 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 			}
 		}
 		if (washing)
-			for (int x = bounded.left(); x <= bounded.right(); ++x)
-				if (marked[x - bounded.left()] && buf.writable(x, y))
-					wash(buf.at(x, y), src, alpha, written.bg, ground);
+			for (int x = bounded.left(); x <= bounded.right(); ++x) {
+				const int share = qMin(covered[x - bounded.left()], cw * ch);
+				const int a = (alpha * share + cw * ch / 2) / (cw * ch);
+				if (a <= 0 || !buf.writable(x, y)) continue;
+				// Over a ground nothing can mix with the shade is laid
+				// down opaque, and so only where the shape is most of the
+				// cell: a band grazing it would otherwise be a solid cell.
+				const Color &under = buf.at(x, y).bg;
+				const bool mixes = under.kind() == Color::Rgb
+				                || (under.kind() == Color::Default && ground);
+				if (!mixes && share * 2 < cw * ch) continue;
+				wash(buf.at(x, y), src, a, written.bg, ground);
+			}
 	}
 }
 
