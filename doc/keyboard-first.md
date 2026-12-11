@@ -295,38 +295,34 @@ every letter, give the field everything and the list cannot be walked.
 **Not every top-level is a window in that sense**, and which ones are was
 measured over every kind Qt has:
 
-| your window's type | in the `F6` strip | takes the keys | Escape gives them back |
+| your window's type | in the `F6` strip | takes the keys | how they come back |
 |---|---|---|---|
-| `Window`, `Dialog`, `Sheet`, `Drawer`, `SubWindow` | yes | no | -- |
+| `Window`, `Dialog`, `Sheet`, `Drawer`, `SubWindow` | yes | **yes**, coming to the front as it opens | `F6`, or closing it |
 | `Tool` (a palette), `SplashScreen` | yes | no | -- |
-| `Popup` (a menu) | no | **yes**, while it is up | yes |
+| `Popup` (a menu) | no | **yes**, while it is up | Escape |
 | `ToolTip` | no | no | -- |
 
-**What that table costs you, in the one case where it bites.** A strip
-window that is not the current one is *not drawn* -- the strip is a row
-of names and one view at a time -- so anything you put in a second
-window is invisible until the user presses `F6`. Two ordinary Qt idioms
-land on that:
+**A window that opens comes to the front**, as it does on a desktop, and
+so does one you `raise()`. One view is all a terminal shows, so a window
+left behind the one that opened it would be a name in the strip and nothing
+else. It waits while a menu or a modal dialog has the input. Set
+`Qt::WA_ShowWithoutActivating` on a window that should not interrupt, and
+it stays in the strip until the user presses `F6`.
 
-- **A non-modal `QProgressDialog` shows a tab label and no bar.**
-  Measured: with one up, the frame carries `[Your Window] QProgressDialog`
-  in the strip and the main window underneath, and the words *Copying
-  files* appear nowhere. A user watching a long operation sees nothing
-  happening. **Make it modal** -- `setWindowModality(Qt::ApplicationModal)`
-  -- and the same dialog draws over the window, bar and all, which is
-  also what you want on a desktop while an operation blocks.
-- **A `QSplashScreen` is a strip window too**, so its artwork and
-  `showMessage()` are never seen and the strip appears and disappears
-  around startup. If the splash is telling the user something, tell them
-  in the window instead.
+**The window behind is not drawn**, so think about two Qt idioms:
 
-So a palette you open with `Qt::Tool` is a window like any other here:
-`F6` reaches it and the window you were in keeps its keys. A menu owns
-the keyboard while it is open, which is what a menu is for, and `Escape`
-closes it. A tooltip window is drawn and takes nothing. **Both of the
-first two were once wrong** -- a palette and a tooltip each deafened the
-application with no way back -- which is why the table is in the guide
-rather than in somebody's head.
+- **A non-modal `QProgressDialog` covers your window while it is up.**
+  Make it modal -- `setWindowModality(Qt::ApplicationModal)` -- and it is
+  drawn over the window instead, which is also what you want on a desktop
+  while an operation blocks.
+- **A `QSplashScreen` stays in the strip**, so its artwork and
+  `showMessage()` are never seen. If the splash is telling the user
+  something, tell them in the window instead.
+
+A palette you open with `Qt::Tool` goes with the window somebody is working
+in: `F6` reaches it and that window keeps its keys. A menu owns the keyboard
+while it is open, which is what a menu is for, and `Escape` closes it. A
+tooltip window is drawn and takes nothing.
 
 **A tab's mnemonic works only with the conventions on.** `Alt+S` on a tab
 labelled `&Second` switches to it once `set_keyboard_conventions(true)`

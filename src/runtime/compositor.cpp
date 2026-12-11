@@ -801,8 +801,51 @@ QVector<QWidget *> collect_window_tabs(QWidget *root)
 	return out;
 }
 
-QWidget *choose_current_window(const QVector<QWidget *> &tabs, QWidget *root)
+// The windows the last frame had, the one raise() named since, and whether
+// set_current_window() has been called since: that is an answer, not a guess.
+QVector<QPointer<QWidget>> g_had;
+QPointer<QWidget> g_raised;
+bool g_chosen = false;
+
+// A WINDOW THAT OPENS COMES TO THE FRONT, as a window manager brings it and
+// as a new tab arrives in everything else that has them. One view is all a
+// terminal shows, so a window left behind was a name in the strip and nothing
+// else: raidcfgd's Settings button seemed to do nothing, and the Escape that
+// would have closed the settings closed the main window instead. raise() is
+// the same request for a window already open, which is how a program opens
+// its settings the second time.
+//
+// Not the windows a program starts with, which have no order but the one
+// exec() was given. Not a palette or a splash screen, which go with the
+// window somebody is working in, nor one that says WA_ShowWithoutActivating.
+// And not while a menu or a modal has the input, which would pull the view
+// from under it: the window comes forward when that closes.
+QWidget *asked_for(const QVector<QWidget *> &tabs, QWidget *root, bool held)
 {
+	if (held) return nullptr;
+	const auto leads = [](QWidget *w) {
+		return w->windowType() != Qt::Tool && w->windowType() != Qt::SplashScreen
+		    && !w->testAttribute(Qt::WA_ShowWithoutActivating);
+	};
+	QWidget *pick = nullptr;
+	if (g_had.contains(root))
+		for (QWidget *w : tabs)
+			if (!g_had.contains(w) && leads(w)) pick = w;
+	// Only one that was open already: Qt restacks a palette as it opens.
+	if (g_raised && g_had.contains(g_raised) && tabs.contains(g_raised.data()))
+		pick = g_raised.data();
+	if (g_chosen) pick = nullptr;
+	g_chosen = false;
+	g_raised.clear();
+	g_had.clear();
+	for (QWidget *w : tabs) g_had.append(w);
+	return pick;
+}
+
+QWidget *choose_current_window(const QVector<QWidget *> &tabs, QWidget *root,
+                               bool held)
+{
+	if (QWidget *const asked = asked_for(tabs, root, held)) return asked;
 	// A window that has gone takes the selection with it, back to the root
 	// rather than to nothing: a frame with no current window would draw an
 	// empty screen and give a user nowhere to click.
@@ -980,6 +1023,7 @@ static void adopt_window(QWidget *w)
 static void enter_window(QWidget *w)
 {
 	if (!w) return;
+	g_chosen = true;
 	// Closing a popup runs the application's own code, which may close or
 	// delete the window being entered -- and adopt_window() dereferences it
 	// on the next line. Same class as the router's key and mouse paths.
@@ -989,8 +1033,11 @@ static void enter_window(QWidget *w)
 	adopt_window(w);
 }
 
+void window_raised(QWidget *w) { g_raised = w; }
+
 void set_current_window(QWidget *w)
 {
+	if (w) g_chosen = true;
 	if (!w || w == g_current.data()) return;
 	enter_window(w);
 }
@@ -1119,7 +1166,9 @@ void Compositor::compose(CellBuffer &out) {
 	// this is what decides which one that is -- and because the strip takes a
 	// row off the top, which is a row the policy does not have to spend.
 	const QVector<QWidget *> tabs = collect_window_tabs(win_);
-	QWidget *const shown = choose_current_window(tabs, win_);
+	const bool held = QApplication::activeModalWidget()
+	    || (router_ && !router_->popups().isEmpty());
+	QWidget *const shown = choose_current_window(tabs, win_, held);
 	// AFTER the choice, so the value read above is the previous frame's --
 	// where the window that has just gone used to sit. Recorded against the
 	// STRIP's order rather than this list's, because that is the list the

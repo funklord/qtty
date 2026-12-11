@@ -7,6 +7,9 @@
 // each 30x5 left only the second one's contents on the screen and no way to
 // reach the other.
 //
+// A window that opens, or that the program raises, becomes the current one, as
+// it would on a desktop; Qt::WA_ShowWithoutActivating keeps one in the strip.
+//
 // The arrangement is a tab bar, which is what a terminal already teaches its
 // users -- a row of names, one view at a time. It appears only when there is
 // more than one window, so a program with a single window pays nothing and
@@ -50,5 +53,9 @@ void previous_window();
 // else. InputRouter asks before it does anything with the event, because a
 // click on the strip belongs to no widget at all. Not application API.
 QWidget *window_tab_at(const QPoint &cell);
+
+// That the program called raise() on an open window, which brings it forward
+// on the next frame. InputRouter says so. Not application API: call raise().
+void window_raised(QWidget *);
 
 } // namespace Qtty

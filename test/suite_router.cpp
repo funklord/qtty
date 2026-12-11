@@ -908,9 +908,9 @@ int suite_router() {
 	//
 	// A non-modal dialog and a splash screen are strip windows, exactly as
 	// the guide says. The consequence is the part worth asserting: a strip
-	// window that is not current is not DRAWN, so a QProgressDialog left
-	// non-modal -- the ordinary Qt idiom for a long operation -- shows a
-	// tab label and no bar, and a splash shows nobody anything. The modal
+	// window is drawn INSTEAD of the others, so a QProgressDialog left
+	// non-modal -- the ordinary Qt idiom for a long operation -- covers the
+	// window it belongs to, and a splash shows nobody anything. The modal
 	// case beside it is the contrast that makes this a measurement rather
 	// than a complaint: the same dialog, made modal, draws over the window.
 	{
@@ -929,6 +929,8 @@ int suite_router() {
 		InputRouter wr(&host);
 		Compositor wc(&host, &wr);
 
+		CellBuffer wb(50, 10);
+		wc.compose(wb);
 		auto *loose = new QProgressDialog(QStringLiteral("Copying files"),
 		                                  QString(), 0, 100, &host);
 		loose->setWindowModality(Qt::NonModal);
@@ -936,14 +938,14 @@ int suite_router() {
 		loose->setValue(40);
 		loose->show();
 		QCoreApplication::processEvents();
-		CellBuffer wb(50, 10);
-		wc.compose(wb);
-		const QString loose_frame = wb.to_text();
+		CellBuffer lb(50, 10);
+		wc.compose(lb);
+		const QString loose_frame = lb.to_text();
 		CHECK(Qtty::window_tabs().contains(loose)
-		      && !loose_frame.contains(QStringLiteral("Copying files")),
-		      "a NON-MODAL dialog is a strip window, so its contents are "
-		      "not drawn while another window is current -- a progress "
-		      "dialog left non-modal shows a tab label and no bar");
+		      && loose_frame.contains(QStringLiteral("Copying files"))
+		      && !loose_frame.contains(QStringLiteral("MAIN")),
+		      "a NON-MODAL dialog is a strip window, so a progress dialog "
+		      "left non-modal is drawn instead of the window it belongs to");
 		loose->close();
 		QCoreApplication::processEvents();
 
@@ -2364,7 +2366,8 @@ int suite_router() {
 	//                       window existing, which the F6 case had to learn
 	//   "takes the keys"    a key typed with the focus in the MAIN window
 	//                       stops arriving there
-	//   "Escape gives back" and arrives again after Escape
+	//   "gives them back"   and arrives again after Escape, or after F6
+	//                       for a window in the strip
 	//
 	// The second is asked of the main window rather than of the new one on
 	// purpose: seating focus in the new window would make the router deliver
@@ -2383,11 +2386,11 @@ int suite_router() {
 			QVector<Claim> out;
 			switch (kind) {
 			case 0:
-				out.append({Qt::Window, true, false});
-				out.append({Qt::Dialog, true, false});
-				out.append({Qt::Sheet, true, false});
-				out.append({Qt::Drawer, true, false});
-				out.append({Qt::SubWindow, true, false});
+				out.append({Qt::Window, true, true});
+				out.append({Qt::Dialog, true, true});
+				out.append({Qt::Sheet, true, true});
+				out.append({Qt::Drawer, true, true});
+				out.append({Qt::SubWindow, true, true});
 				break;
 			case 1:
 				out.append({Qt::Tool, true, false});
@@ -2417,6 +2420,12 @@ int suite_router() {
 		Qtty::set_focus_widget(host.focusWidget());
 		QCoreApplication::processEvents();
 
+		// Running, and so the windows below open into it.
+		{
+			CellBuffer started(40, 12);
+			comp.compose(started);
+		}
+
 		int wrong = 0;
 		QString first_bad;
 		QStringList listed;
@@ -2440,7 +2449,10 @@ int suite_router() {
 				const bool kept = base->text() == QStringLiteral("z");
 				bool gave_back = true;
 				if (!kept) {
-					r.on_key({Qt::Key_Escape, QString(), false, false, false});
+					if (c.strip) Qtty::next_window();   // what F6 does
+					else
+						r.on_key({Qt::Key_Escape, QString(), false, false,
+						          false});
 					QCoreApplication::processEvents();
 					base->clear();
 					Qtty::test::type(r, QStringLiteral("y"));
@@ -2461,6 +2473,7 @@ int suite_router() {
 				w->hide();
 				QCoreApplication::processEvents();
 				delete w;
+				comp.compose(frame);        // and it is gone from the strip
 				QCoreApplication::processEvents();
 			}
 		}

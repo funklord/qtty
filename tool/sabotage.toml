@@ -10389,3 +10389,39 @@ find = "\tif (QWindow *const on = w->windowHandle()) {"
 into = "\tif (QWindow *const on = nullptr) {"
 count = 1
 check = "a window that restored its place is clicked where it is drawn"
+
+# A window that opens is left a name in the strip. 8.799.
+[[sabotage]]
+name = "a new window stays behind"
+file = "src/runtime/compositor.cpp"
+find = "\t\t\tif (!g_had.contains(w) && leads(w)) pick = w;"
+into = "\t\t\tif (false && leads(w)) pick = w;"
+count = 1
+check = "a window that opens comes to the front"
+
+# raise() ignored, so a program cannot bring its settings back. 8.799.
+[[sabotage]]
+name = "raise() does nothing"
+file = "src/runtime/compositor.cpp"
+find = "\tif (g_raised && g_had.contains(g_raised) && tabs.contains(g_raised.data()))"
+into = "\tif (false)"
+count = 1
+check = "raise() brings a window that is already open to the front"
+
+# The view pulled from under an open menu. 8.799.
+[[sabotage]]
+name = "a new window does not wait for a menu"
+file = "src/runtime/compositor.cpp"
+find = "\tif (held) return nullptr;"
+into = "\tif (false) return nullptr;"
+count = 1
+check = "a window that opens under a menu waits for the menu to close"
+
+# A window that asked not to interrupt interrupts. 8.799.
+[[sabotage]]
+name = "a quiet window comes forward"
+file = "src/runtime/compositor.cpp"
+find = "\t\t    && !w->testAttribute(Qt::WA_ShowWithoutActivating);"
+into = "\t\t    && w;"
+count = 1
+check = "one that asks to open without activating does not come forward"

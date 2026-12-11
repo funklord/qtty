@@ -1314,11 +1314,20 @@ int suite_runtime() {
 			auto *word = new QLabel(QStringLiteral("one"), &win);
 			word->setGeometry(cw * 20, ch * 7, cw * 5, ch);
 			word->show();
+			// A pixmap and not the surface above, which this backend's
+			// terminal has painted in cells, where the diff sees it.
+			QPixmap art(cw * 4, ch * 2);
+			art.fill(Qt::red);
+			auto *icon = new QLabel(&win);
+			icon->setPixmap(art);
+			icon->setGeometry(cw * 6, ch * 3, cw * 4, ch * 2);
+			icon->show();
+			plot->hide();
 			FrameScheduler again(&told, &comp, &win);
 			again.render_now();
 			again.render_now();
 			const QRect from(6, 3, 4, 2), to(12, 0, 4, 2);
-			plot->move(cw * 12, 0);
+			icon->move(cw * 12, 0);
 			word->setText(QStringLiteral("two"));
 			QCoreApplication::processEvents();
 			again.render_now();
@@ -1335,6 +1344,8 @@ int suite_runtime() {
 			      "a picture that moved beside changed text has both its"
 			      " places repainted");
 			delete word;
+			delete icon;
+			plot->show();
 		}
 
 		// THE THIRD FIELD, and the one this gate is most easily blind to.
@@ -3388,6 +3399,66 @@ int suite_runtime() {
 	// window coordinates and screen coordinates have come apart, so a check
 	// that derives the expected position the way the compositor does would
 	// agree with the compositor whatever the compositor did.
+	{
+		// Which of two windows is drawn: the one that has just opened, the
+		// one the program raised, and the one somebody switched to.
+		const auto make = [&](QWidget &w, const char *title) {
+			w.setAttribute(Qt::WA_DontShowOnScreen);
+			w.setWindowTitle(QString::fromLatin1(title));
+			w.resize(GridMetrics::cells(30, 8));
+		};
+		QWidget win, other, quiet;
+		make(win, "Main");
+		make(other, "Settings");
+		make(quiet, "Quiet");
+		quiet.setAttribute(Qt::WA_ShowWithoutActivating);
+		InputRouter r(&win);
+		Compositor c(&win, &r);
+		CellBuffer b(30, 8);
+		const auto drawn = [&] {
+			QCoreApplication::processEvents();
+			c.compose(b);
+			return Qtty::current_window();
+		};
+		win.show();
+		Qtty::set_current_window(&win);
+		drawn();
+		drawn();
+		other.show();
+		CHECK(drawn() == &other, "a window that opens comes to the front");
+		Qtty::set_current_window(&win);
+		CHECK(drawn() == &win && drawn() == &win,
+		      "and stays in the strip once somebody has switched away");
+		other.raise();
+		CHECK(drawn() == &other,
+		      "raise() brings a window that is already open to the front");
+		Qtty::set_current_window(&win);
+		quiet.show();
+		drawn();
+		quiet.hide();
+		drawn();
+		quiet.show();
+		CHECK(drawn() == &win,
+		      "one that asks to open without activating does not come forward");
+		QMenu menu(&win);
+		menu.addAction(QStringLiteral("Cut"));
+		other.hide();
+		drawn();
+		menu.popup(QPoint());
+		QCoreApplication::processEvents();
+		other.show();
+		const bool waited = drawn() == &win;
+		const int layers = int(r.popups().size());
+		menu.close();
+		const QWidget *const after = drawn();
+		printf("info: under a menu %s was drawn, with %d popup(s); after it,"
+		       " %s, with %d\n", waited ? "Main" : "another", layers,
+		       qPrintable(after->windowTitle()), int(r.popups().size()));
+		// Qt 5 closes the menu itself when a window opens, and then there
+		// is nothing to wait for.
+		CHECK(waited == (layers > 0) && after == &other,
+		      "a window that opens under a menu waits for the menu to close");
+	}
 	{
 		// A window that remembered where it was and was shown before exec(),
 		// which is where raidcfgd's clicks went a row low. exec() marks it

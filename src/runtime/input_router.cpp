@@ -627,6 +627,15 @@ bool InputRouter::eventFilter(QObject *o, QEvent *e) {
 			}
 		}
 	}
+	// raise(), which the offscreen platform has nothing to do for and Qt
+	// still tells the widget of.
+	if (e->type() == QEvent::ZOrderChange) {
+		auto *const w = qobject_cast<QWidget *>(o);
+		if (w && w->isWindow() && w->isVisible() && !is_popup_layer(w)) {
+			window_raised(w);
+			if (frame_requested) frame_requested();
+		}
+	}
 	if (e->type() == QEvent::Show) {
 		if (auto *w = qobject_cast<QWidget *>(o)) {
 			if (w->isWindow() && w != win_) {

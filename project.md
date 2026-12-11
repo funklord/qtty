@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2619 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
+2624 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63646,3 +63646,20 @@ leaves the platform's window where it was, 2,20 here: `geometry()` said 0,0
 and `mapFromGlobal()` did not agree. `place_window()` puts the platform's
 window where the contents are drawn, without the frame the offscreen plugin
 gives it, for the main window and for dialogs.
+
+### 8.799 A window that opens comes to the front (2026-12-11)
+
+raidcfgd's Settings button opens a window of its own, and here it seemed to do
+nothing: a strip of names appeared and the view stayed. The Escape that would
+have closed the settings closed the main window. 8.350 had bound *a second
+window takes no keys* in the guide as what was measured, and the guide
+counted the cost under it, a progress dialog that shows a label and no bar.
+Nothing had decided it.
+
+The fear behind the rule was a window that takes the keys and is not drawn,
+which a palette once was. In front it is drawn, and F6 goes back. So a window
+that opens becomes the current one, and so does one that `raise()` names,
+which is how a program opens its settings the second time. `asked_for()` has
+the exceptions: what a program starts with, `Qt::Tool` and splash screens,
+`WA_ShowWithoutActivating`, a switch made since the last frame, and anything
+while a menu or a modal has the input, which waits for it to close.
