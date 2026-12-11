@@ -103,9 +103,13 @@ QByteArray tmux_wrap(const QByteArray &payload);
 // probes cost five round trips before the first frame and over ssh that is
 // the whole of a visible startup delay.
 //
-// Without the ground pair where `ground` is false: inside tmux that is sent
-// bare beside the wrapped rest, for the reason at collect_caps().
-QByteArray caps_query(bool ground = true);
+// Without the ground pair and the sizes where `tmux_answers` is false:
+// inside tmux those are sent bare beside the wrapped rest, for the reason at
+// collect_caps().
+QByteArray caps_query(bool tmux_answers = true);
+
+// The text area and the cell in pixels, CSI 14t and 16t.
+QByteArray size_query();
 
 // The two halves of it that a HANDOVER asks again, each named rather than
 // spelled a second time at the second caller. A terminal's colours are not

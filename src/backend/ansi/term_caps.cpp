@@ -396,7 +396,16 @@ QByteArray palette_query() {
 	    ";8;?;9;?;10;?;11;?;12;?;13;?;14;?;15;?\033\\");
 }
 
-QByteArray caps_query(bool ground) {
+// The text area and one cell, both in pixels. The cell is what keeps an
+// image's aspect ratio: a half-block pixel is one cell wide and half a cell
+// tall, and treating that as square squashes every picture on a terminal
+// whose cells are not 1:2. Named for the same reason as ground_query(): a
+// resize asks it again.
+QByteArray size_query() {
+	return QByteArrayLiteral("\033[14t\033[16t");
+}
+
+QByteArray caps_query(bool tmux_answers) {
 	// In the order the replies are expected back, with primary device
 	// attributes LAST as the fence.
 	return QByteArray(
@@ -407,14 +416,9 @@ QByteArray caps_query(bool ground) {
 	    "\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\"
 	    // Direct colour, asked rather than inherited.
 	    "\033P+q524742;5463\033\\"
-	    // The ground pair, from ground_query() for the same reason.
-	    + (ground ? ground_query() : QByteArray()) +
-	    // The text area and one cell, both in pixels. The cell is what keeps
-	    // an image's aspect ratio: a half-block pixel is one cell wide and
-	    // half a cell tall, and treating that as square squashes every
-	    // picture on a terminal whose cells are not 1:2.
-	    "\033[14t"
-	    "\033[16t"
+	    // The ground pair and the sizes, from their own functions for the
+	    // same reason; left out where tmux answers them, at collect_caps().
+	    + (tmux_answers ? ground_query() + size_query() : QByteArray()) +
 	    // What the terminal makes of the modes qtty has just switched on.
 	    // Asked rather than assumed: qtty reported mouse and bracketed paste
 	    // from whether it got RAW MODE, which is a fact about the local tty
@@ -615,7 +619,7 @@ TermCaps collect_caps(int in_fd, int out_fd, int timeout_ms, QByteArray *raw,
 	// "this terminal has no graphics", which is worse than not asking --
 	// the fence rule would then believe it.
 	//
-	// EXCEPT THE GROUND PAIR, which is sent bare. tmux answers OSC 11 and 10
+	// EXCEPT WHAT TMUX ANSWERS ITSELF, sent bare. First the ground pair. tmux answers OSC 11 and 10
 	// itself, with the ground it draws the pane on -- the terminal's own,
 	// learned from it, or the pane's style -- and that is the ground qtty
 	// is drawn over. Wrapped, it reached nobody: tmux's passthrough is off
@@ -623,8 +627,14 @@ TermCaps collect_caps(int in_fd, int out_fd, int timeout_ms, QByteArray *raw,
 	// ground to mix a translucent shade with. Measured in tmux 3.5a under
 	// xterm (8.800): a bare OSC 11 is answered at once, rgb:1c1c/1c1c/1c1c,
 	// and qtty-negotiate reported "background not reported".
-	const QByteArray query = inside_tmux() ? ground_query() + tmux_wrap(caps_query(false))
-	                                       : caps_query();
+	//
+	// Then the sizes: tmux answers 14t and 16t with the pane's area and the
+	// terminal's cell (6x13 under that xterm). Wrapped they went unanswered
+	// and the cell was "not reported" until the first resize, whose re-ask
+	// has always gone bare.
+	const QByteArray query = inside_tmux()
+	    ? ground_query() + size_query() + tmux_wrap(caps_query(false))
+	    : caps_query();
 	if (!write_all(out_fd, query)) return caps;   // cannot ask; assume nothing
 
 	// Charged against a CLOCK rather than against the slices that happened

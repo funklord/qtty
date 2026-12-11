@@ -10541,7 +10541,16 @@ check = "in a plot a faint shade over a ground nobody reported is left out, mixe
 [[sabotage]]
 name = "inside tmux the ground is asked through the wrapper"
 file = "src/backend/ansi/term_caps.cpp"
-find = "\tconst QByteArray query = inside_tmux() ? ground_query() + tmux_wrap(caps_query(false))"
-into = "\tconst QByteArray query = inside_tmux() ? tmux_wrap(caps_query())"
+find = "\t    ? ground_query() + size_query() + tmux_wrap(caps_query(false))"
+into = "\t    ? size_query() + tmux_wrap(caps_query(false) + ground_query())"
 count = 1
 check = "and its ground is asked of tmux itself, outside the wrapper"
+
+# Inside tmux the sizes wrapped with the rest, where nothing answers. 8.800.
+[[sabotage]]
+name = "inside tmux the cell is asked through the wrapper"
+file = "src/backend/ansi/term_caps.cpp"
+find = "\t    ? ground_query() + size_query() + tmux_wrap(caps_query(false))"
+into = "\t    ? ground_query() + tmux_wrap(caps_query(false) + size_query())"
+count = 1
+check = "and so is its cell, which tmux answers for the pane"

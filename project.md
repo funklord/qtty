@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2641 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
+2642 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63817,3 +63817,11 @@ gets the reply on every run, with BEL or ST. The ground pair now goes bare besid
 at a handover alike, and tmux answers with the ground it draws the pane on,
 which is the one qtty is drawn over. The plot rule above stays for a
 terminal or multiplexer that really says nothing.
+The sizes went the same way. tmux answers `CSI 14t` and `16t` itself, with
+the pane's area and the terminal's cell, and qtty wrapped those too, so in
+tmux the cell was *not reported* until the first resize, whose re-ask has
+always gone bare -- and the harvest at the terminal's own resolution, above,
+fell back to the grid's. They go bare now as well; `qtty-negotiate` in that
+pane says *cell size 6x13*. Probed for the rest of the batch, tmux answers
+none of the DECRQM modes, `CSI ? u`, XTGETTCAP or OSC 4 itself, so those
+stay wrapped for the terminal behind it.

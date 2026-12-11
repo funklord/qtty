@@ -447,8 +447,8 @@ bool AnsiBackend::sync_frames() const {
 
 void AnsiBackend::query_geometry() {
 	if (!tty_out_) return;
-	const char q[] = "\033[14t\033[16t";
-	const ssize_t n = ::write(1, q, sizeof(q) - 1);
+	const QByteArray q = size_query();
+	const ssize_t n = ::write(1, q.constData(), size_t(q.size()));
 	(void)n;                           // a terminal that will not answer is fine
 }
 

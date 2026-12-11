@@ -3592,7 +3592,7 @@ int suite_backend() {
 			const bool refuted = !inside_tmux();
 			const TermCaps muxed =
 			    ask("\033P>|tmux 3.5a\033\\\033]11;rgb:1c1c/1c1c/1c1c\007"
-			        "\033[?62;4;22c", 500, &wrapped);
+			        "\033[6;13;6t\033[?62;4;22c", 500, &wrapped);
 			CHECK(refuted && direct.sixel && !bare.contains("\033Ptmux;")
 			      && bare.startsWith("\033[>q") && bare.contains("\033[c"),
 			      "a terminal that gives another name than tmux's is asked "
@@ -3607,6 +3607,11 @@ int suite_backend() {
 			      && !wrapped.contains("\033\033]11;") && muxed.bg_known
 			      && muxed.bg[0] == 0x1c,
 			      "and its ground is asked of tmux itself, outside the wrapper");
+			const int cell_at = wrapped.indexOf("\033[16t");
+			CHECK(cell_at >= 0 && cell_at < wrapped.indexOf("\033Ptmux;")
+			      && !wrapped.contains("\033\033[16t")
+			      && muxed.cell_px == QSize(6, 13),
+			      "and so is its cell, which tmux answers for the pane");
 			if (had.isEmpty()) qunsetenv("TMUX");
 			else qputenv("TMUX", had);
 		}
