@@ -4799,7 +4799,7 @@ check = "a spell-check squiggle marks the word it is under"
 # the code was defended all along and the pairing was wrong.
 name = "a run does not join the line it is drawn on"
 file = "src/render/cell_paint.cpp"
-find = "\tif (last_row_ >= 0 && clip_cells() == last_clip_\n\t    && q.y() - fm.ascent() < last_baseline_\n\t    && q.y() > last_baseline_ - GridMetrics::ch())\n\t\trow = last_row_;"
+find = "\tif (last_row_ >= 0 && clip == last_clip_\n\t    && q.y() - fm.ascent() < last_baseline_\n\t    && q.y() > last_baseline_ - GridMetrics::ch())\n\t\trow = last_row_;"
 into = "\tif (false)\n\t\trow = last_row_;"
 count = 1
 check = "and each row's OR ELSE happens"
@@ -10507,3 +10507,13 @@ find = "\tif (same_line && !over_itself && q.x() > last_x_ && col < last_end_col
 into = "\tif (same_line && q.x() > last_x_ && col < last_end_col_)"
 count = 1
 check = "and one drawn over itself for a halo leaves what stands after it"
+
+# A plot label's row grouped by the clip it asked for, not the one it kept.
+# 8.800.
+[[sabotage]]
+name = "a plot label's row is grouped by the painter's clip"
+file = "src/render/cell_paint.cpp"
+find = "\tif (last_row_ >= 0 && clip == last_clip_"
+into = "\tif (last_row_ >= 0 && clip_cells() == last_clip_"
+count = 1
+check = "and its copies a pixel above and below share its row"

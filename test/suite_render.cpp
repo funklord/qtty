@@ -3358,11 +3358,22 @@ int suite_render(bool record) {
 					p.restore();
 					// A glyph standing right after where the halo's label ends.
 					p.drawText(QPointF(cw * 7, ch * 2 - 5), QStringLiteral("Z"));
+					// The halo as bbq-predictor draws it: copies a pixel
+					// either way, each clipped to its own box, then the
+					// label. The copies above and below are one line with
+					// it, which the row's grouping decides by the clip.
+					const QString halo = QStringLiteral("abc");
+					const double hw = QFontMetricsF(small).horizontalAdvance(halo);
+					const auto at = [&](double dx, double dy) {
+						p.save();
+						p.setClipRect(QRectF(cw * 4 + dx, ch + dy, hw, ch));
+						p.drawText(QPointF(cw * 4 + dx, ch * 2 - 5 + dy), halo);
+						p.restore();
+					};
 					p.setPen(QColor(20, 20, 20));
-					for (int d = 1; d <= 3; ++d)
-						p.drawText(QPointF(cw * 4 + d, ch * 2 - 5), QStringLiteral("abc"));
+					for (int d = -1; d <= 1; ++d) at(d + 1, d);
 					p.setPen(QColor(150, 120, 200));
-					p.drawText(QPointF(cw * 4, ch * 2 - 5), QStringLiteral("abc"));
+					at(0, 0);
 				}
 			};
 			QWidget board;
@@ -3386,6 +3397,9 @@ int suite_render(bool record) {
 			      "a label a plot clips to its own size in pixels is drawn whole");
 			check(rows.size() > 1 && rows[1].mid(4, 4) == QStringLiteral("abcZ"),
 			      "and one drawn over itself for a halo leaves what stands after it");
+			check(rows.size() > 2 && !rows[0].contains(QStringLiteral("abc"))
+			      && !rows[2].contains(QStringLiteral("abc")),
+			      "and its copies a pixel above and below share its row");
 		}
 
 		// The key is content-addressed. One taken from the widget would tell

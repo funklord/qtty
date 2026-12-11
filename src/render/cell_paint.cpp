@@ -927,6 +927,21 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 	const qreal body = fm.ascent() + fm.descent();
 	int row = int(std::floor((q.y() - fm.ascent() + body / 2)
 	                         / GridMetrics::ch()));
+	std::optional<QRect> clip = clip_cells();
+	// IN A PLOT A LABEL IS NOT CUT BY ITS OWN CLIP. A plot sets one hugging
+	// each label in pixels, and a label is narrower in pixels than in cells
+	// wherever its font is smaller than the grid's or proportional, so the
+	// clip took its last letters: bbq-predictor's `100% rai`, `14:0`,
+	// `bias-correcte` (8.800). It fits in pixels, so it was meant to be
+	// seen whole -- lay_line()'s rule -- and the widget's own bounds, the
+	// system clip, still hold it: that is the clip that keeps one widget's
+	// text out of the next. Resolved before the row, since the row's
+	// grouping below compares it with the clip the last run kept.
+	const bool own_clip = fine_fills_ && clip && !clip->isEmpty()
+	    && q.x() > clip->left() * GridMetrics::cw() - GridMetrics::cw() / 2.0
+	    && q.x() + ti.width() < (clip->right() + 1) * GridMetrics::cw()
+	                            + GridMetrics::cw() / 2.0;
+	if (own_clip) clip = clip_cells(false);
 	// RUNS ON ONE BASELINE ARE ONE LINE, whatever their font sizes. The
 	// row above is computed from the run's own TOP -- baseline minus its
 	// own ascent -- so two runs Qt placed on the same baseline land on
@@ -953,7 +968,7 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 	// the previous run's baseline overlaps it and is part of that line.
 	// Bounded below by a cell row so a run on the NEXT line, whose top is
 	// naturally above the previous baseline plus a row, is not swallowed.
-	if (last_row_ >= 0 && clip_cells() == last_clip_
+	if (last_row_ >= 0 && clip == last_clip_
 	    && q.y() - fm.ascent() < last_baseline_
 	    && q.y() > last_baseline_ - GridMetrics::ch())
 		row = last_row_;
@@ -967,20 +982,6 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 	// text reached the cells as ordinary characters and struck text was
 	// indistinguishable from plain.
 	if (ti.font().strikeOut()) a |= Attr::Strike;
-	std::optional<QRect> clip = clip_cells();
-	// IN A PLOT A LABEL IS NOT CUT BY ITS OWN CLIP. A plot sets one hugging
-	// each label in pixels, and a label is narrower in pixels than in cells
-	// wherever its font is smaller than the grid's or proportional, so the
-	// clip took its last letters: bbq-predictor's `100% rai`, `14:0`,
-	// `bias-correcte` (8.800). It fits in pixels, so it was meant to be
-	// seen whole -- lay_line()'s rule -- and the widget's own bounds, the
-	// system clip, still hold it: that is the clip that keeps one widget's
-	// text out of the next.
-	const bool own_clip = fine_fills_ && clip && !clip->isEmpty()
-	    && q.x() > clip->left() * GridMetrics::cw() - GridMetrics::cw() / 2.0
-	    && q.x() + ti.width() < (clip->right() + 1) * GridMetrics::cw()
-	                            + GridMetrics::cw() / 2.0;
-	if (own_clip) clip = clip_cells(false);
 	if (clip && (clip->isEmpty() || row < clip->top() || row > clip->bottom())) return;
 	QString text = ti.text();
 	// A RIGHT-TO-LEFT RUN IS PLACED REVERSED, which is the Unicode

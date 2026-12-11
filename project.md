@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2637 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
+2638 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63763,3 +63763,13 @@ a halo -- the label drawn eight times a pixel apart, then in its colour -- as
 continuations, and wrote seven of them after the label's end, over whatever
 stood there. A run lying on one already drawn now starts where it is, which
 is what the loop that notices the overlap already said.
+
+**The first version of that split a halo from its label**, which the suite
+did not see and bbq-predictor's graph did: `bias-corrected` twice, its dark
+copies a row above the coloured label. Runs drawn on one baseline join one
+row only where they share a clip, asked of the painter afresh, while the
+clip the last run kept was now the widget's; so in a plot no run joined
+another's row, and a copy a pixel higher went to the row above. The widened
+clip is resolved before the row now and the comparison is made with it.
+Looked at on bbq-predictor's own graph, through a `PixelSurface` child as its
+trial wires it, before being called done.
