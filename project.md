@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2610 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
+2615 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63602,8 +63602,16 @@ U+2800..U+28FF, one column each, two of those fonts having none of it.
 sent a mark at the dots' height, `TERM` being `linux`. The pixel tiers draw
 the dots rather than ask a font for them.
 
-**Not done: a bar's top edge at an eighth of a row.** The blocks for it are
-there and bbq-predictor uses them. A fill arrives here as a rectangle with
-nothing to say whether it is a bar or the panel under a widget, and a panel
-that lies off the grid would grow a fringe. Settled by measuring how many do,
-which has not been.
+**A bar ends at an eighth of a cell, in a `PixelSurface` and nowhere else**
+(`fill_bar()`). A fill arrives here as a rectangle with nothing to say whether
+it is a bar or the panel under some widget, and a panel off the grid would
+grow a fringe. The class says it: whoever inherits it has said the content is
+a plot or a meter. One axis is fine and the other whole cells, a cell holding
+one glyph. The far end is the near end's glyph reversed, the blocks filling a
+cell only from below and from the left. A short bar does not say which way it
+is measured and goes as the last plain one in its plot did, standing if there
+was none. A fill of next to no thickness is a line when it is long, as an
+axis somebody filled, and a bar of nearly nought when it is short.
+
+**An area chart's edge is still whole cells**, its fill being a polygon; the
+line most of them draw along it is dots.

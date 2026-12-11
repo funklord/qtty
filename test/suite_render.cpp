@@ -3128,6 +3128,61 @@ int suite_render(bool record) {
 			if (!ok) ++r;
 		}
 
+		// Its bars end at an eighth of a cell there, on whatever axis they
+		// are measured along, and the axis they stand on is kept.
+		{
+			struct Bars : Qtty::PixelSurface {
+				using Qtty::PixelSurface::PixelSurface;
+				void paintEvent(QPaintEvent *) override {
+					const double cw = GridMetrics::cw(), ch = GridMetrics::ch();
+					QPainter p(this);
+					const QColor blue(0, 135, 215);
+					const double base = ch * 5.5;
+					p.fillRect(QRectF(cw, base - ch * 4, cw * 2, ch * 4), blue);
+					p.fillRect(QRectF(cw * 4, base - ch * 4.25, cw * 2, ch * 4.25),
+					           blue);
+					p.fillRect(QRectF(cw * 7, base - ch, cw * 2, ch), blue);
+					p.fillRect(QRectF(cw * 10, base - 1, cw * 2, 1), blue);
+					p.setPen(QColor(90, 90, 90));
+					p.drawLine(QPointF(0, base), QPointF(cw * 14, base));
+					p.fillRect(QRectF(cw * 14, 0, cw * 4.5, ch), blue);
+				}
+			};
+			QWidget board;
+			board.setAttribute(Qt::WA_DontShowOnScreen);
+			auto *bars = new Bars(&board);
+			bars->setGeometry(0, 0, GridMetrics::cw() * 20, GridMetrics::ch() * 7);
+			board.resize(GridMetrics::cells(20, 7));
+			board.show();
+			QCoreApplication::processEvents();
+			Qtty::set_pixel_surfaces(false);
+			Qtty::CellBuffer c(20, 7);
+			Qtty::render_once(board, c);
+			Qtty::set_pixel_surfaces(true);
+			printf("info: bars in cells:\n%s", qPrintable(c.to_text()));
+			const auto g = [&c](int x, int y) {
+				const QString &s = c.at(x, y).ch;
+				return s.size() == 1 ? int(s.at(0).unicode()) : 0;
+			};
+			const auto check = [&r](bool ok, const char *what) {
+				printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
+				if (!ok) ++r;
+			};
+			check(g(1, 1) == 0x2584 && g(4, 1) == 0x2586 && g(1, 2) == ' '
+			      && c.at(1, 2).bg.kind() == Qtty::Color::Rgb,
+			      "a bar's top is drawn to an eighth of a row");
+			check(g(7, 4) == 0x2584 && g(7, 3) == ' '
+			      && c.at(7, 3).bg.kind() == Qtty::Color::Default,
+			      "a bar wider than it is tall stands as the others do");
+			check(g(10, 5) >= 0x2581 && g(10, 5) <= 0x2587,
+			      "one of nearly nothing still shows");
+			check(g(18, 0) == 0x258C,
+			      "and one that lies ends at an eighth of a column");
+			check(g(0, 5) == 0x2500 && g(3, 5) == 0x2500 && g(6, 5) == 0x2500
+			      && g(9, 5) == 0x2500 && g(13, 5) == 0x2500,
+			      "the axis under them is drawn between them");
+		}
+
 		// The key is content-addressed. One taken from the widget would tell
 		// the kitty tier the image had not changed and it would keep showing
 		// the first frame; a fresh key every time would re-upload an

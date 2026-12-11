@@ -310,6 +310,11 @@ static QString lcd_decode(const QVector<QRectF> &segs) {
 	return out;
 }
 
+// What a cell already holds, for what is drawn over it; below, with line().
+static int rule_arms(const CellBuffer &b, int x, int y);
+static bool is_dots(const QString &ch);
+static int bar_end(const Cell &cell);
+
 // See set_pixel_surfaces() in paint.h.
 static bool s_pixel_surfaces = true;
 
@@ -411,6 +416,19 @@ public:
 					         QStringLiteral("✕"));
 					return true;               // consumed
 				}
+		}
+		if (auto *plot = s_pixel_surfaces
+		        ? nullptr : dynamic_cast<PixelSurface *>(o)) {
+			// Delivered here, as draw_lcd() delivers one and for its
+			// reasons, so that what is true of a plot's fills ends with it.
+			// One that paints its own cells has answered the question.
+			if (!dynamic_cast<ICellPainted *>(o)) {
+				auto *eng = static_cast<CellPaintEngine *>(dev->paintEngine());
+				eng->set_fine_fills(true);
+				static_cast<QObject *>(plot)->event(e);
+				eng->set_fine_fills(false);
+				return true;
+			}
 		}
 		if (auto *surface = s_pixel_surfaces
 		        ? dynamic_cast<PixelSurface *>(o) : nullptr) {
@@ -1559,6 +1577,90 @@ bool CellPaintEngine::is_thin(const QRectF &r) const {
 // theme does not name, and any colour with no role behind it at all, keeps the
 // application's own colour -- that is how a selection reaches the cells under
 // the default theme, and how Channel B output reaches them at all.
+// A filled rectangle ending where it ends, to an eighth of a cell: a bar
+// standing on a baseline by its top, one lying along an axis by its end.
+//
+// ONE AXIS IS FINE AND THE OTHER WHOLE CELLS, the length and the thickness,
+// since a cell holds one glyph and the blocks divide it one way at a time.
+// Much longer one way than the other says which. A short bar says nothing,
+// two cells wide and one tall being the least of a row of columns or the
+// least of a column of rows, and goes as the last plain one of its plot did.
+//
+// The near end is a block of the bar's colour on the ground that was there.
+// The far one is the same glyph reversed: the blocks fill a cell from below
+// and from the left, and there is none for the other two sides.
+void CellPaintEngine::fill_bar(const QRectF &m, const Cell &body,
+                               const std::optional<QRect> &clip) {
+	CellBuffer &buf = dev_->buffer();
+	const double cw = GridMetrics::cw(), ch = GridMetrics::ch();
+	const double wide = m.width() / cw, tall = m.height() / ch;
+	// Next to nothing one way is a line somebody filled, as an axis often
+	// is, when it is long; and when it is short a bar of nearly nought,
+	// whose length is the side that is nearly nothing.
+	const bool thin = qMin(wide, tall) < 0.2;
+	const double longer = qMax(wide, tall);
+	if (!thin && longer >= 2 && longer >= 3 * qMin(wide, tall))
+		bars_lie_ = wide > tall;
+	const bool lies = thin ? (longer > 6 ? wide > tall : wide < tall) : bars_lie_;
+	if (thin && longer > 6) {
+		const QPen had = pen_;
+		const QTransform at = xf_;
+		const QPoint origin = dev_->origin;
+		pen_ = QPen(brush_colour(brush_));
+		xf_ = QTransform();
+		dev_->origin = QPoint();
+		if (lies) line(QLineF(m.left(), m.center().y(), m.right(), m.center().y()));
+		else      line(QLineF(m.center().x(), m.top(), m.center().x(), m.bottom()));
+		pen_ = had;
+		xf_ = at;
+		dev_->origin = origin;
+		return;
+	}
+	const double unit = lies ? cw : ch, across = lies ? ch : cw;
+	const double from = (lies ? m.left() : m.top()) / unit;
+	const double to = (lies ? m.right() : m.bottom()) / unit;
+	const double side_a = (lies ? m.top() : m.left()) / across;
+	const double side_b = (lies ? m.bottom() : m.right()) / across;
+	// The thickness: the cells it covers more than half of, and one always.
+	int first = qRound(side_a), last = qRound(side_b) - 1;
+	if (last < first) first = last = int(std::floor((side_a + side_b) / 2));
+	const int limit = lies ? buf.cols() : buf.rows();
+	const int begin = qMax(0, int(std::floor(from + 1e-6)));
+	const int end = qMin(limit - 1, int(std::ceil(to - 1e-6)) - 1);
+	for (int i = begin; i <= end; ++i) {
+		const double lo = qMax(from - i, 0.0), hi = qMin(to - i, 1.0);
+		int eighths = qRound((hi - lo) * 8);
+		// A trace still shows: something was measured and it was not nought.
+		if (eighths == 0 && to - from < 1.0) eighths = 1;
+		if (eighths <= 0) continue;
+		for (int k = first; k <= last; ++k) {
+			const int x = lies ? i : k, y = lies ? k : i;
+			if (x < 0 || y < 0 || x >= buf.cols() || y >= buf.rows()) continue;
+			if (clip && !clip->contains(x, y)) continue;
+			Cell &cell = buf.at(x, y);
+			if (eighths >= 8) {
+				buf.fill(QRect(x, y, 1, 1), body);
+				continue;
+			}
+			// Whether it is the top or the right end, where the block is the
+			// bar; from the other side the block is what the bar leaves.
+			const bool near_end = lies ? lo < 1e-6 : hi > 1 - 1e-6;
+			const int block = near_end ? eighths : 8 - eighths;
+			// Over a label the end is dropped rather than the label, and the
+			// end that stands on an axis rather than the axis.
+			if (cell.ch != QStringLiteral(" ") && !is_dots(cell.ch)
+			    && !bar_end(cell) && (!near_end || !rule_arms(buf, x, y)))
+				continue;
+			const Color ground = cell.bg;
+			cell = Cell{};
+			cell.ch = QChar(char16_t(lies ? 0x2590 - block : 0x2580 + block));
+			cell.bg = ground;
+			cell.fg = body.bg;
+			if (!near_end) cell.attrs |= Attr::Reverse;
+		}
+	}
+}
+
 void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 	// NO EXTENT IS NOT A THIN EXTENT. to_cells() rounds every side up to at
 	// least one whole cell, which is what makes a 1-pixel caret or rule
@@ -1742,6 +1844,11 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 				                          mix(src.green(), qGreen(d)),
 				                          mix(src.blue(), qBlue(d))));
 			}
+		return;
+	}
+	// A plot's own bar, opaque and of a colour that is not a surface's.
+	if (fine_fills_ && f.cell.bg.kind() != Color::Default) {
+		fill_bar(xf_.mapRect(rn).translated(dev_->origin), f.cell, clip);
 		return;
 	}
 	if (!thin) { dev_->buffer().fill(c, f.cell); return; }
@@ -2042,6 +2149,15 @@ static int rule_arms(const CellBuffer &b, int x, int y) {
 	return 0;
 }
 
+// How many eighths of a cell the end of a bar covers, 0 where there is none.
+static int bar_end(const Cell &cell) {
+	if (cell.ch.size() != 1) return 0;
+	const int u = cell.ch.at(0).unicode();
+	const int block = u >= 0x2581 && u <= 0x2587 ? u - 0x2580
+	                : u >= 0x2589 && u <= 0x258f ? 0x2590 - u : 0;
+	return block && (cell.attrs & Attr::Reverse) ? 8 - block : block;
+}
+
 static bool is_dots(const QString &ch) {
 	return ch.size() == 1 && ch.at(0).unicode() >= 0x2800
 	    && ch.at(0).unicode() <= 0x28ff;
@@ -2162,18 +2278,17 @@ void CellPaintEngine::line(const QLineF &l) {
 		for (int i = from; i <= to; ++i) {
 			const int x = horizontal ? i : fixed, y = horizontal ? fixed : i;
 			const QString &ch = b.at(x, y).ch;
-			if (ch == QStringLiteral(" ") || is_dots(ch)) continue;
-			const int arms = rule_arms(b, x, y);
-			if (!(arms & (horizontal ? ArmUp | ArmDown : ArmLeft | ArmRight)))
-				return false;
+			if (ch == QStringLiteral(" ") || is_dots(ch) || bar_end(b.at(x, y)))
+				continue;
+			if (!rule_arms(b, x, y)) return false;
 		}
 		return true;
 	};
 	// One cell of a rule, joined to a rule already there. False where a
-	// curve is, which keeps its cell.
+	// curve is, or the end of a bar, which keep their cell.
 	const auto put_rule = [&b](int x, int y, int arms, bool first, bool last,
 	                           bool horizontal) {
-		if (is_dots(b.at(x, y).ch)) return false;
+		if (is_dots(b.at(x, y).ch) || bar_end(b.at(x, y))) return false;
 		const int crossed = rule_arms(b, x, y);
 		if (!crossed) {
 			b.set_glyph(x, y, QString(QChar(rule_glyphs[arms])));
@@ -2598,6 +2713,13 @@ void CellPaintEngine::stroke_dots(const QPointF &a, const QPointF &b,
 			if (clip && !clip->contains(x, y)) continue;
 			Cell &cell = buf.at(x, y);
 			const bool dots = is_dots(cell.ch);
+			if (const int covered = bar_end(cell)) {
+				// Over the end of a bar, whose colour stays behind the line
+				// where the bar had most of the cell.
+				const Color bar = cell.fg, ground = cell.bg;
+				cell = Cell{};
+				cell.bg = covered >= 4 ? bar : ground;
+			}
 			if (!dots && cell.ch != QStringLiteral(" ")
 			    && !rule_arms(buf, x, y)) continue;
 			// Unicode numbers the first three rows down the left and then

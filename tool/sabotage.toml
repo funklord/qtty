@@ -10275,8 +10275,8 @@ check = "a style sheet that sets a font is settled with and not argued with unti
 [[sabotage]]
 name = "two rules that meet keep one from being drawn"
 file = "src/render/cell_paint.cpp"
-find = "\t\t\tconst int arms = rule_arms(b, x, y);\n\t\t\tif (!(arms &"
-into = "\t\t\tconst int arms = 0;\n\t\t\tif (!(arms &"
+find = "\t\t\tif (!rule_arms(b, x, y)) return false;"
+into = "\t\t\treturn false;"
 count = 1
 check = "a chart's axes meet at a corner and its grid lines join them, neither keeping the other from being drawn"
 
@@ -10324,3 +10324,31 @@ find = "\tplain_dots_ = qgetenv(\"TERM\") == \"linux\";"
 into = "\tplain_dots_ = false;"
 count = 1
 check = "a curve's dots reach a terminal as they are, and the Linux console as marks it has"
+
+# A plot's bars at whole rows, as any widget's fill is. 8.797.
+[[sabotage]]
+name = "a plot's bar ends on a whole row"
+file = "src/render/cell_paint.cpp"
+find = "\tif (fine_fills_ && f.cell.bg.kind() != Color::Default) {"
+into = "\tif (false) {"
+count = 1
+check = "a bar's top is drawn to an eighth of a row"
+
+# A short bar judged by its own shape, so the least of a row of columns lies
+# down.
+[[sabotage]]
+name = "a short bar is judged by its own shape"
+file = "src/render/cell_paint.cpp"
+find = "(longer > 6 ? wide > tall : wide < tall) : bars_lie_;"
+into = "(longer > 6 ? wide > tall : wide < tall) : wide > tall;"
+count = 1
+check = "a bar wider than it is tall stands as the others do"
+
+# The axis dropped for meeting a bar that stands on it.
+[[sabotage]]
+name = "an axis is dropped where a bar stands on it"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\tif (ch == QStringLiteral(\" \") || is_dots(ch) || bar_end(b.at(x, y)))"
+into = "\t\t\tif (ch == QStringLiteral(\" \") || is_dots(ch))"
+count = 1
+check = "the axis under them is drawn between them"

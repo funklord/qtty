@@ -2465,7 +2465,9 @@ questions, and a class claiming both has answered neither.
 
 ### Drawing a graph
 
-**Paint it as you would on the desktop, in a `PixelSurface`.** On a terminal
+**Paint it as you would on the desktop, in a `PixelSurface`.** The class
+says that what is in it is measured, which is what lets a bar end inside a
+cell; a plain widget's fills are whole cells. On a terminal
 with kitty's, sixel's or iTerm2's pictures it is the picture you painted. On
 any other it is painted into cells, and this is what each thing becomes:
 
@@ -2474,15 +2476,16 @@ any other it is painted into cells, and this is what each thing becomes:
 | a curve, a polyline, a slanted line | braille dots, two across and four down to a cell; series that cross share a cell |
 | a horizontal or a vertical line | a rule, joined where it meets another, so two axes have a corner |
 | text | text, if its row is free: keep a label out of the rows a series uses |
-| a filled shape | the background colour of the cells it covers, whole cells only |
+| a filled rectangle | the background colour of the cells it covers, its end drawn to an eighth of a cell: the top of a standing bar, the end of a lying one |
+| any other filled shape | the background colour of the cells it covers, whole cells only |
 | a pixmap | a half-block mosaic, two pixels to a cell |
 
 So a line chart works with nothing done for the terminal. What is worth
 doing for it: leave a row for the labels under the axis and a column for
 those beside it; draw the grid before the series, which pass over it; tell
 series apart by colour, since a dash needs several cells to be seen; and
-draw a bar as a filled rectangle that starts on the baseline, knowing that
-its top is a whole row. Give a wash behind a line a colour the line can be
+draw a bar as an opaque filled rectangle that starts on the baseline, with a
+blank column between it and the next. Give a wash behind a line a colour the line can be
 read on: dots are thinner than the line they stand for.
 
 The dots are the terminal's font's and not yours. Every terminal emulator

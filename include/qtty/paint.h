@@ -166,8 +166,18 @@ public:
 	// the filter that delivered it.
 	void set_segment_sink(QVector<QRectF> *sink) { segment_sink_ = sink; }
 
+	// WHILE THIS IS SET A FILLED RECTANGLE IS A MEASURE, and ends at an
+	// eighth of a cell: set round one PixelSurface's paint event where there
+	// are no pictures. Anywhere else a fill is mostly the panel under some
+	// widget, which lying off the grid would grow a fringe.
+	void set_fine_fills(bool fine) { fine_fills_ = fine; bars_lie_ = false; }
+
 private:
 	QVector<QRectF> *segment_sink_ = nullptr;
+	bool fine_fills_ = false;
+	bool bars_lie_ = false;                     // the last plain one did
+	void fill_bar(const QRectF &device_px, const Cell &body,
+	              const std::optional<QRect> &clip);
 
 	QRect to_cells(const QRectF &) const;
 	// The painter's clip in cells, invalid when there is none. design.md
