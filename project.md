@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2633 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
+2634 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63717,3 +63717,24 @@ fill must to stand for one.
 **What stays bbq-predictor's**: its halo, fills of the ground colour either
 side of the curve, has nothing to separate once the curve is dots, and in a
 plot those fills are drawn as the thin bars they are.
+
+**A bar under half of its one row no longer takes a cell holding a label.**
+bbq-predictor's day strip is five pixels of a nineteen-pixel row, with the
+hour labels under it on the desktop; in cells the two share a row, the strip
+is drawn last, and `fill_bar()` filled its body over every label. Its own
+ends already gave way to a label, and `fill_rectf()` keeps the same rule for
+any thin fill: a mark that does not cover a cell cannot stand for it. The
+body now keeps it too, where the bar is that slight.
+
+**bbq-predictor's own trial agrees, and says more** (its inbox message to
+this tree, 20261211T1438Z). It ran the painted graph through a
+`PixelSurface` CHILD over its terminal graph, shown only where there are no
+pictures, because `harvest()` renders a surface at the widget's own size and
+its graph already sends a picture at the terminal's cell resolution: a
+`PixelSurface` base would have cost picture terminals resolution. At
+0fdfb2b it found, in its order: translucent fills solid over what was drawn
+before them (the two washes above); a sample mark, a filled square a few
+pixels wide, a whole red cell on top of the braille; the hour labels and the
+orange `grill` rule below the plot missing; labels cut or under fills, `8 C`
+and `CEST` and `100% rai`; and inks chosen for a pixel ground below 4.5:1 in
+cells, which its text graph lifts. It keeps `text_graph.cpp` until these go.

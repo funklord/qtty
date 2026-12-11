@@ -10471,3 +10471,12 @@ find = "\tif (alpha <= 0) return;                     // a shape Qt draws nothin
 into = "\t;"
 count = 1
 check = "a transparent shape draws nothing and an opaque one is its own colour"
+
+# A bar a quarter of a row thick takes the label in that row. 8.800.
+[[sabotage]]
+name = "a slight bar takes a labelled cell"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\tif (slight && cell.ch != QStringLiteral(\" \") && !bar_end(cell))"
+into = "\t\t\tif (false)"
+count = 1
+check = "a bar under half its row leaves a label in that row, and is drawn beside it"

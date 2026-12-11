@@ -1655,6 +1655,14 @@ void CellPaintEngine::fill_bar(const QRectF &m, const Cell &body,
 	// The thickness: the cells it covers more than half of, and one always.
 	int first = qRound(side_a), last = qRound(side_b) - 1;
 	if (last < first) first = last = int(std::floor((side_a + side_b) / 2));
+	// LESS THAN HALF OF THE ONE CELL IT HAS, AND THAT CELL HOLDS SOMETHING:
+	// the rule fill_rectf() keeps for any thin fill, that a mark which does
+	// not cover a cell cannot stand for it and does not erase what is there.
+	// The bar's own ends below already give way to a label; its body took
+	// the cell whole. bbq-predictor's day strip is five pixels of a
+	// nineteen-pixel row and its hour labels sit under it on the desktop,
+	// so here they shared a row and every label went (8.800).
+	const bool slight = first == last && side_b - side_a < 0.5;
 	const int limit = lies ? buf.cols() : buf.rows();
 	const int begin = qMax(0, int(std::floor(from + 1e-6)));
 	const int end = qMin(limit - 1, int(std::ceil(to - 1e-6)) - 1);
@@ -1669,6 +1677,8 @@ void CellPaintEngine::fill_bar(const QRectF &m, const Cell &body,
 			if (x < 0 || y < 0 || x >= buf.cols() || y >= buf.rows()) continue;
 			if (clip && !clip->contains(x, y)) continue;
 			Cell &cell = buf.at(x, y);
+			if (slight && cell.ch != QStringLiteral(" ") && !bar_end(cell))
+				continue;
 			if (eighths >= 8) {
 				buf.fill(QRect(x, y, 1, 1), body);
 				continue;

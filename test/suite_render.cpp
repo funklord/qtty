@@ -3282,6 +3282,12 @@ int suite_render(bool record) {
 					p.setPen(QColor(90, 90, 90));
 					p.drawLine(QPointF(0, base), QPointF(cw * 14, base));
 					p.fillRect(QRectF(cw * 14, 0, cw * 4.5, ch), blue);
+					// A label, and then a strip five pixels thick across
+					// the row it is on, as bbq-predictor's day strip is
+					// drawn over its hour labels (8.800).
+					p.setPen(QColor(200, 200, 200));
+					p.drawText(QPointF(cw * 2, ch * 7 - 5), QStringLiteral("ab"));
+					p.fillRect(QRectF(0, ch * 6 + 3, cw * 20, 5), QColor(0, 160, 0));
 				}
 			};
 			QWidget board;
@@ -3317,6 +3323,10 @@ int suite_render(bool record) {
 			check(g(0, 5) == 0x2500 && g(3, 5) == 0x2500 && g(6, 5) == 0x2500
 			      && g(9, 5) == 0x2500 && g(13, 5) == 0x2500,
 			      "the axis under them is drawn between them");
+			check(g(2, 6) == 'a' && g(3, 6) == 'b'
+			      && c.at(10, 6).bg.kind() == Qtty::Color::Rgb,
+			      "a bar under half its row leaves a label in that row,"
+			      " and is drawn beside it");
 		}
 
 		// The key is content-addressed. One taken from the widget would tell
