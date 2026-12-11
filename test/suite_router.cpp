@@ -13553,6 +13553,13 @@ int suite_router() {
 		Qtty::set_focus_widget(win.focusWidget());
 		QCoreApplication::processEvents();
 
+		// A window scrolls to its first tab stop once a key has arrived.
+		{
+			Qtty::CellBuffer opened(30, 10);
+			comp.compose(opened);
+			router.on_key({Qt::Key_Shift, QString(), false, false, true});
+		}
+
 		QMenu menu(&win);
 		QAction *cut = menu.addAction(QStringLiteral("Cut"));
 		QAction *copy = menu.addAction(QStringLiteral("Copy"));

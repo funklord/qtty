@@ -1362,7 +1362,7 @@ check = "a dialog the application placed itself stays where it was put"
 # is 8.101's defect for every window except the first. 8.115.
 name = "the small-terminal policy runs on the constructed window"
 file = "src/runtime/compositor.cpp"
-find = "\tapply_priority(base, root_, out.cols(), out.rows() - strip);\n\tfollow_focus(base, root_, out.cols(), out.rows() - strip);"
+find = "\tapply_priority(base, root_, out.cols(), out.rows() - strip);\n\tif (focus_is_in_use(base, root_))\n\t\tfollow_focus(base, root_, out.cols(), out.rows() - strip);"
 into = "\tapply_priority(win_, root_, out.cols(), out.rows());\n\tfollow_focus(win_, root_, out.cols(), out.rows());"
 count = 1
 check = "still scrolls to its focus"
@@ -9925,8 +9925,8 @@ check = "and the text it is drawn over does not show through the cells its item 
 [[sabotage]]
 name = "the window drawn at the origin is not moved there"
 file = "src/runtime/compositor.cpp"
-find = "\tif (base->pos() != QPoint()) base->move(0, 0);"
-into = "\tif (false && base->pos() != QPoint()) base->move(0, 0);"
+find = "\tplace_window(base, QPoint());"
+into = "\tif (false) place_window(base, QPoint());"
 count = 1
 check = "and a window Qt has placed off the origin draws the list under its field all the same, as a terminal's frame loop does"
 
@@ -10352,3 +10352,40 @@ find = "\t\t\tif (ch == QStringLiteral(\" \") || is_dots(ch) || bar_end(b.at(x, 
 into = "\t\t\tif (ch == QStringLiteral(\" \") || is_dots(ch))"
 count = 1
 check = "the axis under them is drawn between them"
+
+# The region a moved picture's cells are left out of, which is how a list that
+# moved kept its old icons on a terminal without pictures. 8.798.
+[[sabotage]]
+name = "a picture's cells are not damage"
+file = "src/runtime/compositor.cpp"
+find = "\tif (prev_ && images_changed) {"
+into = "\tif (false) {"
+count = 1
+check = "a picture that moved beside changed text has both its places repainted"
+
+# Every window opens scrolled to whatever has its first focus. 8.798.
+[[sabotage]]
+name = "a window opens scrolled to its first tab stop"
+file = "src/runtime/compositor.cpp"
+find = "\tif (state.following || !router_) return true;"
+into = "\tif (true) return true;"
+count = 1
+check = "a window opens at its top-left, not at its first tab stop"
+
+# And one that never hears a key keeps the focused widget off the screen. 8.798.
+[[sabotage]]
+name = "a key does not bring the focus into view"
+file = "src/runtime/compositor.cpp"
+find = "\tif (*state.keys_at_first == router_->keys_seen() && fw"
+into = "\tif (fw"
+count = 1
+check = "and the first key brings the focused widget into view"
+
+# The platform's window left where the program restored it. 8.798.
+[[sabotage]]
+name = "only Qt's record of a window is moved"
+file = "src/runtime/compositor.cpp"
+find = "\tif (QWindow *const on = w->windowHandle()) {"
+into = "\tif (QWindow *const on = nullptr) {"
+count = 1
+check = "a window that restored its place is clicked where it is drawn"

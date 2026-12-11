@@ -1297,6 +1297,46 @@ int suite_runtime() {
 		CHECK(backend.frame_count() > moved_from,
 		      "and a picture that moved with the same pixels is too");
 
+		// And where text changed in the same frame, the region names the
+		// cells the picture left and the ones it came to: a backend puts it
+		// over the cells after the diff, so the diff cannot. An icon whose
+		// list moved stayed behind as half blocks.
+		{
+			struct Region : NullBackend {
+				using NullBackend::NullBackend;
+				QRegion last;
+				void present(const CellBuffer &f, const QRegion &d) override {
+					last = d;
+					NullBackend::present(f, d);
+				}
+			};
+			Region told(QSize(30, 8));
+			auto *word = new QLabel(QStringLiteral("one"), &win);
+			word->setGeometry(cw * 20, ch * 7, cw * 5, ch);
+			word->show();
+			FrameScheduler again(&told, &comp, &win);
+			again.render_now();
+			again.render_now();
+			const QRect from(6, 3, 4, 2), to(12, 0, 4, 2);
+			plot->move(cw * 12, 0);
+			word->setText(QStringLiteral("two"));
+			QCoreApplication::processEvents();
+			again.render_now();
+			QString said;
+			for (const QRect &r : told.last)
+				said += QStringLiteral(" %1,%2 %3x%4").arg(r.x()).arg(r.y())
+				            .arg(r.width()).arg(r.height());
+			printf("info: a picture moved beside a word, region%s\n",
+			       qPrintable(said));
+			CHECK(told.last.intersects(QRect(20, 7, 3, 1))
+			      && QRegion(from).subtracted(told.last).isEmpty()
+			      && QRegion(to).subtracted(told.last).isEmpty()
+			      && !told.last.contains(QPoint(0, 0)),
+			      "a picture that moved beside changed text has both its"
+			      " places repainted");
+			delete word;
+		}
+
 		// THE THIRD FIELD, and the one this gate is most easily blind to.
 		// design.md section 5.7 gives CellImage a `z`; the struct had lost
 		// it, and adding it back without adding it HERE is a trap that
@@ -3349,6 +3389,52 @@ int suite_runtime() {
 	// that derives the expected position the way the compositor does would
 	// agree with the compositor whatever the compositor did.
 	{
+		// A window that remembered where it was and was shown before exec(),
+		// which is where raidcfgd's clicks went a row low. exec() marks it
+		// WA_DontShowOnScreen, and from then on moving the widget leaves the
+		// platform's window behind, which is what maps a click.
+		QByteArray kept;
+		{
+			QWidget before;
+			before.resize(GridMetrics::cells(30, 8));
+			before.move(0, 0);
+			before.show();
+			QCoreApplication::processEvents();
+			kept = before.saveGeometry();
+		}
+		QWidget win;
+		auto *tick = new QCheckBox(QStringLiteral("Tick"), &win);
+		tick->setGeometry(0, ch * 2, cw * 10, ch);
+		win.restoreGeometry(kept);
+		win.show();
+		QCoreApplication::processEvents();
+		const QPoint was = win.mapToGlobal(QPoint());
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.move(0, 0);
+		win.resize(GridMetrics::cells(30, 8));
+		QCoreApplication::processEvents();
+		InputRouter r(&win);
+		Compositor c(&win, &r);
+		CellBuffer b(30, 8);
+		c.compose(b);
+		QCoreApplication::processEvents();
+		const QPoint now = win.mapToGlobal(QPoint());
+		MouseEvent m;
+		m.cell = QPoint(1, 2);
+		m.button = 1;
+		m.press = true;
+		r.on_mouse(m);
+		m.press = false;
+		m.release = true;
+		r.on_mouse(m);
+		printf("info: a restored window was at %d,%d to Qt and is at %d,%d,"
+		       " %dx%d\n", was.x(), was.y(), now.x(), now.y(),
+		       win.width() / cw, win.height() / ch);
+		CHECK(tick->isChecked() && now == QPoint()
+		      && win.size() == GridMetrics::cells(30, 8),
+		      "a window that restored its place is clicked where it is drawn");
+	}
+	{
 		QWidget win;
 		win.setAttribute(Qt::WA_DontShowOnScreen);
 		OnlyTopLevel only(&win);
@@ -3370,6 +3456,19 @@ int suite_runtime() {
 		// Opened beside "row5" and clear of its text, and small enough to fit
 		// on the screen at its own unscrolled position too -- so the clamp
 		// never fires and the only thing that can move it is the root.
+		// The window opens at its top: nobody has used the focus it opened
+		// with. The first key says somebody has, whatever the key.
+		{
+			CellBuffer opened(30, 10);
+			c.compose(opened);
+			CHECK(opened.to_text().contains(QStringLiteral("row0")),
+			      "a window opens at its top-left, not at its first tab stop");
+			r.on_key({Qt::Key_Shift, QString(), false, false, true});
+			c.compose(opened);
+			CHECK(opened.to_text().contains(QStringLiteral("Bottom")),
+			      "and the first key brings the focused widget into view");
+		}
+
 		QMenu menu(&win);
 		menu.addAction(QStringLiteral("Cut"));
 		menu.addAction(QStringLiteral("Copy"));

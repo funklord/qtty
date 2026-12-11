@@ -14,6 +14,7 @@
 #include "../cell_geometry.h"
 #include "../core/bidi.h"
 #include <QtWidgets>
+#include <QWindow>
 #include <algorithm>
 #include <cstdlib>
 
@@ -311,6 +312,24 @@ QString text_before_caret(const QWidget *w) {
 	return before.mid(before.lastIndexOf(QLatin1Char('\t')) + 1);
 }
 
+// Puts a window's CONTENTS at `at`, for Qt as well as for us. move() does not:
+// it places a frame, which a desktop draws and no terminal does, and once a
+// window has WA_DontShowOnScreen Qt records the new place and leaves the
+// platform's window where it was. geometry() then says one thing and
+// mapFromGlobal() another, which is what a click and a popup go by. A program
+// that calls restoreGeometry() and shows its window before exec() had every
+// click land a row below the pointer: raidcfgd, 8.798.
+static void place_window(QWidget *w, const QPoint &at) {
+	if (QWindow *const on = w->windowHandle()) {
+		if (!(on->flags() & Qt::FramelessWindowHint))
+			on->setFlags(on->flags() | Qt::FramelessWindowHint);
+		if (on->position() != at || on->size() != w->size())
+			on->setGeometry(QRect(at, w->size()));
+	}
+	if (w->geometry().topLeft() != at)
+		w->setGeometry(QRect(at, w->size()));
+}
+
 // A MESSAGE BOX IS WRAPPED TO THE TERMINAL, where any other dialog too wide
 // for it is scrolled with the focus. Qt sizes one from the SCREEN, whose
 // width here is a fiction, so on forty columns a question was laid out fifty
@@ -566,6 +585,27 @@ void Compositor::apply_priority(QWidget *layer, Layer &state, int cols, int rows
 // What is followed is follow_rect()'s answer rather than focusWidget()
 // directly, because a menu has no focus widget and its current item is the
 // only thing a user moves in it.
+//
+// Nor is the focus a window merely opens with. Something has to have it, so a
+// window nobody has touched gives it to its first tab stop, wherever that is:
+// raidcfgd's is a check box in the far corner, and on eighty columns its list
+// of drives opened with the names cut off the left. Qt's own scroll area is
+// the precedent, following Tab and not the focus it starts with. A key is
+// what says the focus is in use -- Space works the check box without moving
+// anything -- and so does focus anywhere else, which somebody put there. A
+// field is followed at once, its caret being where the typing will go.
+bool Compositor::focus_is_in_use(QWidget *layer, Layer &state) const {
+	if (state.following || !router_) return true;
+	if (!state.keys_at_first) state.keys_at_first = router_->keys_seen();
+	const QWidget *const fw = layer->focusWidget();
+	if (*state.keys_at_first == router_->keys_seen() && fw
+	    && !fw->testAttribute(Qt::WA_InputMethodEnabled)) {
+		const QVector<QWidget *> stops = keyboard_reachable(layer);
+		if (!stops.isEmpty() && stops.first() == fw) return false;
+	}
+	return state.following = true;
+}
+
 void Compositor::follow_focus(QWidget *layer, Layer &state, int cols, int rows) {
 	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
 	const int max_x = qMax(0, (layer->width() + cw - 1) / cw - cols);
@@ -1181,10 +1221,11 @@ void Compositor::compose(CellBuffer &out) {
 	// than offset for the reason the modal branch gives -- the router reads
 	// positions from geometry, so where a window is drawn and where it says
 	// it is must be one answer.
-	if (base->pos() != QPoint()) base->move(0, 0);
+	place_window(base, QPoint());
 
 	apply_priority(base, root_, out.cols(), out.rows() - strip);
-	follow_focus(base, root_, out.cols(), out.rows() - strip);
+	if (focus_is_in_use(base, root_))
+		follow_focus(base, root_, out.cols(), out.rows() - strip);
 
 	const QPoint root_at(-root_.scroll.x() * cw, -root_.scroll.y() * ch);
 	// The router maps a click from a screen cell to a window position, and
@@ -1308,10 +1349,10 @@ void Compositor::compose(CellBuffer &out) {
 			// the place that draws it saying the same thing.
 			at = placed_at(want, out.cols(), out.rows(), cw, ch, false)
 			     - QPoint(input_.scroll.x() * cw, input_.scroll.y() * ch);
-			if (at != w->geometry().topLeft()) w->move(at);
+			place_window(w, at);
 		} else {
 			at = placed_at(want, out.cols(), out.rows(), cw, ch, false);
-			if (at != w->geometry().topLeft()) w->move(at);
+			place_window(w, at);
 		}
 		if (ours) mine.insert(w, at);
 		draw(w, at);
@@ -1939,6 +1980,22 @@ void FrameScheduler::render_now() {
 	// stayed innocent, the compositor having built the right frame and
 	// present() being correct about writing one it was never handed.
 	const bool images_changed = !prev_ || frame.images != prev_->images;
+	// And where they changed, the cells under them are damage. A backend puts
+	// a picture over the cells after this diff -- as half blocks, as kitty's
+	// placeholders, as sixel -- so what a picture leaves and what it arrives
+	// on are the same to diff() before and after. A frame in which only
+	// pictures moved was saved by an empty region meaning everything; one
+	// that moved some text as well wrote the text and left the old pictures.
+	if (prev_ && images_changed) {
+		QVector<CellImage> gone = prev_->images, fresh;
+		for (const CellImage &ci : frame.images)
+			if (!gone.removeOne(ci)) fresh.append(ci);
+		// Nothing came or went, and so the order did: any may be on top.
+		if (gone.isEmpty() && fresh.isEmpty()) fresh = frame.images;
+		const QRect screen(0, 0, frame.cols(), frame.rows());
+		for (const CellImage &ci : gone) damage += ci.cell_rect & screen;
+		for (const CellImage &ci : fresh) damage += ci.cell_rect & screen;
+	}
 	// An overlay that went away leaves nothing behind in the CELLS, so it
 	// produces no damage and, on its own, would not even reach the branch
 	// that talks to the terminal -- while its picture is still on the

@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2615 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
+2619 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63615,3 +63615,34 @@ axis somebody filled, and a bar of nearly nought when it is short.
 
 **An area chart's edge is still whole cells**, its fill being a polygon; the
 line most of them draw along it is dots.
+
+### 8.798 Three faults only a product's own window showed (2026-12-11)
+
+raidcfgd, hull and situ were built in scratch on the current library and
+looked at in tmux. Samples, Designer files and probes had all passed; the
+first real window had three faults on its first screen.
+
+**A list that moved kept its old icons**, as half blocks between the rows.
+The damage handed to `present()` is the difference between two grids of
+cells, and a picture is put over the cells after that, in the backend. So
+what a picture leaves and what it arrives on are unchanged to `diff()`. A
+frame in which only pictures moved was saved by an empty region meaning
+everything; a frame that moved any text as well wrote the text and nothing
+else. The compositor now adds the cells of every picture that came or went.
+Kitty's placeholders and sixel go over the cells in the same way.
+
+**A window wider than the terminal opened scrolled to its first tab stop.**
+Something has to have the focus, raidcfgd's is a check box in the far corner,
+and at eighty columns the names of its drives were off the left. The focus is
+now followed from the first key on (`focus_is_in_use()`), or at once where
+the focus is not the first stop, since somebody put it there, or is a field,
+whose caret is where the typing goes. Qt's scroll area is the precedent: it
+follows Tab and not the focus it opens with.
+
+**Every click in it landed a row low.** raidcfgd restores its geometry and
+shows its window before `exec()`, as a desktop program does. `exec()` marks
+the window `WA_DontShowOnScreen`, and from then on Qt records a move and
+leaves the platform's window where it was, 2,20 here: `geometry()` said 0,0
+and `mapFromGlobal()` did not agree. `place_window()` puts the platform's
+window where the contents are drawn, without the frame the offscreen plugin
+gives it, for the main window and for dialogs.

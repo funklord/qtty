@@ -546,7 +546,12 @@ public:
 	// it from the other side.
 	void set_input_window(QWidget *);
 
+	// How many keys have arrived, which is how the compositor knows that
+	// somebody is using the window's focus rather than only looking at it.
+	quint64 keys_seen() const { return keys_seen_; }
+
 private:
+	quint64 keys_seen_ = 0;
 	bool match_shortcut(const KeyEvent &);
 	bool readline_edit(const KeyEvent &);
 	// Alt-<letter> against the `&` markers in action text (section 17.2). A
@@ -679,6 +684,10 @@ private:
 		// This is the second half, which needs no annotation from the
 		// application.
 		QPoint scroll;
+		// Whether the focus is followed yet, and the keys that had arrived
+		// when this layer was first composed. See focus_is_in_use().
+		bool following = false;
+		std::optional<quint64> keys_at_first;
 		// The widgets THIS pass hid, so that growing the terminal back shows
 		// exactly those and no others. A widget the application hid for its
 		// own reasons must stay hidden, and it is not in here.
@@ -689,6 +698,7 @@ private:
 	// Section 7's second half for one layer: move `state.scroll` so that the
 	// layer's focused widget is inside a cols x rows terminal.
 	void follow_focus(QWidget *layer, Layer &state, int cols, int rows);
+	bool focus_is_in_use(QWidget *layer, Layer &state) const;
 
 	// Where a popup asked to be, and where compose() last put it. A popup is
 	// MOVED to the position it is drawn at rather than drawn at an offset --

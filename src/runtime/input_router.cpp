@@ -2885,6 +2885,7 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 // tells this class its window died, so it has to ask, and the answer has to
 // mean something. See win_ in runtime.h.
 void InputRouter::on_key(const KeyEvent &k) {
+	++keys_seen_;
 	if (!input_scope()) return;
 	// The record before the match, not only after it. An application that
 	// moved focus in a slot left this stale, and a widget-context shortcut is
