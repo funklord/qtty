@@ -10259,3 +10259,13 @@ find = "\t\tif (n == QLatin1String(\"qt_calendar_nextmonth\"))\n\t\t\treturn rtl
 into = "\t\tif (n == QLatin1String(\"qt_calendar_nextmonth\"))\n\t\t\treturn QStringLiteral(\"\u25B8\");"
 count = 1
 check = "a calendar's month arrows point outwards whichever way it runs, the next month being on the left in one"
+
+# The grid's font and a style sheet's each put back in answer to the other,
+# which ended any program with a font-size in a sheet. 8.796.
+[[sabotage]]
+name = "the font enforcer argues with a style sheet"
+file = "src/runtime/application.cpp"
+find = "\t\tif (busy_.contains(w)) return false;"
+into = ""
+count = 1
+check = "a style sheet that sets a font is settled with and not argued with until the stack ends"

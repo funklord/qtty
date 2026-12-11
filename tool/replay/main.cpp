@@ -22,8 +22,9 @@
 // parser testing (doc/beerssh.md section 4). Combine with QTTY_GRAPHICS to force a
 // graphics tier into the stream.
 //
-// Drives the built-in sample UI; applications link libqtty and reuse
-// InputRouter/Compositor the same way for their own screens.
+// Drives the built-in sample UI, or with --ui the window a Qt Designer file
+// describes; applications link libqtty and reuse InputRouter/Compositor the
+// same way for their own screens.
 //
 // The sample carries a menu bar, a tab widget, a button, a line edit and a
 // list, and `window` opens a second top-level -- one target for each key the
@@ -36,12 +37,14 @@
 //
 // Both actions change something a frame can see: Send moves the field's text
 // into the list, and the menu items clear and fill the field.
+#include "../designer_file.h"
 #include <qtty/qtty.h>
 #include <qtty/version.h>
 #include "../../src/backend/ansi/ansi_backend.h"
 #include <QtWidgets>
 #include <QTextStream>
 #include <cstdio>
+#include <functional>
 #include <memory>
 
 using namespace Qtty;
@@ -117,10 +120,11 @@ static const char *const usage =
     "qtty-replay -- scripted input to text frames, so a bug report is"
     " reproducible.\n"
     "\n"
-    "usage: qtty-replay [--ansi] [--help] [--version] [script]\n"
+    "usage: qtty-replay [--ansi] [--ui FILE.ui] [--help] [--version] [script]\n"
     "\n"
     "Reads the script from a file argument or stdin, one command per line,\n"
-    "and drives the built-in sample UI through the real InputRouter:\n"
+    "and drives the built-in sample UI, or the one --ui names, through the\n"
+    "real InputRouter:\n"
     "\n"
     "  text <string>      type characters\n"
     "  key <spec>         a key, with optional modifiers joined by +:\n"
@@ -149,6 +153,8 @@ static const char *const usage =
     "  frame              print the composed frame between markers\n"
     "  snapshot           the same with attributes, which frame cannot show\n"
     "\n"
+    "  --ui FILE.ui       drive the window this Qt Designer file describes,\n"
+    "                     so that a report is about the screen it is about\n"
     "  --ansi             emit the raw ANSI and graphics byte stream through\n"
     "                     the real backend instead of text frames, which is a\n"
     "                     deterministic corpus for terminal parser testing.\n"
@@ -204,8 +210,14 @@ int main(int argc, char **argv) {
 	// left is this program's to judge. Doing it before would refuse
 	// perfectly good Qt options.
 	for (int i = 1; i < argc; ++i) {
-		static const char *const known[] = { "--help", "-h", "--version", "-V", "--ansi" };
+		static const char *const known[] = { "--help", "-h", "--version", "-V", "--ansi",
+		                                     "--ui" };
 		if (argv[i][0] != '-') continue;
+		if (!qstrcmp(argv[i], "--ui") && ++i >= argc) {
+			fprintf(stderr, "qtty-replay: --ui takes a Designer file\n");
+			return 2;
+		}
+		if (!qstrcmp(argv[i - 1], "--ui")) continue;
 		bool ok = false;
 		for (const char *k : known) ok = ok || !qstrcmp(argv[i], k);
 		if (ok) continue;
@@ -231,18 +243,18 @@ int main(int argc, char **argv) {
 	// the snapshot without changing the glyphs, which are claims about THIS
 	// widget being focused at the start. It lives in the first tab page now,
 	// which is visible from the first frame, so those hold.
-	QWidget win;
-	auto *v = new QVBoxLayout(&win);
+	QWidget sample;
+	auto *v = new QVBoxLayout(&sample);
 	v->setContentsMargins(0, 0, 0, 0); v->setSpacing(0);
 
 	// A menu bar, for Alt+letter. Its items carry mnemonics too, so a bare
 	// letter in the open menu reaches them the way a desktop's does.
-	auto *bar = new QMenuBar(&win);
+	auto *bar = new QMenuBar(&sample);
 	QMenu *file_menu = bar->addMenu(QStringLiteral("&File"));
 	auto *edit_menu = bar->addMenu(QStringLiteral("&Edit"));
 	v->addWidget(bar);
 
-	auto *tabs = new QTabWidget(&win);
+	auto *tabs = new QTabWidget(&sample);
 	tabs->setDocumentMode(true);
 	auto *page_one = new QWidget;
 	auto *pv = new QVBoxLayout(page_one);
@@ -258,8 +270,8 @@ int main(int argc, char **argv) {
 	tabs->addTab(page_two, QStringLiteral("&Two"));
 	v->addWidget(tabs);
 
-	auto *list = new QListView(&win);
-	auto *model = new QStringListModel(&win);
+	auto *list = new QListView(&sample);
+	auto *model = new QStringListModel(&sample);
 	QStringList rows;
 	for (int i = 0; i < 40; ++i) rows << QStringLiteral("item %1").arg(i);
 	model->setStringList(rows);
@@ -283,10 +295,24 @@ int main(int argc, char **argv) {
 	QAction *fill = edit_menu->addAction(QStringLiteral("&Fill the field"));
 	QObject::connect(fill, &QAction::triggered,
 	                 [&] { edit->setText(QStringLiteral("filled")); });
+	bool ansi = false;
+	QString script_path, ui_path;
+	for (int i = 1; i < argc; ++i) {
+		if (!qstrcmp(argv[i], "--ansi")) ansi = true;
+		else if (!qstrcmp(argv[i], "--ui")) ui_path = QString::fromLocal8Bit(argv[++i]);
+		else script_path = QString::fromLocal8Bit(argv[i]);
+	}
+	std::unique_ptr<QWidget> given;
+	if (!ui_path.isEmpty()) {
+		given.reset(load_ui_file("qtty-replay", ui_path));
+		if (!given) return 2;
+	}
+	QWidget &win = given ? *given : sample;
 	// Titled, because the window strip names each window and an untitled one
 	// comes out as "QWidget 1" -- which is Qt's fallback and reads like a
 	// fault in the strip rather than a window nobody named.
-	win.setWindowTitle(QStringLiteral("replay"));
+	if (!given || win.windowTitle().isEmpty())
+		win.setWindowTitle(QStringLiteral("replay"));
 	win.setAttribute(Qt::WA_DontShowOnScreen);
 	// The script's current terminal size. Fixed at 48x14 until now, so a
 	// report about a layout that breaks when the terminal is resized could
@@ -296,19 +322,13 @@ int main(int argc, char **argv) {
 	int term_cols = 48, term_rows = 14;
 	win.resize(GridMetrics::cells(term_cols, term_rows));
 	win.show();
-	edit->setFocus();
+	if (!given) edit->setFocus();
 	QCoreApplication::processEvents();
 
 	InputRouter router(&win);
 	Compositor comp(&win, &router);
 	std::unique_ptr<QWidget> second;          // the `window` command builds it
 
-	bool ansi = false;
-	QString script_path;
-	for (int i = 1; i < argc; ++i) {
-		if (!qstrcmp(argv[i], "--ansi")) ansi = true;
-		else script_path = QString::fromLocal8Bit(argv[i]);
-	}
 	std::unique_ptr<AnsiBackend> backend;
 	if (ansi) backend = std::make_unique<AnsiBackend>();
 
@@ -342,10 +362,9 @@ int main(int argc, char **argv) {
 	// script wants every line that is wrong and not the earliest one.
 	int understood = 0, unknown = 0;
 	int frame_no = 0;
-	while (!in.atEnd()) {
-		const QString line_raw = in.readLine();
+	const auto obey = [&](const QString &line_raw) {
 		const QString line = line_raw.trimmed();
-		if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) continue;
+		if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) return;
 		const QStringList parts = line.split(QLatin1Char(' '));
 		const QString cmd = parts[0].toLower();
 		if (cmd == QLatin1String("text") && parts.size() > 1) {
@@ -369,7 +388,7 @@ int main(int argc, char **argv) {
 				fprintf(stderr, "qtty-replay: '%s' is not a key\n",
 				        qPrintable(parts[1]));
 				++unknown;
-				continue;
+				return;
 			}
 			router.on_key(k);
 		} else if (cmd == QLatin1String("ctrl") && parts.size() == 2
@@ -383,7 +402,7 @@ int main(int argc, char **argv) {
 			fprintf(stderr, "qtty-replay: ctrl takes a letter, not '%s'\n",
 			        qPrintable(parts[1]));
 			++unknown;
-			continue;
+			return;
 		} else if (cmd == QLatin1String("conventions")
 		           && parts.size() == 2) {
 			// The terminal habits are OPT-IN, so an application that
@@ -509,10 +528,40 @@ int main(int argc, char **argv) {
 		} else {
 			fprintf(stderr, "qtty-replay: unknown command '%s'\n", qPrintable(cmd));
 			++unknown;
-			continue;
+			return;
 		}
 		++understood;
-	}
+	};
+	// A LINE CAN OPEN A LOOP OF ITS OWN: a context menu or a dialog run with
+	// exec() does not return until it is closed, and the keys that close it
+	// are further down the script. They are fed to it from inside, a line at
+	// a time so that the loop may end between two, and what is still open
+	// when the script runs out is closed. Without this any report about such
+	// a menu stopped the tool for good -- a spin box's, for one.
+	//
+	// Only while a DEEPER loop runs: a command handles events before it
+	// returns, and the next line must not run inside this one.
+	int level = QThread::currentThread()->loopLevel();
+	std::function<void()> inside = [&] {
+		QTimer::singleShot(1, &app, inside);
+		const int now = QThread::currentThread()->loopLevel();
+		if (now <= level) return;
+		if (in.atEnd()) {
+			// Looked for, since activePopupWidget() knows only the popups
+			// a window system was given and these are not given to one.
+			QWidget *open = QApplication::activeModalWidget();
+			for (QWidget *w : QApplication::topLevelWidgets())
+				if (w->isVisible() && w->windowType() == Qt::Popup) open = w;
+			if (open) open->close();
+			return;
+		}
+		const int outer = level;
+		level = now;
+		obey(in.readLine());
+		level = outer;
+	};
+	inside();
+	while (!in.atEnd()) obey(in.readLine());
 
 	// A COMMAND NOBODY RECOGNISED USED TO BE A NOTE ON STDERR AND AN EXIT OF
 	// ZERO, so a script with a typo passed -- in a shell, in a Makefile, in

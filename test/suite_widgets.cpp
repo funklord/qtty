@@ -3667,6 +3667,42 @@ int suite_widgets() {
 			      "qtty orders 300 mixed lines as Qt's own layout does");
 		}
 
+		// A STYLE SHEET THAT SETS A FONT SIZE, which ended the program. Qt
+		// puts the sheet's font back from inside the setFont() that puts the
+		// grid's back, and each answered the other until the stack ran out.
+		// The filter here stands in front of the library's and stops a run
+		// of them, so that the fault reddens this check and not the suite.
+		{
+			struct Fuse : QObject {
+				QObject *on = nullptr;
+				int seen = 0;
+				bool eventFilter(QObject *o, QEvent *e) override {
+					return o == on && e->type() == QEvent::FontChange
+					    && ++seen > 60;
+				}
+			};
+			int most = 0;
+			for (const char *sheet : { "font-size: 18px", "font: bold 14px Sans",
+			                           "font-family: Sans" }) {
+				Fuse fuse;
+				QWidget win;
+				auto *v = new QVBoxLayout(&win);
+				auto *label = new QLabel(QStringLiteral("heading"));
+				v->addWidget(label);
+				fuse.on = label;
+				qApp->installEventFilter(&fuse);
+				label->setStyleSheet(QLatin1String(sheet));
+				show(win, 20, 3);
+				qApp->removeEventFilter(&fuse);
+				most = qMax(most, fuse.seen);
+			}
+			printf("info: a sheet's font was changed back at most %d time(s)\n",
+			       most);
+			CHECK(most > 0 && most < 20,
+			      "a style sheet that sets a font is settled with and not "
+			      "argued with until the stack ends");
+		}
+
 		// EVERY CARET AND EVERY CLICK AGAINST THE TEXT AS DRAWN, in the three
 		// text widgets. A framed editor's cursor stood on its border, a
 		// column left of the insertion point and a row above it, plain text

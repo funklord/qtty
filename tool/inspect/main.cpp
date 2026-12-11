@@ -1,9 +1,11 @@
 // qtty-inspect -- dump a widget tree with cell geometry beside its rendering (section 9).
-// Currently inspects a built-in sample; Phase 2 adds loading .ui files.
+// A Designer file if given one, a built-in sample otherwise.
+#include "../designer_file.h"
 #include <qtty/qtty.h>
 #include <qtty/version.h>
 #include <QtWidgets>
 #include <cstdio>
+#include <memory>
 
 using Qtty::GridMetrics;
 
@@ -15,16 +17,21 @@ static const char *const usage =
     "qtty-inspect -- dump a widget tree with cell geometry beside its"
     " rendering.\n"
     "\n"
-    "usage: qtty-inspect [--attrs] [--help] [--version]\n"
+    "usage: qtty-inspect [--attrs] [--audit] [--size COLSxROWS] [FILE.ui]\n"
+    "       qtty-inspect --help | --version\n"
     "\n"
     "Prints every widget's position and size in cells, says whether each\n"
-    "lands on the character grid, and then the frame they compose to. It\n"
-    "inspects a built-in sample dialog; loading a .ui file is Phase 2.\n"
+    "lands on the character grid, and then the frame they compose to: of\n"
+    "the window a Qt Designer file describes, or of a built-in sample.\n"
     "\n"
     "  --attrs            show the rendering with attributes and colours\n"
     "                     instead of glyphs alone, which is the only way to\n"
     "                     see focus: a list's current item is underlined and\n"
-    "                     a focused button reversed, and neither is a glyph\n";
+    "                     a focused button reversed, and neither is a glyph\n"
+    "  --audit            then ask what a keyboard user could not do here:\n"
+    "                     what only a pointer reaches, letters claimed\n"
+    "                     twice, fields with none, words only a hover shows\n"
+    "  --size COLSxROWS   the terminal to lay it out in, 80x24 for a file\n";
 
 int main(int argc, char **argv) {
 	// Before QApplication, so both answer in a pipe and on a machine with no
@@ -40,9 +47,6 @@ int main(int argc, char **argv) {
 			return 0;
 		}
 	}
-	bool attrs = false;
-	for (int i = 1; i < argc; ++i)
-		if (!qstrcmp(argv[i], "--attrs")) attrs = true;
 	Qtty::prepare_environment();
 	QApplication app(argc, argv);
 	// An unrecognised option was IGNORED, and the tool then did its
@@ -54,42 +58,55 @@ int main(int argc, char **argv) {
 	// recognises (-platform, -style and the rest) from argv, so what is
 	// left is this program's to judge. Doing it before would refuse
 	// perfectly good Qt options.
+	bool attrs = false, audited = false;
+	QSize cells;
+	QString path;
 	for (int i = 1; i < argc; ++i) {
-		static const char *const known[] = { "--help", "-h", "--version", "-V", "--attrs" };
-		// A POSITIONAL ARGUMENT IS NOT SOMETHING THIS TAKES, and it was
-		// skipped here rather than refused -- so `qtty-inspect <a file>`
-		// did its ordinary work on its built-in subject and exited 0,
-		// which is the same fault the branch below exists to prevent one
-		// argument along. The idiom is shared with qtty-replay, where a
-		// positional IS the script and skipping it is right; carried here
-		// it silently ignores what somebody asked for.
-		if (argv[i][0] != '-') {
-			fprintf(stderr, "qtty-inspect: this takes no file: it inspects a built-in sample, and\n"
-			                "               loading a .ui file is Phase 2."
-			                " See --help.\n");
+		if (!qstrcmp(argv[i], "--attrs")) { attrs = true; continue; }
+		if (!qstrcmp(argv[i], "--audit")) { audited = true; continue; }
+		if (!qstrcmp(argv[i], "--size")) {
+			const QString spec = i + 1 < argc
+			    ? QString::fromLocal8Bit(argv[++i]) : QString();
+			cells = size_in_cells(spec);
+			if (cells.isValid()) continue;
+			fprintf(stderr, "qtty-inspect: --size takes COLSxROWS, as in"
+			                " 80x24, and not '%s'\n", qPrintable(spec));
 			return 2;
 		}
-		bool ok = false;
-		for (const char *k : known) ok = ok || !qstrcmp(argv[i], k);
-		if (ok) continue;
-		fprintf(stderr, "qtty-inspect: unknown option '%s'\n"
-		        "try 'qtty-inspect --help'\n", argv[i]);
-		return 2;
+		if (argv[i][0] == '-') {
+			fprintf(stderr, "qtty-inspect: unknown option '%s'\n"
+			        "try 'qtty-inspect --help'\n", argv[i]);
+			return 2;
+		}
+		if (!path.isEmpty()) {
+			fprintf(stderr, "qtty-inspect: one file at a time, not '%s' as"
+			                " well\n", argv[i]);
+			return 2;
+		}
+		path = QString::fromLocal8Bit(argv[i]);
 	}
 	Qtty::setup(app);
 	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
 
-	QDialog dlg;
-	auto *v = new QVBoxLayout(&dlg);
-	auto *chk = new QCheckBox("Enable telemetry", &dlg);
-	chk->setChecked(true);
-	v->addWidget(chk);
-	auto *edit = new QLineEdit("status: connected", &dlg);
-	v->addWidget(edit);
-	auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-	v->addWidget(bb);
+	std::unique_ptr<QWidget> window;
+	if (path.isEmpty()) {
+		window = std::make_unique<QDialog>();
+		auto *v = new QVBoxLayout(window.get());
+		auto *chk = new QCheckBox("Enable telemetry");
+		chk->setChecked(true);
+		v->addWidget(chk);
+		v->addWidget(new QLineEdit("status: connected"));
+		v->addWidget(new QDialogButtonBox(QDialogButtonBox::Ok
+		                                  | QDialogButtonBox::Cancel));
+		if (!cells.isValid()) cells = QSize(48, 10);
+	} else {
+		window.reset(load_ui_file("qtty-inspect", path));
+		if (!window) return 2;
+		if (!cells.isValid()) cells = QSize(80, 24);
+	}
+	QWidget &dlg = *window;
 	dlg.setAttribute(Qt::WA_DontShowOnScreen);
-	dlg.resize(GridMetrics::cells(48, 10));
+	dlg.resize(GridMetrics::cells(cells.width(), cells.height()));
 	dlg.show();
 	QCoreApplication::processEvents();
 
@@ -102,6 +119,14 @@ int main(int argc, char **argv) {
 	// And the verdict was computed on the same relative rect, so a widget
 	// sitting squarely inside an off-grid parent read `aligned` while its
 	// own cells were not. mapTo() answers both questions at once. 8.589.
+	// WHAT DOES NOT FIT IS SAID, because the picture cannot: a window keeps
+	// its minimum size whatever the terminal is, and the frame below simply
+	// ends at the terminal's edge.
+	const QSize needs((dlg.width() + cw - 1) / cw, (dlg.height() + ch - 1) / ch);
+	if (needs.width() > cells.width() || needs.height() > cells.height())
+		printf("needs %dx%d cells and has %dx%d: the rest is reached by"
+		       " scrolling with the focus\n\n", needs.width(), needs.height(),
+		       cells.width(), cells.height());
 	printf("widget tree (cell geometry in the dialog's own coordinates,"
 	       " CW=%d CH=%d):\n", cw, ch);
 	for (QWidget *c : dlg.findChildren<QWidget *>()) {
@@ -112,7 +137,9 @@ int main(int argc, char **argv) {
 		       g.x() / cw, g.y() / ch, g.width() / cw, g.height() / ch,
 		       GridMetrics::is_aligned(g) ? "aligned" : "MISALIGNED");
 	}
-	Qtty::CellBuffer buf(52, 12);
+	// A margin round the sample, which is drawn so that its edges show.
+	const int margin = path.isEmpty() ? 4 : 0;
+	Qtty::CellBuffer buf(cells.width() + margin, cells.height() + margin / 2);
 	Qtty::render_once(dlg, buf);
 	// GLYPHS by default and ATTRIBUTES on request. The guide tells an
 	// implementer that a list's current item is underlined and a focused
@@ -126,5 +153,12 @@ int main(int argc, char **argv) {
 		       qPrintable(buf.to_snapshot()));
 	else
 		printf("\nrendering:\n%s", qPrintable(buf.to_text()));
+	if (audited) {
+		const auto found = Qtty::audit(&dlg);
+		printf("\naudit: %d finding(s)%s\n", int(found.size()),
+		       found.isEmpty() ? ", nothing to report" : "");
+		for (const auto &f : found)
+			printf("  %-20s %s\n", qPrintable(f.first), qPrintable(f.second));
+	}
 	return 0;
 }

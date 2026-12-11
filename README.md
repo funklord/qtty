@@ -225,6 +225,20 @@ nothing else has to be repeated. `make test-consume` builds and runs a
 program this way against a temporary prefix, so the recipe above is checked
 rather than described.
 
+### Looking at a screen you already have
+
+`qtty-inspect` shows what a window becomes in a terminal before any of your
+code links qtty: give it the Qt Designer file.
+
+    qtty-inspect --audit --size 80x24 preferences.ui
+
+It prints every widget's place in cells, the rendering, whether the window
+needs more room than that terminal has, and with `--audit` what a keyboard
+user could not do there. `qtty-replay --ui preferences.ui script` drives the
+same window from a script of keys, clicks and resizes and prints the frames,
+which is what a bug report about a screen needs to carry. Both need Qt's UI
+Tools module when qtty is built, and say so when it was not there.
+
 ### Characterising a screen before you change it
 
 `qtty/testing.h` ships for this and is installed with the rest. The

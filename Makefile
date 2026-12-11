@@ -1362,7 +1362,29 @@ test-tools: tools example
 	[ "$$bad" -eq 0 ] && \
 		echo "    replay refuses what it cannot do: ok (6 cases and a control)"; \
 	\
-	: '-- AND THE TWO TOOLS THAT TAKE NO FILE MUST SAY SO. All three share' ; \
+	: '-- A SCREEN OF SOMEBODY ELSE, which is what both installed tools' ; \
+	: 'are for and neither could be shown: the window a Designer file' ; \
+	: 'describes, laid out, audited, and driven -- into a menu that runs' ; \
+	: 'a loop of its own, which a script used to stop in for good.' ; \
+	form=$$(timeout $(TEST_TIMEOUT) $(INSPECT) --audit --size 40x8 \
+		test/form.ui 2>&1); \
+	menu=$$(printf 'key tab\nkey tab\nkey menu\nframe\nkey up\nkey return\nframe\n' \
+		| timeout 30 $(REPLAY) --ui test/form.ui 2>&1); \
+	case "$$form" in \
+	*"built without Qt UI Tools"*) \
+		echo "    a .ui file: SKIPPED -- this build has no Qt UI Tools";; \
+	*"Keep me signed in"*"audit: "*) \
+		echo "    inspect shows and audits a .ui file: ok"; \
+		case "$$menu" in \
+		*"Step down"*"frame 1"*8079*) \
+			echo "    replay drives one, through a menu run with exec(): ok";; \
+		*) echo "    replay: FAILED -- it did not step the spin box of"; \
+		   echo "            test/form.ui through its context menu"; fail=1;; \
+		esac;; \
+	*) echo "    inspect: FAILED -- it did not show test/form.ui"; fail=1;; \
+	esac; \
+	\
+	: '-- AND A FILE THAT CANNOT BE LOADED IS REFUSED. These share' ; \
 	: 'the idiom `if (argv[i][0] != -) continue;`, which is right in' ; \
 	: 'qtty-replay where a positional IS the script and a silent ignore in' ; \
 	: 'the other two, whose usage lines show no positional at all: they did' ; \
@@ -1384,7 +1406,7 @@ test-tools: tools example
 		}; \
 	done; \
 	[ "$$pos" -eq 0 ] && \
-		echo "    inspect and negotiate refuse a positional: ok (with controls)"; \
+		echo "    inspect and negotiate refuse a file they cannot take: ok"; \
 	\
 	: '-- AND THE TYPO THAT MATTERS MOST. --require-bus is what stops the' ; \
 	: 'tray gate reporting success having measured nothing, so a' ; \

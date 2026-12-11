@@ -395,13 +395,18 @@ public:
 		// font every time and corrected nothing. Reacting to the change is
 		// what actually catches it.
 		//
-		// Setting the font here raises another FontChange, which terminates
-		// because the test below is an equality: the second pass matches and
-		// returns. Same idempotence argument as GridSnap.
+		// Setting the font here raises another FontChange. The test below is
+		// an equality, so the second pass matches and returns -- UNLESS A
+		// STYLE SHEET SETS THE FONT, which Qt applies again from inside
+		// setFont(), so that it never matches: each put the other's font
+		// back until the stack ran out, and any program with a `font-size`
+		// in a sheet died as its window was shown. So a widget being seen to
+		// is not seen to again, and the sheet's answer stands.
 		if (e->type() != QEvent::Polish && e->type() != QEvent::FontChange)
 			return false;
 		QWidget *w = qobject_cast<QWidget *>(o);
 		if (!w) return false;
+		if (busy_.contains(w)) return false;
 		const QFont had = w->font();
 		if (had.family() == base.family() && had.pixelSize() == base.pixelSize())
 			return false;                        // already ours: idempotent
@@ -409,9 +414,13 @@ public:
 		want.setBold(had.bold());
 		want.setItalic(had.italic());
 		want.setUnderline(had.underline());
+		busy_.append(w);
 		w->setFont(want);
+		busy_.removeOne(w);
 		return false;                            // never consume
 	}
+private:
+	QVector<const QWidget *> busy_;
 };
 
 // The one in play, so a font chosen after setup() can tell it. See
