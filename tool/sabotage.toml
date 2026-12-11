@@ -10434,3 +10434,31 @@ find = "\t\twarn_if_kept(w);\n"
 into = ""
 count = 1
 check = "a style sheet's own font is warned of, once, by name and size, and a sheet that leaves the font alone is not"
+
+# A translucent shape washed once for every pixel row that finds a cell,
+# rather than once. 8.800.
+[[sabotage]]
+name = "a shape's cell is washed at every finding"
+file = "src/render/cell_paint.cpp"
+find = "\t\tfor (int x = from; x <= to; ++x) marked[x - bounded.left()] = 1;"
+into = "\t\tfor (int x = from; x <= to; ++x) if (buf.writable(x, y)) wash(buf.at(x, y), src, alpha, written.bg, ground);"
+count = 1
+check = "a translucent filled shape washes a cell exactly as a translucent rectangle does, once"
+
+# The terminal's own ground, reported and not used. 8.800.
+[[sabotage]]
+name = "a wash ignores the ground the terminal reported"
+file = "src/render/cell_paint.cpp"
+find = "\telse if (cell.bg.kind() == Color::Default && terminal_ground) d = *terminal_ground;"
+into = "\telse if (false) d = 0;"
+count = 1
+check = "a translucent shape over the terminal's own ground is mixed with the background the terminal reported"
+
+# A transparent shape drawn, as the rectangle's entry above. 8.800.
+[[sabotage]]
+name = "a transparent shape paints its RGB bytes"
+file = "src/render/cell_paint.cpp"
+find = "\tif (alpha <= 0) return;                     // a shape Qt draws nothing of"
+into = "\t;"
+count = 1
+check = "a transparent shape draws nothing and an opaque one is its own colour"

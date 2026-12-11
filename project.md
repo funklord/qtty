@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2625 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
+2631 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63663,3 +63663,41 @@ which is how a program opens its settings the second time. `asked_for()` has
 the exceptions: what a program starts with, `Qt::Tool` and splash screens,
 `WA_ShowWithoutActivating`, a switch made since the last frame, and anything
 while a menu or a modal has the input, which waits for it to close.
+
+### 8.800 bbq-predictor's painted graph, put in cells (2026-12-11)
+
+**Phase 3's first step from this side** (design.md section 12): bbq-predictor
+at its HEAD, built in scratch against this library's master, with one line
+changed so that its terminal graph paints `paint_graph()` onto itself, as its
+desktop graph does, instead of choosing between a picture and
+`text_graph.cpp`. Looked at in tmux at 120x36 beside its text graph and its
+desktop picture, on the weather `tool/screenshot.py` makes up. bbq-predictor's
+pin is five commits behind master and predates the dots, so its own trial
+cannot have seen any of this.
+
+**Five faults**, every one in this library and none in bbq-predictor's code:
+
+- the curve's dark-red ribbon and its sample marks came out as cells and half
+  cells, where the curve itself is dots;
+- the rain areas, translucent shapes at 60 and 120 of 255, were solid;
+- the grill window's dashed edges, fills two pixels wide, were whole orange
+  columns;
+- the hour labels under the day strip were missing;
+- labels lost their last letter: `bias-correcte`, `100% rai`.
+
+**A translucent shape was drawn opaque.** `fill_polygon()` wrote the brush's
+colour into every cell it found, where `fill_rectf()` has blended since 6.1,
+although `brush_cell()` exists so that the two cannot disagree. A wholly
+transparent shape drew its RGB bytes. And the label fault was the same one:
+the chance area lies along the bottom row, and an opaque cell replaces the
+glyph a wash leaves. Both now go through `wash()`, and a shape collects each
+row's cells before washing, because its coverage pass finds a cell once for
+every pixel row it covers and a mix applied per finding converges on the
+brush. The check compares a shape's wash with a rectangle's for equality,
+which is the rule and the once together.
+
+**Over the terminal's own ground a wash is mixed with the colour the
+terminal reported** (OSC 11), which is what the desktop shows. Where it
+reported none the shade is still laid down opaque, as 6.1 decided. In the
+detached tmux this was looked at in the rain areas stayed solid, so no
+background reached the wash there; why was not established.

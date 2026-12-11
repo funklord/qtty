@@ -1552,6 +1552,89 @@ int suite_render(bool record) {
 				printf("FAIL: and sits between the two it was blended from\n");
 				++r;
 			}
+
+			// THE SAME WASH AS A SHAPE, which fill_polygon() wrote opaque:
+			// bbq-predictor's rain areas, 60 and 120 of 255, came out solid
+			// over the plot and over its hour labels (8.800).
+			//
+			// Equal to the RECTANGLE'S wash, not merely between the two
+			// colours, and that one comparison carries two claims. It is
+			// the same rule as the rectangle, and it was applied once: the
+			// coverage pass finds a cell from every pixel row it covers,
+			// nineteen of them here, and a mix applied per finding would
+			// sit far nearer the brush than one applied once.
+			auto shape_over = [&](QColor ground, QColor over, bool label) {
+				Qtty::CellBuffer b(6, 2);
+				Qtty::CellPaintDevice dev(b);
+				QPainter p(&dev);
+				if (ground.isValid())
+					p.fillRect(QRect(0, 0, cw * 6, ch * 2), ground);
+				if (label) p.drawText(QPoint(cw, ch - 4), QStringLiteral("ab"));
+				p.setPen(Qt::NoPen);
+				p.setBrush(over);
+				// A triangle, so the path is the scanline and not the
+				// rectangles a rectangular path is filled as.
+				p.drawPolygon(QPolygonF({QPointF(0, 0), QPointF(cw * 12, 0),
+				                         QPointF(0, ch * 4)}));
+				p.end();
+				return b;
+			};
+			const Qtty::CellBuffer shaped =
+			    shape_over(QColor(0xd5, 0x20, 0x2a), QColor(0xff, 0x8b, 0x33, 80), false);
+			const Qtty::Color shape_washed = shaped.at(1, 0).bg;
+			if (shape_washed.kind() == Qtty::Color::Rgb
+			    && (shape_washed.value() & 0xffffff) == (washed.value() & 0xffffff))
+				printf("PASS: a translucent filled shape washes a cell exactly"
+				       " as a translucent rectangle does, once\n");
+			else {
+				printf("FAIL: a translucent filled shape washes a cell exactly"
+				       " as a translucent rectangle does, once\n");
+				++r;
+			}
+
+			// The glyph is the ground's business, not the wash's: a label
+			// under a rain area was blanked by it.
+			const Qtty::CellBuffer labelled =
+			    shape_over(QColor(0xd5, 0x20, 0x2a), QColor(0xff, 0x8b, 0x33, 80), true);
+			if (labelled.at(1, 0).ch == QStringLiteral("a")
+			    && labelled.at(2, 0).ch == QStringLiteral("b"))
+				printf("PASS: and the text under it stays\n");
+			else {
+				printf("FAIL: and the text under it stays\n");
+				++r;
+			}
+
+			// Both ends of the alpha range, which fail in the two
+			// directions the rectangle's did: a transparent shape drew
+			// its RGB bytes, and an opaque one must still be the colour.
+			const Qtty::CellBuffer none =
+			    shape_over(QColor(), QColor(0xff, 0x8b, 0x33, 0), false);
+			const Qtty::CellBuffer solid =
+			    shape_over(QColor(0xd5, 0x20, 0x2a), QColor(0xff, 0x8b, 0x33), false);
+			if (none.at(1, 0).bg.kind() == Qtty::Color::Default
+			    && solid.at(1, 0).bg.kind() == Qtty::Color::Rgb
+			    && (solid.at(1, 0).bg.value() & 0xffffff) == 0xff8b33u)
+				printf("PASS: a transparent shape draws nothing and an opaque"
+				       " one is its own colour\n");
+			else {
+				printf("FAIL: a transparent shape draws nothing and an opaque"
+				       " one is its own colour\n");
+				++r;
+			}
+
+			// The fallback, the rectangle's: over a ground this layer does
+			// not know, with no terminal to have said, opaque.
+			const Qtty::CellBuffer unknown =
+			    shape_over(QColor(), QColor(0xff, 0x8b, 0x33, 80), false);
+			if (unknown.at(1, 0).bg.kind() == Qtty::Color::Rgb
+			    && (unknown.at(1, 0).bg.value() & 0xffffff) == 0xff8b33u)
+				printf("PASS: and over a ground it cannot resolve a translucent"
+				       " shape is laid down opaque\n");
+			else {
+				printf("FAIL: and over a ground it cannot resolve a translucent"
+				       " shape is laid down opaque\n");
+				++r;
+			}
 		}
 
 		// The PEN path, which had the same two defects as the fill and one

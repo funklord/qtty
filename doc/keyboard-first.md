@@ -2479,7 +2479,7 @@ any other it is painted into cells, and this is what each thing becomes:
 | a horizontal or a vertical line | a rule, joined where it meets another, so two axes have a corner |
 | text | text, if its row is free: keep a label out of the rows a series uses |
 | a filled rectangle | the background colour of the cells it covers, its end drawn to an eighth of a cell: the top of a standing bar, the end of a lying one |
-| any other filled shape | the background colour of the cells it covers, whole cells only |
+| any other filled shape | the background colour of the cells it covers, whole cells only; a translucent one tints them and leaves their text |
 | a pixmap | a half-block mosaic, two pixels to a cell |
 
 So a line chart works with nothing done for the terminal. What is worth

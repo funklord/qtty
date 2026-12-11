@@ -416,6 +416,22 @@ int suite_runtime() {
 		Qtty::ColorScheme no_fg = Qtty::ColorScheme::Dark;
 		Qtty::ColorScheme grey_light_fg = Qtty::ColorScheme::Unknown;
 		Qtty::ColorScheme grey_dark_fg = Qtty::ColorScheme::Unknown;
+		// A translucent shape over the terminal's own ground, washed against
+		// the colour the terminal said it has (8.800). Asked here because it
+		// needs a terminal that has said one, and this run has two.
+		auto wash_over_terminal = [] {
+			Qtty::CellBuffer b(4, 1);
+			Qtty::CellPaintDevice dev(b);
+			QPainter p(&dev);
+			p.setPen(Qt::NoPen);
+			p.setBrush(QColor(0xff, 0x8b, 0x33, 80));
+			const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+			p.drawPolygon(QPolygonF({QPointF(0, 0), QPointF(cw * 8, 0),
+			                         QPointF(0, ch * 2)}));
+			p.end();
+			return b.at(1, 0).bg;
+		};
+		Qtty::Color wash_said, wash_unsaid;
 		int step = 0;
 		QTimer stepper;
 		stepper.setInterval(5);
@@ -423,6 +439,7 @@ int suite_runtime() {
 			switch (step) {
 			case 0:
 				dark_seen = Qtty::color_scheme();
+				wash_said = wash_over_terminal();
 				// The reverse terminal: a light ground under dark text.
 				backend.bg = QColor(0xff, 0xff, 0xff);
 				backend.fg = QColor(0x20, 0x20, 0x20);
@@ -441,6 +458,7 @@ int suite_runtime() {
 				break;
 			case 3:
 				no_bg = Qtty::color_scheme();
+				wash_unsaid = wash_over_terminal();
 				backend.bg_known = true;
 				// THE CONTROL. A mid-grey ground -- #636464 is one a real
 				// desktop ships -- with a foreground on either side of it.
@@ -480,6 +498,21 @@ int suite_runtime() {
 		CHECK(no_bg == Qtty::ColorScheme::Unknown,
 		      "and so does one that answered OSC 10 and not OSC 11, the"
 		      " two halves failing separately");
+		{
+			// Between the brush and #1c1c1c per channel: a mix with the
+			// ground the terminal reported, and not the brush laid opaque.
+			const QRgb w = wash_said.value();
+			CHECK(wash_said.kind() == Qtty::Color::Rgb
+			      && qRed(w) > 0x1c && qRed(w) < 0xff
+			      && qGreen(w) > 0x1c && qGreen(w) < 0x8b
+			      && qBlue(w) > 0x1c && qBlue(w) < 0x33,
+			      "a translucent shape over the terminal's own ground is"
+			      " mixed with the background the terminal reported");
+			CHECK(wash_unsaid.kind() == Qtty::Color::Rgb
+			      && (wash_unsaid.value() & 0xffffff) == 0xff8b33u,
+			      "and where it reported none the shape is laid down opaque,"
+			      " which is the control: the same code with nothing said");
+		}
 		printf("info: mid-grey #636464 answers %d under a light foreground"
 		       " and %d under a dark one, Dark being %d\n",
 		       int(grey_light_fg), int(grey_dark_fg),

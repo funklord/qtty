@@ -1,5 +1,6 @@
 // src/render/cell_paint.cpp -- CellPaintDevice / CellPaintEngine (section 5.4).
 #include "qtty/paint.h"
+#include "qtty/application.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -1554,6 +1555,36 @@ static bool is_surface_role(QPalette::ColorRole role) {
 	    || role == QPalette::Button || role == QPalette::AlternateBase;
 }
 
+// A translucent BRUSH laid over one cell's ground: the cell's glyph and its
+// colour are left alone, and the ground becomes the mix.
+//
+// One function because two fills need it and disagreed: fill_rectf() blended
+// and fill_polygon() wrote the brush's colour opaque, so a chart's rain area
+// at 60 of 255 came out solid cyan over the plot -- bbq-predictor's, 8.800 --
+// where the same wash as a rectangle was a tint.
+//
+// A ground that is not a concrete colour is the terminal's own. Where the
+// terminal has said what that is (OSC 11) the mix is taken against it, which
+// is what the desktop shows; where it has not, the shade is laid down opaque
+// as it always was, visible rather than guessed at.
+static void wash(Cell &cell, const QColor &src, int alpha, const Color &opaque,
+                 const std::optional<QRgb> &terminal_ground) {
+	QRgb d;
+	if (cell.bg.kind() == Color::Rgb) d = cell.bg.value();
+	else if (cell.bg.kind() == Color::Default && terminal_ground) d = *terminal_ground;
+	else { cell.bg = opaque; return; }
+	auto mix = [alpha](int sv, int dv) { return (sv * alpha + dv * (255 - alpha)) / 255; };
+	cell.bg = Color::rgb(qRgb(mix(src.red(), qRed(d)), mix(src.green(), qGreen(d)),
+	                          mix(src.blue(), qBlue(d))));
+}
+
+// The terminal's own background where it has said, for wash().
+static std::optional<QRgb> terminal_ground() {
+	const Capabilities can = capabilities();
+	if (!can.background_known || !can.background.isValid()) return std::nullopt;
+	return can.background.rgb();
+}
+
 // A rect covering less than half a cell in either direction: a caret, a rule,
 // a hairline. to_cells() cannot represent it, since it rounds every extent up
 // to at least one whole cell.
@@ -1829,21 +1860,10 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 	// dropping it, and leaves nothing looking worse than it did.
 	if (!thin && alpha < 255) {
 		const QColor src = brush_colour(brush_);
-		auto mix = [alpha](int s, int d) {
-			return (s * alpha + d * (255 - alpha)) / 255;
-		};
+		const std::optional<QRgb> ground = terminal_ground();
 		for (int y = c.top(); y <= c.bottom(); ++y)
-			for (int x = c.left(); x <= c.right(); ++x) {
-				Cell &cell = dev_->buffer().at(x, y);
-				if (cell.bg.kind() != Color::Rgb) {
-					cell.bg = f.cell.bg;
-					continue;
-				}
-				const QRgb d = cell.bg.value();
-				cell.bg = Color::rgb(qRgb(mix(src.red(), qRed(d)),
-				                          mix(src.green(), qGreen(d)),
-				                          mix(src.blue(), qBlue(d))));
-			}
+			for (int x = c.left(); x <= c.right(); ++x)
+				wash(dev_->buffer().at(x, y), src, alpha, f.cell.bg, ground);
 		return;
 	}
 	// A plot's own bar, opaque and of a colour that is not a surface's.
@@ -2960,6 +2980,29 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 	if (erasing && (cells.width() <= 1 || cells.height() <= 1)) return;
 	const Cell written = erasing ? Cell{} : f.cell;
 
+	// THE BRUSH'S ALPHA, WHICH THIS DROPPED: every cell got the colour
+	// opaque, where fill_rectf() has blended since 6.1. A translucent shape
+	// is washed over what is there instead, and a wholly transparent one
+	// draws nothing, as Qt draws nothing.
+	//
+	// ONCE A CELL. The passes below mark a cell from every pixel row that
+	// finds it, and marking is idempotent only while it overwrites, so a
+	// wash collects the row's cells first and mixes each one once.
+	const QColor src = brush_colour(brush_);
+	const int alpha = qBound(0, int(src.alpha() * opacity_ + 0.5), 255);
+	if (alpha <= 0) return;                     // a shape Qt draws nothing of
+	const bool washing = !erasing && alpha < 255;
+	const std::optional<QRgb> ground = washing ? terminal_ground() : std::nullopt;
+	QVector<char> marked;
+	if (washing) marked.resize(bounded.width());
+	const auto put = [&](int from, int to, int y) {
+		if (!washing) {
+			buf.fill(QRect(from, y, to - from + 1, 1), written);
+			return;
+		}
+		for (int x = from; x <= to; ++x) marked[x - bounded.left()] = 1;
+	};
+
 	// Hoisted out of the row loop and cleared per row: a chart's area polygon
 	// has one vertex per sample and this runs once per cell row, so a vector
 	// allocated inside would be allocated once per row of every fill.
@@ -3077,13 +3120,13 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 				if (last < first) last = first;
 				const int from = qMax(first, bounded.left());
 				const int to = qMin(last, bounded.right());
-				if (to >= from)
-					buf.fill(QRect(from, y, to - from + 1, 1), written);
+				if (to >= from) put(from, to, y);
 			}
 		}
 	};
 
 	for (int y = bounded.top(); y <= bounded.bottom(); ++y) {
+		if (washing) std::fill(marked.begin(), marked.end(), 0);
 		mark_covered(y);
 		const double sample = (double(y) + 0.5) * ch;
 		crossings.clear();
@@ -3177,10 +3220,13 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 			{
 				const int from = qMax(first, bounded.left());
 				const int to = qMin(last, bounded.right());
-				if (to >= from)
-					buf.fill(QRect(from, y, to - from + 1, 1), written);
+				if (to >= from) put(from, to, y);
 			}
 		}
+		if (washing)
+			for (int x = bounded.left(); x <= bounded.right(); ++x)
+				if (marked[x - bounded.left()] && buf.writable(x, y))
+					wash(buf.at(x, y), src, alpha, written.bg, ground);
 	}
 }
 
