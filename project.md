@@ -63773,3 +63773,6 @@ another's row, and a copy a pixel higher went to the row above. The widened
 clip is resolved before the row now and the comparison is made with it.
 Looked at on bbq-predictor's own graph, through a `PixelSurface` child as its
 trial wires it, before being called done.
+Its check first passed against the fault it names, the copies never
+straddling a row; it is set on a row's edge now, where a pixel down changes
+the row, and reddens.

@@ -3362,12 +3362,22 @@ int suite_render(bool record) {
 					// either way, each clipped to its own box, then the
 					// label. The copies above and below are one line with
 					// it, which the row's grouping decides by the clip.
+					//
+					// ON THE EDGE OF A ROW, which is where the fault shows:
+					// the baseline is put where a run's row, from its middle,
+					// is half a pixel short of row 2, so the copy a pixel
+					// lower is in row 2 by itself. Anywhere else all three
+					// land in one row whatever groups them, and this check
+					// passed against the fault it names.
 					const QString halo = QStringLiteral("abc");
-					const double hw = QFontMetricsF(small).horizontalAdvance(halo);
+					const QFontMetricsF sm(small);
+					const double hw = sm.horizontalAdvance(halo);
+					const double base = ch * 2 - 0.5 + sm.ascent()
+					                    - (sm.ascent() + sm.descent()) / 2;
 					const auto at = [&](double dx, double dy) {
 						p.save();
-						p.setClipRect(QRectF(cw * 4 + dx, ch + dy, hw, ch));
-						p.drawText(QPointF(cw * 4 + dx, ch * 2 - 5 + dy), halo);
+						p.setClipRect(QRectF(cw * 4 + dx, base - sm.ascent() + dy, hw, ch));
+						p.drawText(QPointF(cw * 4 + dx, base + dy), halo);
 						p.restore();
 					};
 					p.setPen(QColor(20, 20, 20));
