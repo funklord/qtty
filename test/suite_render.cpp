@@ -3107,6 +3107,27 @@ int suite_render(bool record) {
 			++r;
 		}
 
+		// On a terminal that shows no pictures it is painted in cells, as
+		// any widget is: a mosaic has two pixels to a cell, and a plot's
+		// line and its labels do not survive that.
+		{
+			Qtty::set_pixel_surfaces(false);
+			Qtty::CellBuffer cells(20, 5);
+			Qtty::render_once(host, cells);
+			Qtty::set_pixel_surfaces(true);
+			int dotted = 0;
+			for (int y = 0; y < 3; ++y)
+				for (int x = 0; x < 6; ++x) {
+					const QString &g = cells.at(x, y).ch;
+					if (g.size() == 1 && g.at(0).unicode() > 0x2800
+					    && g.at(0).unicode() <= 0x28ff) ++dotted;
+				}
+			const bool ok = cells.images.isEmpty() && dotted >= 5;
+			printf("%s: and where there are no pictures it is painted in cells"
+			       " instead\n", ok ? "PASS" : "FAIL");
+			if (!ok) ++r;
+		}
+
 		// The key is content-addressed. One taken from the widget would tell
 		// the kitty tier the image had not changed and it would keep showing
 		// the first frame; a fresh key every time would re-upload an
@@ -3137,6 +3158,108 @@ int suite_render(bool record) {
 			printf("FAIL: and changed content changes it, so the frame is not stale\n");
 			++r;
 		}
+	}
+
+	// ---- a chart, as an application paints one -----------------------------
+	//
+	// Two axes that meet, a grid, two series that cross and a label: the
+	// left axis was not drawn at all, meeting the other at its corner, and a
+	// series was one glyph a cell with a gap at every grid line. Looked up
+	// by cell rather than compared as a picture, so that a failure says
+	// which of them went.
+	{
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		const auto at = [](const Qtty::CellBuffer &b, int x, int y) {
+			const QString &g = b.at(x, y).ch;
+			return g.size() == 1 ? int(g.at(0).unicode()) : 0;
+		};
+		const auto dots = [&at](const Qtty::CellBuffer &b, int x, int y) {
+			const int u = at(b, x, y);
+			int n = 0;
+			if (u > 0x2800 && u <= 0x28ff)
+				for (int bit = 1; bit < 0x100; bit <<= 1) if (u & bit) ++n;
+			return n;
+		};
+		const auto mid = [cw, ch](int x, int y) {
+			return QPointF(x * cw + cw / 2.0, y * ch + ch / 2.0);
+		};
+		Qtty::CellBuffer chart(24, 10);
+		{
+			Qtty::CellPaintDevice dev(chart);
+			QPainter p(&dev);
+			p.setPen(QColor(90, 90, 90));
+			p.drawLine(mid(2, 8), mid(22, 8));
+			p.drawLine(mid(2, 1), mid(2, 8));
+			p.drawLine(mid(2, 4), mid(22, 4));
+			p.drawLine(mid(12, 1), mid(12, 8));
+			p.setPen(QColor(200, 0, 0));
+			p.drawLine(mid(3, 1), mid(21, 7));
+			p.setPen(QColor(0, 0, 200));
+			p.drawLine(mid(3, 7), mid(21, 1));
+		}
+		printf("info: a chart in cells:\n%s", qPrintable(chart.to_text()));
+		const auto check = [&r](bool ok, const char *what) {
+			printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
+			if (!ok) ++r;
+		};
+		check(at(chart, 2, 8) == 0x2514 && at(chart, 2, 4) == 0x251c
+		      && at(chart, 12, 8) == 0x2534 && at(chart, 2, 2) == 0x2502,
+		      "a chart's axes meet at a corner and its grid lines join them,"
+		      " neither keeping the other from being drawn");
+		// Where the series cross the middle grid line and each other.
+		check(dots(chart, 12, 4) >= 3,
+		      "two series that cross share the cell and pass over the grid");
+		int gaps = 0, places = 0;
+		for (int x = 4; x <= 20; ++x) {
+			int here = 0;
+			for (int y = 1; y < 8; ++y) here += dots(chart, x, y);
+			if (here < 4) ++gaps;
+			places += here;
+		}
+		check(gaps == 0 && places > 17 * 4,
+		      "a slanted line has dots on both sides of every cell it crosses");
+
+		// The resolution itself: one dot's difference in height is seen.
+		QVector<int> heights;
+		for (int q = 0; q < 4; ++q) {
+			Qtty::CellBuffer one(8, 1);
+			Qtty::CellPaintDevice dev(one);
+			QPainter p(&dev);
+			p.setPen(QColor(200, 0, 0));
+			const double y = (q + 0.5) * ch / 4.0;
+			QPolygonF wave;                     // just off level, so not a rule
+			for (int i = 0; i <= 8; ++i)
+				wave << QPointF(i * cw, y + (i % 2 ? 0.4 : -0.4));
+			p.drawPolyline(wave);
+			p.end();
+			heights.append(at(one, 3, 0));
+		}
+		check(heights[0] != heights[1] && heights[1] != heights[2]
+		      && heights[2] != heights[3] && heights[0] > 0x2800,
+		      "and a series moves by a quarter of a row, not by a whole one");
+
+		// An outline that is mostly rules keeps them.
+		Qtty::CellBuffer card(16, 6);
+		{
+			Qtty::CellPaintDevice dev(card);
+			QPainter p(&dev);
+			p.setPen(QColor(200, 0, 0));
+			p.drawRoundedRect(QRectF(cw * 1.5, ch * 1.5, cw * 12, ch * 3), 4, 4);
+		}
+		check(at(card, 6, 1) == 0x2500 && at(card, 1, 3) == 0x2502,
+		      "while a rounded box is still drawn in rules");
+
+		// In pixels the dots are drawn, not looked for in a font.
+		Qtty::CellBuffer dot(2, 1);
+		dot.at(0, 0).ch = QString(QChar(0x2801));
+		dot.at(1, 0).ch = QString(QChar(0x2880));
+		const QImage seen = Qtty::rasterize(dot, QGuiApplication::font(),
+		                                    Qtty::TerminalGround::unanswered());
+		const QRgb ground = seen.pixel(cw / 2, ch / 2);
+		check(seen.pixel(cw / 4, ch / 8) != ground
+		      && seen.pixel(cw + cw * 3 / 4, ch * 7 / 8) != ground
+		      && seen.pixel(cw * 3 / 4, ch * 7 / 8) == ground,
+		      "and a picture of the cells has each dot where the cell has it");
 	}
 
 	// ---- Channel B geometry: diagonals, polylines, polygons ----------------
@@ -3479,7 +3602,8 @@ int suite_render(bool record) {
 			if (any) ++arc_rows;
 		}
 		const bool arc_corners = !occupied(arc, 0, 0) && !occupied(arc, 15, 0);
-		if (arc_rows >= 6 && arc_corners && arc_cells <= 16 + 8)
+		// The box would be forty-four.
+		if (arc_rows >= 6 && arc_corners && arc_cells <= 32)
 			printf("PASS: a curve is rasterised rather than replaced by its"
 			       " bounding box\n");
 		else {

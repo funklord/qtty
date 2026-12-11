@@ -4976,6 +4976,32 @@ int suite_backend() {
 							sready = eout;
 						}
 
+						// A CURVE'S DOTS ON THE LINUX CONSOLE, whose fonts
+						// have no braille: a mark at the height most of them
+						// are. Every other terminal is sent them as they are.
+						QByteArray console, emulator;
+						for (const bool linux_console : { true, false }) {
+							const QByteArray had_term = qgetenv("TERM");
+							qputenv("QTTY_GRAPHICS", "halfblocks");
+							qputenv("TERM", linux_console ? "linux" : "xterm");
+							answer_cell(icw, ich);
+							AnsiBackend dotted;
+							Recorder dotted_rec;
+							dotted.set_event_sink(&dotted_rec);
+							(void)dotted.capabilities();
+							while (::read(master, drain, sizeof(drain)) > 0) { }
+							CellBuffer curve(3, 1);
+							curve.at(0, 0).ch = QString(QChar(0x2809));
+							curve.at(1, 0).ch = QString(QChar(0x28C0));
+							curve.at(2, 0).ch = QString(QChar(0x28FF));
+							eout.clear();
+							dotted.present(curve, QRegion());
+							pump();
+							(linux_console ? console : emulator) = eout;
+							if (had_term.isEmpty()) qunsetenv("TERM");
+							else qputenv("TERM", had_term);
+						}
+
 						// design.md section 5.7's z, at the tier that has a
 						// wire field for it. kitty stacks placements itself,
 						// so this tier does not composite -- it states the
@@ -5184,6 +5210,12 @@ int suite_backend() {
 						      + ";" + QByteArray::number(ich * 2)),
 						      "while one already at the terminal's resolution is"
 						      " not scaled a second time");
+						CHECK(console.contains("'.:")
+						      && !console.contains("\xe2\xa0\x89")
+						      && emulator.contains("\xe2\xa0\x89\xe2\xa3\x80"
+						                           "\xe2\xa3\xbf"),
+						      "a curve's dots reach a terminal as they are, and"
+						      " the Linux console as marks it has");
 						CHECK(zplaced.contains(",z=7") && zplaced.contains(",z=3"),
 						      "each kitty placement states its own z on the wire");
 						// Counted, not merely found. graphics.cpp emits `,z=`

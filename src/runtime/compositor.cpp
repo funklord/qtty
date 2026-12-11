@@ -1769,7 +1769,10 @@ FrameScheduler::FrameScheduler(ITerminalBackend *backend, Compositor *compositor
 	qApp->installEventFilter(this);
 }
 
-FrameScheduler::~FrameScheduler() { s_live_schedulers.removeAll(this); }
+FrameScheduler::~FrameScheduler() {
+	s_live_schedulers.removeAll(this);
+	if (s_live_schedulers.isEmpty()) set_pixel_surfaces(true);
+}
 
 bool FrameScheduler::eventFilter(QObject *o, QEvent *e) {
 	if (e->type() == QEvent::UpdateRequest || e->type() == QEvent::LayoutRequest)
@@ -1891,6 +1894,9 @@ void FrameScheduler::render_now() {
 	if (cells.isEmpty()) return;
 	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
 	CellBuffer frame(cells.width(), cells.height());
+	// Asked per frame and not once, since a terminal may answer late and a
+	// plot drawn before it did is drawn again by the frame that follows.
+	set_pixel_surfaces(backend_->capabilities().graphics >= Capabilities::Sixel);
 	comp_->compose(frame);
 
 	// Overlay tier selection (sections 5.7, 17.3).

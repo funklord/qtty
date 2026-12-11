@@ -632,6 +632,26 @@ QRect rasterize_into(QImage &dst, const CellBuffer &frame, const QFont &font,
 				// also why neither is allowed to silently win here.
 				const QRgb ink = (c.attrs & Attr::Dim)
 				    ? dim_toward_ground(fg, bg) : fg;
+				// BRAILLE IS DRAWN AND NOT WRITTEN. The font the grid is
+				// measured with has none, so Qt would take it from some
+				// fallback, at that font's advance and not a cell's; and a
+				// curve wants its dots to meet across two cells.
+				if (c.ch.size() == 1 && c.ch.at(0).unicode() >= 0x2800
+				    && c.ch.at(0).unicode() <= 0x28ff) {
+					static const uchar bit[] = { 0x01, 0x08, 0x02, 0x10,
+					                             0x04, 0x20, 0x40, 0x80 };
+					const qreal dw = cw / 2.0, dh = ch / 4.0;
+					const qreal side = qMin(dw, dh) * 0.75;
+					for (int i = 0; i < 8; ++i) {
+						const int dx = i % 2, dy = i / 2;
+						if (!(c.ch.at(0).unicode() & bit[i])) continue;
+						const QPointF corner(x * cw + dx * dw + (dw - side) / 2,
+						                     y * ch + dy * dh + (dh - side) / 2);
+						p.fillRect(QRectF(corner, QSizeF(side, side)),
+						           QColor::fromRgb(ink));
+					}
+					continue;
+				}
 				p.setPen(QColor::fromRgb(ink));
 				p.drawText(x * cw, y * ch + fm.ascent(), c.ch);
 			}

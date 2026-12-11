@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2602 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
+2610 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -3088,12 +3088,11 @@ terminalgui), and design.md §13.2 keeps it as the documented fallback.
 - **Version:** one place, the `VERSION` file, currently **0.1.0**.
   `qtty.pri` reads it and `make version-check` asserts that it still
   does, because a second copy of a version number is how the two drift.
-  **It becomes 0.10 at the next build installed somewhere**, the holder's
-  scheme of 2026-12-10 (`MAJOR.NN`, then `MAJOR.NN-BBB`), and the gate
-  refuses that today: `version.h` publishes `version_major`, `version_minor`
-  and `version_patch`, and `version-check` holds all three to the file. The
-  third has no counterpart and becomes the build number, 0 for a release; no
-  sibling tree reads any of them. Both change in that commit.
+  **It stands still while qtty is only vendored** (the holder's version
+  scheme, 2026-12-11): the program that carries it raises its own. Were a
+  package of qtty installed by itself it would become 0.10, and
+  `version.h`'s `version_patch` the build number, its parts written without
+  leading zeros; `version-check` refuses that form today.
 
 **qtty is not affiliated with or endorsed by The Qt Company. "Qt" is a
 trademark of The Qt Company Ltd.** The descriptive form -- "qtty:
@@ -9850,7 +9849,9 @@ rules with a step at each break instead of disconnected fragments.
 `drawPolygon()` honours its mode and its brush; `drawPath()` flattens
 through the transform and strokes or scanline-fills the real geometry.
 
-**Braille was measured and refused.** It offers 2x4 sub-cell resolution
+**~~Braille was measured and refused.~~ REVERSED 2026-12-11, 8.797: what
+follows counted the fonts on the APPLICATION's machine, and a terminal draws
+a cell with its own.** It offers 2x4 sub-cell resolution
 and would have been the highest-fidelity answer, but of 21 non-DOS
 monospace families here fontconfig reports **one** carrying
 U+2800..U+28FF, against 10 of 11 for the light box-drawing rules -- and
@@ -63566,3 +63567,43 @@ hang, after one fault of the tool's own. A menu or a dialog run with `exec()`
 holds its loop, and the script was fed from outside it, so a spin box's
 context menu stopped a replay for good. A line is fed from inside while a
 deeper loop runs.
+
+### 8.797 A graph in cells (2026-12-11)
+
+**Asked by the holder: had bbq-predictor said how to make graphs?** It had
+not, and its own record did. Its section 4.4 says qtty's way with a
+custom-painted widget is one its graph "does not survive", and that its lines
+are braille. This tree had refused braille on 2026-09-06.
+
+**The refusal asked the wrong machine.** Its deciding measurement was that
+DejaVu Sans Mono, the font the grid is measured with, has no braille. That
+font never draws a cell on a terminal: the terminal does, with its own and
+with what it falls back to. Looked at with xterm in its default bitmap font,
+in DejaVu Sans Mono and in Liberation Mono, and with kitty: all four draw
+U+2800..U+28FF, one column each, two of those fonts having none of it.
+
+**What changed, for any widget's own `paintEvent`:**
+
+- a curve, a polyline and a slanted line are dots, two by four to a cell.
+  Strokes that cross share a cell, in the later one's colour;
+- **two rules that meet are joined.** `clear_run()` took another rule for
+  content and dropped the one drawn second, whole, so a chart whose axes met
+  at a corner had no left axis and no grid had lines both ways. One-row
+  tables are as they were; a table with taller rows gains its grid. Where a
+  grid's grey cannot be seen on a cell somebody coloured it takes black or
+  white;
+- a stroke passes over a rule already there and behind any other character;
+- an outline that is two thirds rules stays rules, so a rounded box is one;
+- a `PixelSurface` is painted in cells where the terminal shows no pictures.
+  It was a mosaic, two pixels to a cell, in which a plot's labels cannot be
+  read -- the reason bbq-predictor built its graph twice.
+
+**The Linux console has no braille**, its fonts holding 512 glyphs, and is
+sent a mark at the dots' height, `TERM` being `linux`. The pixel tiers draw
+the dots rather than ask a font for them.
+
+**Not done: a bar's top edge at an eighth of a row.** The blocks for it are
+there and bbq-predictor uses them. A fill arrives here as a rectangle with
+nothing to say whether it is a bar or the panel under a widget, and a panel
+that lies off the grid would grow a fringe. Settled by measuring how many do,
+which has not been.

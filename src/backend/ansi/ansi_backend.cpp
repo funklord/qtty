@@ -157,6 +157,7 @@ static bool g_kbd_wanted = false;
 
 AnsiBackend::AnsiBackend() {
 	clock_.start();
+	plain_dots_ = qgetenv("TERM") == "linux";
 	winsize ws{};
 	// Both dimensions, which this asked about one of. A terminal that reports
 	// zero ROWS with a good column count is the same nonsense as one that
@@ -1372,6 +1373,17 @@ void AnsiBackend::forget_uploads() {
 	upload_order_.clear();
 }
 
+// A braille cell for the Linux console, whose fonts hold 512 glyphs and no
+// braille: a mark at the height most of the dots are. A curve drawn in these
+// is coarse and still where it should be, where the console's own answer for
+// a glyph it lacks is a row of boxes.
+static char plain_dot(char16_t braille) {
+	const int dots = braille & 0xff;
+	const bool top = dots & 0x1b, bottom = dots & 0xe4;
+	if (top && bottom) return (dots & 0x09) && (dots & 0xc0) ? ':' : '-';
+	return top ? '\'' : bottom ? '.' : ' ';
+}
+
 // A rectangle of `img`, in the pixels of the picture for_terminal() made of
 // it. kitty's placement selects its source out of the STORED picture, so
 // the two have to be converted by one ratio or the crop selects the wrong
@@ -1529,6 +1541,8 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				out += char(u);
 			else if (has_control(c.ch))
 				out += safe_glyph(c.ch).toUtf8();
+			else if (plain_dots_ && u >= 0x2800 && u <= 0x28ff)
+				out += plain_dot(u);
 			else
 				out += c.ch.toUtf8();
 		}

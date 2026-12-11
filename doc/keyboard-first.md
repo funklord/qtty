@@ -2431,9 +2431,10 @@ re-derive the sum from the pieces is the reason they are not.
 **The seventh is the one with no workaround, so it is worth the
 sentence.** A rule -- a divider, a table's grid line, an underline you
 draw yourself -- becomes a box-drawing glyph in the cells it covers, and
-a cell holds one thing. So a rule that meets content is dropped, and it
+a cell holds one thing. So a rule that meets text is dropped, and it
 is dropped **whole**: a vertical divider crossing three rows, one of
 which holds a label, draws in none of them. Measured both ways round.
+Two rules that meet are joined, and a curve passes over a rule.
 
 The alternative was worse and is what the tree did before: a label far
 wider than its column came out with a box-drawing glyph in place of
@@ -2449,7 +2450,7 @@ standard one draws. These are for one whose content is its own:
 | If your content is | Do this | What happens |
 |---|---|---|
 | **cells** -- a terminal, a hex view, a board | inherit `Qtty::ICellPainted` and implement `paint_cells(CellBuffer &, const QRect &cells)` | you are handed the frame and your own rectangle in it, and you write glyphs and attributes straight in |
-| **pixels** -- a plot, a meter, a still | inherit `Qtty::PixelSurface` and paint with `QPainter` as you always would | qtty harvests the result and hands it to the graphics plane with your cell geometry |
+| **pixels** -- a plot, a meter, a still | inherit `Qtty::PixelSurface` and paint with `QPainter` as you always would | a picture on a terminal that shows them, with your cell geometry; painted in cells on one that does not |
 
 Both are inert in a GUI build: `PixelSurface` is an ordinary `QWidget`
 there and `paint_cells()` is never called, so the same class serves
@@ -2461,6 +2462,36 @@ your widget is harvested as an image with no warning anywhere.
 Measured, and pinned by a check so the consequence cannot quietly
 change in either direction. The two interfaces answer opposite
 questions, and a class claiming both has answered neither.
+
+### Drawing a graph
+
+**Paint it as you would on the desktop, in a `PixelSurface`.** On a terminal
+with kitty's, sixel's or iTerm2's pictures it is the picture you painted. On
+any other it is painted into cells, and this is what each thing becomes:
+
+| You draw | It becomes |
+|---|---|
+| a curve, a polyline, a slanted line | braille dots, two across and four down to a cell; series that cross share a cell |
+| a horizontal or a vertical line | a rule, joined where it meets another, so two axes have a corner |
+| text | text, if its row is free: keep a label out of the rows a series uses |
+| a filled shape | the background colour of the cells it covers, whole cells only |
+| a pixmap | a half-block mosaic, two pixels to a cell |
+
+So a line chart works with nothing done for the terminal. What is worth
+doing for it: leave a row for the labels under the axis and a column for
+those beside it; draw the grid before the series, which pass over it; tell
+series apart by colour, since a dash needs several cells to be seen; and
+draw a bar as a filled rectangle that starts on the baseline, knowing that
+its top is a whole row. Give a wash behind a line a colour the line can be
+read on: dots are thinner than the line they stand for.
+
+The dots are the terminal's font's and not yours. Every terminal emulator
+tried draws them, whatever font it is set to; the Linux console has none, and
+is sent `'`, `.`, `-` and `:` at the height the dots would be.
+
+**An application composing its own frames** says which kind of terminal it
+has with `Qtty::set_pixel_surfaces()`, and `Qtty::pixel_surfaces()` reads it
+back. `exec()` does it for you.
 
 **`cells` is where you are, and the buffer is bounded for you.** The
 buffer handed to `paint_cells()` is the whole frame; your rectangle

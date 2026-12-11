@@ -317,6 +317,8 @@ private:
 	void publish_palette();
 	bool sync_frames() const;                     // DEC 2026, confirmed only
 	Capabilities::ColorDepth depth_;             // negotiated (section 6)
+	// Whether this is the Linux console, which has no braille to draw.
+	bool plain_dots_ = false;
 	// The kitty upload-once cache, and the id the terminal holds each upload
 	// under. One map rather than two, because minting the id and sending the
 	// bytes are the same event: a key that is present is a picture the

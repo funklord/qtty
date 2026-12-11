@@ -391,8 +391,9 @@ guide to the keyboard half.
 
 **A widget that paints itself works, and transparency has rules.** A
 `paintEvent` reaches a `QPainter` like any other, and what it draws is
-resolved onto cells: a diagonal becomes a line of glyphs, a filled path is
-scanline-filled, and a pixmap of any size becomes an image placement --
+resolved onto cells: a curve or a slanted line is drawn in braille, eight
+dots to a cell, rules become box-drawing and join where they meet, a filled
+path is scanline-filled, and a pixmap of any size becomes an image placement --
 real pixels on a terminal with a graphics protocol, a half-block mosaic on
 one without. A picture is shown at the size it was drawn at, so one rendered
 at the terminal's own resolution -- the widget's size times

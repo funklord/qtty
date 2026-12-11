@@ -310,6 +310,9 @@ static QString lcd_decode(const QVector<QRectF> &segs) {
 	return out;
 }
 
+// See set_pixel_surfaces() in paint.h.
+static bool s_pixel_surfaces = true;
+
 class CellPaintFilter : public QObject {
 public:
 	bool eventFilter(QObject *o, QEvent *e) override {
@@ -409,7 +412,8 @@ public:
 					return true;               // consumed
 				}
 		}
-		if (auto *surface = dynamic_cast<PixelSurface *>(o)) {
+		if (auto *surface = s_pixel_surfaces
+		        ? dynamic_cast<PixelSurface *>(o) : nullptr) {
 			if (harvesting_) return false;         // our own render(): paint
 			// BOTH INTERFACES IS A CONTRACT VIOLATION paint.h names and
 			// nothing reported. It compiles, the pixel path wins because
@@ -652,6 +656,8 @@ private:
 };
 
 PixelSurface::~PixelSurface() = default;
+void set_pixel_surfaces(bool pictures) { s_pixel_surfaces = pictures; }
+bool pixel_surfaces() { return s_pixel_surfaces; }
 
 void install_cell_paint_filter(QCoreApplication &app) {
 	static CellPaintFilter *filter = nullptr;
@@ -1994,6 +2000,53 @@ bool CellPaintEngine::fold_into_underline(const QPointF &a, const QPointF &b) {
 	return false;
 }
 
+// ---- rules that meet, and dots that share a cell ---------------------------
+
+// Which ways a rule leaves a cell, and the glyph for each set of them.
+enum Arm { ArmLeft = 1, ArmRight = 2, ArmUp = 4, ArmDown = 8 };
+static const char16_t rule_glyphs[16] = {
+	u' ', u'─', u'─', u'─', u'│', u'┘', u'└', u'┴',
+	u'│', u'┐', u'┌', u'┬', u'│', u'┤', u'├', u'┼',
+};
+
+// The arms of the rule a cell holds, 0 for anything else. A plain rule says
+// nothing about whether it ends there, so its neighbour on each side is
+// asked: the bottom of a chart's left axis is a corner because the line
+// along the bottom goes one way from it and not both.
+static int rule_arms(const CellBuffer &b, int x, int y) {
+	const QString &ch = b.at(x, y).ch;
+	if (ch.size() != 1) return 0;
+	const char16_t u = ch.at(0).unicode();
+	const auto holds = [&b](int nx, int ny, int arm) {
+		const QString &n = b.at(nx, ny).ch;
+		if (n.size() != 1) return false;
+		for (int mask = 1; mask < 16; ++mask)
+			if (n.at(0).unicode() == rule_glyphs[mask]
+			    && ((arm & (ArmLeft | ArmRight)) ? n.at(0) == QChar(u'─')
+			                                        || (mask & arm)
+			                                     : n.at(0) == QChar(u'│')
+			                                        || (mask & arm)))
+				return true;
+		return false;
+	};
+	if (u == u'─' || u == u'│') {
+		const bool flat = u == u'─';
+		const int back = flat ? ArmLeft : ArmUp, on = flat ? ArmRight : ArmDown;
+		int arms = 0;
+		if (holds(x - (flat ? 1 : 0), y - (flat ? 0 : 1), on)) arms |= back;
+		if (holds(x + (flat ? 1 : 0), y + (flat ? 0 : 1), back)) arms |= on;
+		return arms ? arms : back | on;
+	}
+	for (int mask = 1; mask < 16; ++mask)
+		if (u == rule_glyphs[mask]) return mask;
+	return 0;
+}
+
+static bool is_dots(const QString &ch) {
+	return ch.size() == 1 && ch.at(0).unicode() >= 0x2800
+	    && ch.at(0).unicode() <= 0x28ff;
+}
+
 void CellPaintEngine::line(const QLineF &l) {
 	// Qt::transparent drew an opaque BLACK rule, because this read
 	// pen_.color() and Color::rgb() kept bytes that are zero for it. An
@@ -2100,12 +2153,48 @@ void CellPaintEngine::line(const QLineF &l) {
 	// to the model every tier reads -- and the choice then stops being "a
 	// broken grid or none" and becomes a real one. Until then a table renders
 	// the way a TUI table usually does, with whitespace between its columns.
+	//
+	// CONTENT IS NOT ANOTHER RULE, which it was taken for: a chart's left
+	// axis met the one along the bottom at their corner and was not drawn,
+	// and no grid had lines both ways. Two rules that cross are joined. Nor
+	// is it a curve, which the rule passes behind.
 	const auto clear_run = [&b](int fixed, int from, int to, bool horizontal) {
 		for (int i = from; i <= to; ++i) {
-			const Cell &c = horizontal ? b.at(i, fixed) : b.at(fixed, i);
-			if (c.ch != QStringLiteral(" ")) return false;
+			const int x = horizontal ? i : fixed, y = horizontal ? fixed : i;
+			const QString &ch = b.at(x, y).ch;
+			if (ch == QStringLiteral(" ") || is_dots(ch)) continue;
+			const int arms = rule_arms(b, x, y);
+			if (!(arms & (horizontal ? ArmUp | ArmDown : ArmLeft | ArmRight)))
+				return false;
 		}
 		return true;
+	};
+	// One cell of a rule, joined to a rule already there. False where a
+	// curve is, which keeps its cell.
+	const auto put_rule = [&b](int x, int y, int arms, bool first, bool last,
+	                           bool horizontal) {
+		if (is_dots(b.at(x, y).ch)) return false;
+		const int crossed = rule_arms(b, x, y);
+		if (!crossed) {
+			b.set_glyph(x, y, QString(QChar(rule_glyphs[arms])));
+			return true;
+		}
+		if (first) arms &= ~(horizontal ? ArmLeft : ArmUp);
+		if (last)  arms &= ~(horizontal ? ArmRight : ArmDown);
+		b.set_glyph(x, y, QString(QChar(rule_glyphs[arms | crossed])));
+		return true;
+	};
+	// A table's grid runs through cells an application has coloured, in one
+	// grey chosen for the ground between them. Where that grey cannot be seen
+	// on a cell's own ground, the rule takes black or white there.
+	// Not for a translucent pen, which asked to be faint.
+	const auto readable = [&pi](const Color &ink, const Color &ground) {
+		if (pi.alpha() < 255 || ground.kind() == Color::Default
+		    || has_minimum_contrast(ink, ground))
+			return ink;
+		const Color black = Color::rgb(qRgb(0, 0, 0));
+		return has_minimum_contrast(black, ground)
+		    ? black : Color::rgb(qRgb(255, 255, 255));
 	};
 	const std::optional<QRect> clip = clip_cells();
 	if (clip && clip->isEmpty()) return;
@@ -2149,8 +2238,10 @@ void CellPaintEngine::line(const QLineF &l) {
 		dash_begin(span.second - span.first + 1);
 		for (int x = span.first; x <= span.second; ++x) {
 			if (!dash_step()) continue;
-			b.set_glyph(x, y, QStringLiteral("─"));
-			b.at(x, y).fg = ink_over(ink, pi.alpha(), b.at(x, y).bg);
+			if (!put_rule(x, y, ArmLeft | ArmRight, x == span.first,
+			              x == span.second, true)) continue;
+			b.at(x, y).fg = readable(ink_over(ink, pi.alpha(), b.at(x, y).bg),
+			                         b.at(x, y).bg);
 			// The pen's weight, as stroke_segment() carries it. Both roads
 			// must, or weight would appear on a diagonal and not on a rule
 			// -- which is the angle-dependence that ruled out the heavy
@@ -2171,8 +2262,10 @@ void CellPaintEngine::line(const QLineF &l) {
 		dash_begin(span.second - span.first + 1);
 		for (int y = span.first; y <= span.second; ++y) {
 			if (!dash_step()) continue;
-			b.set_glyph(x, y, QStringLiteral("│"));
-			b.at(x, y).fg = ink_over(ink, pi.alpha(), b.at(x, y).bg);
+			if (!put_rule(x, y, ArmUp | ArmDown, y == span.first,
+			              y == span.second, false)) continue;
+			b.at(x, y).fg = readable(ink_over(ink, pi.alpha(), b.at(x, y).bg),
+			                         b.at(x, y).bg);
 			if (pen_.widthF() > 1.0) b.at(x, y).attrs |= Attr::Bold;
 		}
 	} else {
@@ -2188,7 +2281,7 @@ void CellPaintEngine::line(const QLineF &l) {
 		// single segment.
 		dash_begin(std::max(std::abs(m.dx()) / GridMetrics::cw(),
 		                    std::abs(m.dy()) / GridMetrics::ch()));
-		stroke_segment(m.p1(), m.p2(), clip);
+		stroke_dots(m.p1(), m.p2(), clip);
 	}
 }
 
@@ -2225,10 +2318,7 @@ void CellPaintEngine::line(const QLineF &l) {
 //                                                           second of these
 //     U+2581..U+2587   the eighth blocks          8 of 21
 //     U+2596..U+259F   the quadrants              8 of 21
-//     U+2571, U+2572   the light diagonals        5 of 21 -- DejaVu Sans Mono,
-//                                                           Hack, Agave, and
-//                                                           two home-computer
-//                                                           revival fonts
+//     U+2571, U+2572   the light diagonals        5 of 21
 //     U+1FB00..        the sextants               3 of 21
 //     U+2800..U+28FF   braille                    1 of 21 -- Agave
 //
@@ -2239,37 +2329,24 @@ void CellPaintEngine::line(const QLineF &l) {
 // drawn -- box drawing is the most widely carried, the diagonals are a tier
 // below it, and braille is alone at the bottom.
 //
-// So braille is out, and it is the option worth arguing about because it is
-// the highest-fidelity one by a distance: 2x4 dots per cell against one glyph
-// per cell, and every terminal plotting library that can assume a font reaches
-// for it. Two measurements decide it against, and the second is the one that
-// settles it, because it does not depend on the population above at all.
+// BRAILLE WAS OUT ON THAT TABLE, AND THE TABLE ASKED THE WRONG MACHINE. The
+// argument was that DejaVu Sans Mono, the font qtty measures its grid with,
+// has none -- but that font never draws a cell on a terminal. The terminal
+// does, with its own font and with whatever it falls back to. Looked at
+// 2026-12-11: xterm with its default bitmap font, with DejaVu Sans Mono and
+// with Liberation Mono, and kitty, all draw U+2800..U+28FF, a column each,
+// two of those fonts carrying none of it. bbq-predictor drew its graph in it
+// in three terminals before this library did.
 //
-// DejaVu Sans Mono is the family qtty NAMES -- application.cpp asks for it and
-// grid_font_problem() makes a font that cannot carry the grid a hard startup
-// error -- and it has no braille. Asked of Qt directly rather than assumed,
-// with a control at each end:
+// So a curve is dots, two across and four down to a cell, and the diagonals
+// above are gone: eight times the places a point can be, where one glyph a
+// cell turned every chart into a staircase. What has no braille is the
+// Linux console, whose fonts hold 512 glyphs; ansi_backend.cpp sends it a
+// dot at the right height instead. The pixel tiers draw the dots themselves.
 //
-//     QRawFont::fromFont("DejaVu Sans Mono", 16px).supportsCharacter()
-//       'M'                yes    advance 10.0     control: must be present
-//       U+2500 U+2571      yes    advance 10.0
-//       U+2800 U+2847      NO     advance 12.0
-//       U+E000             NO     advance 12.0     control: must be absent
-//
-// A braille pattern reports exactly what a private-use codepoint reports. In a
-// terminal that is a missing glyph rather than a broken grid -- the terminal
-// owns the columns, not the font -- but it means qtty's own snapshots, taken
-// under the one font the library refuses to start without, would be recorded
-// against a character that font cannot draw. A glyph nobody can render is
-// worse than a coarser one that everybody can.
-//
-// The diagonals being a tier weaker than the rules already emitted is a real
-// cost rather than a rounding error: Liberation Mono and Nimbus Mono PS carry
-// U+2500, U+2502 and the four corners box() draws, and not U+2571 or U+2572.
-// They are in the same Unicode block as the glyphs box() has always written,
-// the font qtty names has them, and the alternative for a 45-degree line is a
-// staircase of rules and columns that reads as several disconnected marks.
-// Taken, and recorded here so the trade is visible rather than discovered.
+// A RULE STAYS A RULE. A horizontal or a vertical line is a box-drawing
+// glyph, whole and joined where two meet, and so is an outline that is
+// mostly those: a rounded box read better as four rules than as dots.
 //
 // The eighth blocks were considered for the top edge of a filled area and not
 // taken. They are no better covered than the quadrants, and the fill below
@@ -2337,7 +2414,7 @@ static bool clip_segment(QPointF &a, QPointF &b, const QRectF &r) {
 // exist. Non-finite input cannot reach here -- clip_segment() refuses it --
 // which is what makes the first bound trustworthy rather than merely stated.
 template <class Visit>
-static void walk_segment(const QPointF &a, const QPointF &b, int cw, int ch,
+static void walk_segment(const QPointF &a, const QPointF &b, double cw, double ch,
                          int cap, Visit &&visit) {
 	const double dx = b.x() - a.x(), dy = b.y() - a.y();
 	// floor(), for the reason line() records: the cell a pixel is IN, not the
@@ -2423,6 +2500,8 @@ static QVarLengthArray<int, 6> dash_cells(Qt::PenStyle style) {
 
 void CellPaintEngine::dash_begin(double cells) {
 	dash_at_ = 0.0;
+	dash_cell_ = QPoint(-1, -1);
+	dash_on_ = true;
 	dash_pattern_ = dash_cells(pen_.style());
 	// AND A STROKE SHORTER THAN ONE PERIOD IS SOLID, which is the one part
 	// of this with no prior art behind it and is named as such in 8.700. A
@@ -2465,6 +2544,74 @@ static QString segment_glyph(double across, double down, double dx, double dy,
 	// for a zero-length QLineF.
 	if (dx == 0.0 && dy == 0.0) return QStringLiteral("─");
 	return (dx >= 0) == (dy >= 0) ? QStringLiteral("╲") : QStringLiteral("╱");
+}
+
+// A stroke at the resolution braille has, two dots across a cell and four
+// down. Its cells are shared: two curves that cross leave both their dots,
+// in the colour of the later. It passes OVER a rule drawn before it, as it
+// does on a desktop -- a chart's grid would otherwise cut a gap in every
+// series it crossed -- and behind any other character, which is a label.
+void CellPaintEngine::stroke_dots(const QPointF &a, const QPointF &b,
+                                  const std::optional<QRect> &clip) {
+	const QColor pen = pen_ink();
+	if (pen.alpha() == 0) return;
+	const Color ink = line_for(qRgb(pen.red(), pen.green(), pen.blue()));
+	CellBuffer &buf = dev_->buffer();
+	const double dw = GridMetrics::cw() / 2.0, dh = GridMetrics::ch() / 4.0;
+	QPointF from = a, to = b;
+	if (!clip_segment(from, to, QRectF(0, 0, buf.cols() * 2 * dw,
+	                                   buf.rows() * 4 * dh))) return;
+	// The dots a segment covers and not those it grazes, which is
+	// stroke_segment()'s rule and its reasons; one wholly inside a dot
+	// keeps it, or a dense curve would be made of nothing.
+	struct Dot { int x, y; double share; };
+	QVarLengthArray<Dot, 512> run;
+	walk_segment(from, to, dw, dh, 2 * buf.cols() + 4 * buf.rows() + 4,
+	             [&](int x, int y, double across, double down, bool, bool) {
+		run.append({x, y, std::max(across / dw, down / dh)});
+	});
+	int kept = 0, best = 0;
+	for (int i = 0; i < run.size(); ++i) {
+		if (run[i].share >= 0.5) ++kept;
+		if (run[i].share > run[best].share) best = i;
+	}
+	// A pen wider than a dot is as many dots, on the axis it crosses.
+	const int thick = qMax(1, qRound(pen_.widthF() / dw));
+	const bool flat = std::fabs(b.x() - a.x()) >= std::fabs(b.y() - a.y());
+	for (int i = 0; i < run.size(); ++i) {
+		if (kept > 0 ? run[i].share < 0.5 : i != best) continue;
+		// The dash pattern is counted in cells, by the stroke's own road and
+		// not the dots': one step for each cell entered.
+		const QPoint at(int(std::floor(run[i].x / 2.0)),
+		                int(std::floor(run[i].y / 4.0)));
+		if (at != dash_cell_) {
+			dash_cell_ = at;
+			dash_on_ = dash_step();
+		}
+		if (!dash_on_) continue;
+		for (int k = 0; k < thick; ++k) {
+			const int px = run[i].x + (flat ? 0 : k - thick / 2);
+			const int py = run[i].y + (flat ? k - thick / 2 : 0);
+			if (px < 0 || py < 0) continue;
+			const int x = px / 2, y = py / 4;
+			if (x >= buf.cols() || y >= buf.rows()) continue;
+			if (clip && !clip->contains(x, y)) continue;
+			Cell &cell = buf.at(x, y);
+			const bool dots = is_dots(cell.ch);
+			if (!dots && cell.ch != QStringLiteral(" ")
+			    && !rule_arms(buf, x, y)) continue;
+			// Unicode numbers the first three rows down the left and then
+			// down the right, and added the fourth row afterwards.
+			static const uchar bit[4][2] = {
+				{ 0x01, 0x08 }, { 0x02, 0x10 }, { 0x04, 0x20 }, { 0x40, 0x80 },
+			};
+			const char16_t had = dots ? cell.ch.at(0).unicode() : char16_t(0x2800);
+			cell.ch = QChar(char16_t(had | bit[py % 4][px % 2]));
+			cell.fg = ink_over(ink, pen.alpha(), cell.bg);
+			if (pen_.widthF() > 1.0) cell.attrs |= Attr::Bold;
+			else if (!dots) cell.attrs &= ~Attrs(Attr::Bold);
+		}
+	}
 }
 
 void CellPaintEngine::stroke_segment(const QPointF &a, const QPointF &b,
@@ -2620,10 +2767,26 @@ void CellPaintEngine::stroke_polyline(const QPolygonF &pts, bool close,
 		add(pts.last(), pts.first());
 	dash_begin(cells);
 
-	for (int i = 0; i + 1 < pts.size(); ++i)
-		stroke_segment(pts[i], pts[i + 1], clip);
+	// DOTS UNLESS IT IS MOSTLY RULES, asked of the whole stroke so that one
+	// outline is drawn one way. A rounded box is four rules with a little
+	// curve at each corner; a series that holds steady for a while is not.
+	double straight = 0.0;
+	const auto rule = [&](const QPointF &a, const QPointF &b) {
+		const double across = std::abs(b.x() - a.x()) / cw,
+		             down = std::abs(b.y() - a.y()) / ch;
+		if (std::min(across, down) < 0.01) straight += std::max(across, down);
+	};
+	for (int i = 0; i + 1 < pts.size(); ++i) rule(pts[i], pts[i + 1]);
 	if (close && pts.size() > 2 && pts.first() != pts.last())
-		stroke_segment(pts.last(), pts.first(), clip);
+		rule(pts.last(), pts.first());
+	const bool dots = cells - straight > cells / 3;
+	const auto draw = [&](const QPointF &a, const QPointF &b) {
+		if (dots) stroke_dots(a, b, clip);
+		else      stroke_segment(a, b, clip);
+	};
+	for (int i = 0; i + 1 < pts.size(); ++i) draw(pts[i], pts[i + 1]);
+	if (close && pts.size() > 2 && pts.first() != pts.last())
+		draw(pts.last(), pts.first());
 }
 
 // The cells a polygon covers, filled with the brush.

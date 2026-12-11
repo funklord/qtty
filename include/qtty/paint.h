@@ -80,11 +80,24 @@ public:
 // application to implement -- painting is the whole contract, and it already
 // knows how. Detected by dynamic_cast for the reason ICellPainted is: a
 // qobject_cast would need Q_INTERFACES and therefore moc in the application.
+//
+// AND ON A TERMINAL THAT SHOWS NO PICTURES IT IS PAINTED IN CELLS, as any
+// widget is. The half-block mosaic a picture becomes there has two pixels to
+// a cell, which is right for a photograph and leaves a plot's axis labels
+// unreadable; painted in cells its curves are dots, eight to a cell, its
+// rules are rules and its text is text. A pixmap it draws is still a mosaic.
 class PixelSurface : public QWidget {
 public:
 	using QWidget::QWidget;
 	~PixelSurface() override;
 };
+
+// Whether a PixelSurface becomes a picture, which is the terminal's answer
+// and so is set where a backend is: exec() and a FrameScheduler do it for
+// every frame. True otherwise, so an application composing frames for a
+// terminal of its own calls this as it calls set_wide_clusters().
+void set_pixel_surfaces(bool pictures);
+bool pixel_surfaces();
 
 // Installs the one filter that lets an ICellPainted widget paint itself.
 // Called by Qtty::setup(); an application never calls it.
@@ -190,6 +203,8 @@ private:
 	// transform is applied once by the caller rather than once per helper.
 	void stroke_segment(const QPointF &a, const QPointF &b,
 	                    const std::optional<QRect> &clip);
+	void stroke_dots(const QPointF &a, const QPointF &b,
+	                 const std::optional<QRect> &clip);
 	void stroke_polyline(const QPolygonF &device_px, bool close,
 	                     const std::optional<QRect> &clip);
 	// A PEN STYLE ON A CELL GRID, by skipping cells. project.md 8.697 for
@@ -209,6 +224,9 @@ private:
 	// using. An empty pattern means solid, which is what a short stroke and
 	// Qt::SolidLine both reduce to, so the step function has one test.
 	double dash_at_ = 0.0;
+	// The cell the dots of a stroke are in, and whether its dash is inked.
+	QPoint dash_cell_{-1, -1};
+	bool dash_on_ = true;
 	QVarLengthArray<int, 6> dash_pattern_;
 	void fill_polygon(const QPolygonF &device_px, bool winding,
 	                  const std::optional<QRect> &clip);

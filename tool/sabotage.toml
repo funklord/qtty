@@ -210,7 +210,7 @@ check = "write_clipboard puts the text out as OSC 52 for selection c"
 [[sabotage]]
 name = "a diagonal segment is dropped as it always was"
 file = "src/render/cell_paint.cpp"
-find = "\t\tstroke_segment(m.p1(), m.p2(), clip);"
+find = "\t\tstroke_dots(m.p1(), m.p2(), clip);"
 into = "\t\treturn;"
 count = 1
 check = "a diagonal line touches a cell in every row"
@@ -282,8 +282,8 @@ check = "an unsupported widget says what it is"
 [[sabotage]]
 name = "a stroke's pen is thrown away again"
 file = "src/render/cell_paint.cpp"
-find = "\t\t\tb.set_glyph(x, y, QStringLiteral(\"\u2500\"));\n\t\t\tb.at(x, y).fg = ink_over(ink, pi.alpha(), b.at(x, y).bg);"
-into = "\t\t\tb.set_glyph(x, y, QStringLiteral(\"\u2500\"));"
+find = "\t\t\t              x == span.second, true)) continue;\n\t\t\tb.at(x, y).fg = readable(ink_over(ink, pi.alpha(), b.at(x, y).bg),\n\t\t\t                         b.at(x, y).bg);"
+into = "\t\t\t              x == span.second, true)) continue;"
 count = 1
 check = "a rule in a colour no role explains carries it"
 
@@ -8897,8 +8897,8 @@ check = "and the cells differ from a capture with the focus already moved, so it
 [[sabotage]]
 name = "a pen's weight stops reaching the diagonal road again"
 file = "src/render/cell_paint.cpp"
-find = "\t\tif (pen_.widthF() > 1.0) cell.attrs |= Attr::Bold;"
-into = "\t\tif (false) cell.attrs |= Attr::Bold;"
+find = "\t\t\tif (pen_.widthF() > 1.0) cell.attrs |= Attr::Bold;\n\t\t\telse if"
+into = "\t\t\tif (false) cell.attrs |= Attr::Bold;\n\t\t\telse if"
 count = 1
 check = "a pen wider than a pixel reaches the cells as weight, on a rule and a diagonal alike, and a hairline carries none"
 
@@ -10269,3 +10269,58 @@ find = "\t\tif (busy_.contains(w)) return false;"
 into = ""
 count = 1
 check = "a style sheet that sets a font is settled with and not argued with until the stack ends"
+
+# A rule that meets another dropped whole, which lost a chart its left axis.
+# 8.797.
+[[sabotage]]
+name = "two rules that meet keep one from being drawn"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\tconst int arms = rule_arms(b, x, y);\n\t\t\tif (!(arms &"
+into = "\t\t\tconst int arms = 0;\n\t\t\tif (!(arms &"
+count = 1
+check = "a chart's axes meet at a corner and its grid lines join them, neither keeping the other from being drawn"
+
+# A curve cut at every grid line it crosses.
+[[sabotage]]
+name = "a curve stops at a grid line"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\tif (!dots && cell.ch != QStringLiteral(\" \")\n\t\t\t    && !rule_arms(buf, x, y)) continue;"
+into = "\t\t\tif (!dots && cell.ch != QStringLiteral(\" \")) continue;"
+count = 1
+check = "two series that cross share the cell and pass over the grid"
+
+# One dot a cell, which is the staircase a curve was.
+[[sabotage]]
+name = "a curve is drawn at one place to a cell"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\tcell.ch = QChar(char16_t(had | bit[py % 4][px % 2]));"
+into = "\t\t\tcell.ch = QChar(char16_t(0x2800 | bit[0][0])); (void)had; (void)bit;"
+count = 1
+check = "and a series moves by a quarter of a row, not by a whole one"
+
+# Every outline in dots, a rounded box's four rules among them.
+[[sabotage]]
+name = "a rounded box is drawn in dots"
+file = "src/render/cell_paint.cpp"
+find = "\tconst bool dots = cells - straight > cells / 3;"
+into = "\tconst bool dots = cells - straight > 0;"
+count = 1
+check = "while a rounded box is still drawn in rules"
+
+# A plot made a mosaic where there are no pictures.
+[[sabotage]]
+name = "a pixel surface is a picture on every terminal"
+file = "src/render/cell_paint.cpp"
+find = "\t\tif (auto *surface = s_pixel_surfaces"
+into = "\t\tif (auto *surface = true"
+count = 1
+check = "and where there are no pictures it is painted in cells instead"
+
+# Braille sent to a console that has none.
+[[sabotage]]
+name = "the Linux console is sent braille"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tplain_dots_ = qgetenv(\"TERM\") == \"linux\";"
+into = "\tplain_dots_ = false;"
+count = 1
+check = "a curve's dots reach a terminal as they are, and the Linux console as marks it has"
