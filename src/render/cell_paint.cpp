@@ -565,6 +565,21 @@ private:
 		return true;                               // consumed
 	}
 
+	// The widget's size in the terminal's pixels: its cells times the cell
+	// the terminal reported. Its own size where none was, or where what was
+	// reported is no cell anybody reads -- the answer comes from outside and
+	// sizes an allocation, so it is believed within four times the grid's.
+	static QSize terminal_pixels(const QSize &grid_px) {
+		const QSize cell = capabilities().cell_px;
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		if (!cell.isValid() || cw <= 0 || ch <= 0
+		    || cell.width() * 4 < cw || cell.width() > 4 * cw
+		    || cell.height() * 4 < ch || cell.height() > 4 * ch)
+			return grid_px;
+		return QSize(qMax(1, qRound(double(grid_px.width()) * cell.width() / cw)),
+		             qMax(1, qRound(double(grid_px.height()) * cell.height() / ch)));
+	}
+
 	bool harvest(QWidget *w, CellPaintDevice *dev) {
 		if (w->width() <= 0 || w->height() <= 0) return true;
 		// CLIPPED BY ITS ANCESTORS, which no tier below can do for it. The
@@ -588,7 +603,16 @@ private:
 		// disabling it left the check green, and was withdrawn rather than
 		// kept as a guard nothing defends.
 		if (vis.isEmpty()) return true;
-		QImage img(w->size(), QImage::Format_ARGB32_Premultiplied);
+		// AT THE TERMINAL'S OWN RESOLUTION, where it has said what its cell
+		// is. Rendered at the widget's size, which is the grid's pixels, a
+		// picture was resampled on the way out to the terminal's cell:
+		// bbq-predictor kept a picture path of its own for its graph rather
+		// than be a PixelSurface, its own rendering at the terminal's cell
+		// being what a surface did not give (8.800). The backend sends a
+		// picture drawn at the terminal's size as it came, told so by
+		// `drawn`.
+		const QSize at = terminal_pixels(w->size());
+		QImage img(at, QImage::Format_ARGB32_Premultiplied);
 		img.fill(Qt::transparent);
 		harvesting_ = true;
 		// WA_WState_InPaintEvent is already set: Qt sets it before sending
@@ -600,7 +624,15 @@ private:
 		// the warning was always there.
 		const bool painting = w->testAttribute(Qt::WA_WState_InPaintEvent);
 		if (painting) w->setAttribute(Qt::WA_WState_InPaintEvent, false);
-		w->render(&img);
+		if (at == w->size()) {
+			w->render(&img);
+		} else {
+			QPainter scaled(&img);
+			scaled.scale(double(at.width()) / w->width(),
+			             double(at.height()) / w->height());
+			w->render(&scaled, QPoint(), QRegion(),
+			          QWidget::DrawWindowBackground | QWidget::DrawChildren);
+		}
 		// Restored, because the nested render clears the attribute on its
 		// own way out and the OUTER paint is still in progress.
 		w->setAttribute(Qt::WA_WState_InPaintEvent, painting);
@@ -667,6 +699,7 @@ private:
 		                             size_t(img.sizeInBytes()));
 		placement.cell_rect = cells;
 		placement.pixmap = QPixmap::fromImage(img);
+		if (at != w->size()) placement.drawn = w->size();
 		placement.has_clip = has_clip;
 		placement.clip = clip;
 		dev->placements.append(placement);

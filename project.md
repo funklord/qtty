@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2638 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
+2639 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63776,3 +63776,14 @@ trial wires it, before being called done.
 Its check first passed against the fault it names, the copies never
 straddling a row; it is set on a row's edge now, where a pixel down changes
 the row, and reddens.
+
+**A `PixelSurface` is harvested at the terminal's own resolution**, where the
+terminal has said what its cell is. bbq-predictor could not make its graph a
+surface, its message says, because `harvest()` rendered at the widget's size,
+which is the grid's pixels, and the backend then resampled the picture to the
+terminal's cell; its graph renders at the terminal's cell itself (its
+section 4.4.2) and would have lost that. `harvest()` now renders through a
+painter scaled to the reported cell and marks the placement `drawn` at the
+grid's size, which `size_for_terminal()` already sends as it came. Where no
+cell was reported, or one more than four times off the grid's, nothing
+changes. So a plot needs no picture code of its own to be sharp.

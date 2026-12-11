@@ -2452,7 +2452,7 @@ standard one draws. These are for one whose content is its own:
 | If your content is | Do this | What happens |
 |---|---|---|
 | **cells** -- a terminal, a hex view, a board | inherit `Qtty::ICellPainted` and implement `paint_cells(CellBuffer &, const QRect &cells)` | you are handed the frame and your own rectangle in it, and you write glyphs and attributes straight in |
-| **pixels** -- a plot, a meter, a still | inherit `Qtty::PixelSurface` and paint with `QPainter` as you always would | a picture on a terminal that shows them, with your cell geometry; painted in cells on one that does not |
+| **pixels** -- a plot, a meter, a still | inherit `Qtty::PixelSurface` and paint with `QPainter` as you always would | a picture on a terminal that shows them, with your cell geometry and at the terminal's own resolution; painted in cells on one that does not |
 
 Both are inert in a GUI build: `PixelSurface` is an ordinary `QWidget`
 there and `paint_cells()` is never called, so the same class serves

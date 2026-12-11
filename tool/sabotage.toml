@@ -10517,3 +10517,13 @@ find = "\tif (last_row_ >= 0 && clip == last_clip_"
 into = "\tif (last_row_ >= 0 && clip_cells() == last_clip_"
 count = 1
 check = "and its copies a pixel above and below share its row"
+
+# A surface harvested in the grid's pixels and resampled on the way out.
+# 8.800.
+[[sabotage]]
+name = "a surface is harvested at the grid's size"
+file = "src/render/cell_paint.cpp"
+find = "\t\tconst QSize at = terminal_pixels(w->size());"
+into = "\t\tconst QSize at = w->size();"
+count = 1
+check = "a pixel surface is harvested at the cell the terminal reported, and says the grid's size it stands for"

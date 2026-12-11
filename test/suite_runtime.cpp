@@ -119,6 +119,20 @@ int suite_runtime() {
 		// session is what exec() is.
 		Capabilities seen;
 		bool asked_during = false;
+		// A plot harvested while the terminal says its cell is 7x13: drawn
+		// at those pixels, and saying it stands for the grid's (8.800).
+		struct Swatch : Qtty::PixelSurface {
+			using Qtty::PixelSurface::PixelSurface;
+			void paintEvent(QPaintEvent *) override {
+				QPainter(this).fillRect(rect(), QColor(200, 30, 40));
+			}
+		};
+		QWidget plot_host;
+		plot_host.setAttribute(Qt::WA_DontShowOnScreen);
+		auto *swatch = new Swatch(&plot_host);
+		swatch->setGeometry(0, 0, cw * 4, ch * 2);
+		plot_host.resize(cw * 6, ch * 3);
+		QSize harvested_px, harvested_drawn;
 		QTimer quitter;
 		quitter.setInterval(10);
 		Capabilities after_move;
@@ -129,6 +143,20 @@ int suite_runtime() {
 				seen = Qtty::capabilities();
 				cells_seen = Qtty::terminal_cells();
 				asked_during = true;
+				{
+					plot_host.show();
+					QCoreApplication::processEvents();
+					const bool pictures = Qtty::pixel_surfaces();
+					Qtty::set_pixel_surfaces(true);
+					Qtty::CellBuffer b(6, 3);
+					Qtty::render_once(plot_host, b);
+					Qtty::set_pixel_surfaces(pictures);
+					plot_host.hide();
+					if (b.images.size() == 1) {
+						harvested_px = b.images[0].pixmap.size();
+						harvested_drawn = b.images[0].drawn_px();
+					}
+				}
 				// The terminal's font changes under the running program.
 				backend.cell = QSize(8, 16);
 				// And the user drags the window wider.
@@ -156,6 +184,13 @@ int suite_runtime() {
 		// ITerminalBackend, and the convenience exec() builds its backend
 		// internally -- so every field on that struct was declared and
 		// unreachable from the seat an application sits in.
+		printf("info: a 4x2-cell surface harvested as %dx%d, drawn for %dx%d\n",
+		       harvested_px.width(), harvested_px.height(),
+		       harvested_drawn.width(), harvested_drawn.height());
+		CHECK(harvested_px == QSize(4 * 7, 2 * 13)
+		      && harvested_drawn == QSize(4 * cw, 2 * ch),
+		      "a pixel surface is harvested at the cell the terminal"
+		      " reported, and says the grid's size it stands for");
 		CHECK(asked_during && seen.cell_px == QSize(7, 13)
 		      && seen.background_known && seen.background == QColor(1, 2, 3),
 		      "an application can read the negotiated capabilities during a run");
