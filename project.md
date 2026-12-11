@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2634 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
+2635 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63738,3 +63738,11 @@ pixels wide, a whole red cell on top of the braille; the hour labels and the
 orange `grill` rule below the plot missing; labels cut or under fills, `8 C`
 and `CEST` and `100% rai`; and inks chosen for a pixel ground below 4.5:1 in
 cells, which its text graph lifts. It keeps `text_graph.cpp` until these go.
+
+**A mark in a plot is dots.** A fill under half a cell both ways -- a
+sample's square, a point of a scatter -- went to `fill_bar()` as a short bar
+and came out a whole cell of its colour, sitting on the braille of the curve
+it marks: bbq-predictor's observed readings read as a row of red blocks. It
+is drawn as the curve is now, its own height of dots along a line through
+its middle, so a mark on a curve is one more dot of it, bold as the curve is
+where the mark is more than a pixel tall.

@@ -1878,7 +1878,23 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 	}
 	// A plot's own bar, opaque and of a colour that is not a surface's.
 	if (fine_fills_ && f.cell.bg.kind() != Color::Default) {
-		fill_bar(xf_.mapRect(rn).translated(dev_->origin), f.cell, clip);
+		const QRectF m = xf_.mapRect(rn).translated(dev_->origin);
+		// A MARK IN A PLOT IS DOTS. A fill under half a cell both ways -- a
+		// sample's square, a point of a scatter -- cannot stand for the cell it
+		// is in, and a whole cell of its colour sat on the curve it marks:
+		// bbq-predictor's observed readings read as a row of red blocks over
+		// their own braille (8.800). It is drawn as the curve is, in dots, its
+		// own size of them, along a line through its middle.
+		if (m.width() * 2 < GridMetrics::cw() && m.height() * 2 < GridMetrics::ch()) {
+			const QPen had = pen_;
+			pen_ = QPen(brush_colour(brush_), qMax(1.0, m.height()));
+			dash_begin(0);
+			stroke_dots(QPointF(m.left(), m.center().y()),
+			            QPointF(m.right(), m.center().y()), clip);
+			pen_ = had;
+			return;
+		}
+		fill_bar(m, f.cell, clip);
 		return;
 	}
 	if (!thin) { dev_->buffer().fill(c, f.cell); return; }

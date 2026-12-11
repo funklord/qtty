@@ -3288,6 +3288,8 @@ int suite_render(bool record) {
 					p.setPen(QColor(200, 200, 200));
 					p.drawText(QPointF(cw * 2, ch * 7 - 5), QStringLiteral("ab"));
 					p.fillRect(QRectF(0, ch * 6 + 3, cw * 20, 5), QColor(0, 160, 0));
+					// A sample's mark, four pixels square on an empty cell.
+					p.fillRect(QRectF(cw * 15 + 3, ch * 3 + 7, 4, 4), QColor(200, 0, 0));
 				}
 			};
 			QWidget board;
@@ -3327,6 +3329,11 @@ int suite_render(bool record) {
 			      && c.at(10, 6).bg.kind() == Qtty::Color::Rgb,
 			      "a bar under half its row leaves a label in that row,"
 			      " and is drawn beside it");
+			check(g(15, 3) > 0x2800 && g(15, 3) <= 0x28ff
+			      && c.at(15, 3).bg.kind() == Qtty::Color::Default
+			      && c.at(15, 3).fg.kind() == Qtty::Color::Rgb,
+			      "a mark under half a cell both ways is dots in its colour,"
+			      " not a cell of it");
 		}
 
 		// The key is content-addressed. One taken from the widget would tell

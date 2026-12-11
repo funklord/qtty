@@ -10480,3 +10480,12 @@ find = "\t\t\tif (slight && cell.ch != QStringLiteral(\" \") && !bar_end(cell))"
 into = "\t\t\tif (false)"
 count = 1
 check = "a bar under half its row leaves a label in that row, and is drawn beside it"
+
+# A sample's mark a whole cell of its colour again. 8.800.
+[[sabotage]]
+name = "a mark in a plot is a cell"
+file = "src/render/cell_paint.cpp"
+find = "\t\tif (m.width() * 2 < GridMetrics::cw() && m.height() * 2 < GridMetrics::ch()) {"
+into = "\t\tif (false) {"
+count = 1
+check = "a mark under half a cell both ways is dots in its colour, not a cell of it"
