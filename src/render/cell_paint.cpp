@@ -755,7 +755,7 @@ void CellPaintEngine::updateState(const QPaintEngineState &s) {
 // the other way loses that drawing. A fill erring outward colours cells it
 // drew NOTHING in. More is safe on this side and unsafe on that one because
 // the rule is about the application's drawing, not about the direction.
-std::optional<QRect> CellPaintEngine::clip_cells() const {
+std::optional<QRect> CellPaintEngine::clip_cells(bool painters) const {
 	// Outward, which is the whole of why this does not reuse to_cells(): a
 	// cell is atomic, so a clip covering part of one either admits that cell
 	// or loses content that was inside it. to_cells() rounds each edge to the
@@ -798,7 +798,7 @@ std::optional<QRect> CellPaintEngine::clip_cells() const {
 	if (!sys.isEmpty()) clip = outward(QRectF(sys.boundingRect()));
 
 	const QPainter *p = painter();
-	if (p && p->hasClipping()) {
+	if (painters && p && p->hasClipping()) {
 		const QRect user = outward(xf_.mapRect(p->clipBoundingRect()));
 		clip = clip ? clip->intersected(user) : user;
 	}
@@ -967,7 +967,20 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 	// text reached the cells as ordinary characters and struck text was
 	// indistinguishable from plain.
 	if (ti.font().strikeOut()) a |= Attr::Strike;
-	const std::optional<QRect> clip = clip_cells();
+	std::optional<QRect> clip = clip_cells();
+	// IN A PLOT A LABEL IS NOT CUT BY ITS OWN CLIP. A plot sets one hugging
+	// each label in pixels, and a label is narrower in pixels than in cells
+	// wherever its font is smaller than the grid's or proportional, so the
+	// clip took its last letters: bbq-predictor's `100% rai`, `14:0`,
+	// `bias-correcte` (8.800). It fits in pixels, so it was meant to be
+	// seen whole -- lay_line()'s rule -- and the widget's own bounds, the
+	// system clip, still hold it: that is the clip that keeps one widget's
+	// text out of the next.
+	const bool own_clip = fine_fills_ && clip && !clip->isEmpty()
+	    && q.x() > clip->left() * GridMetrics::cw() - GridMetrics::cw() / 2.0
+	    && q.x() + ti.width() < (clip->right() + 1) * GridMetrics::cw()
+	                            + GridMetrics::cw() / 2.0;
+	if (own_clip) clip = clip_cells(false);
 	if (clip && (clip->isEmpty() || row < clip->top() || row > clip->bottom())) return;
 	QString text = ti.text();
 	// A RIGHT-TO-LEFT RUN IS PLACED REVERSED, which is the Unicode
@@ -1054,13 +1067,28 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 	// The same text drawn again over itself -- a field's selection, above --
 	// is a second line on the first one's cells, not more of it.
 	const qreal run_end = q.x() + ti.width();
+	bool over_itself = false;
 	for (const TextRun &r : std::as_const(line_))
 		if (qMin(run_end, r.end) - qMax(q.x(), r.x) > GridMetrics::cw() / 2.0) {
 			line_.clear();
+			over_itself = true;
 			break;
 		}
-	if (same_line && q.x() > last_x_ && col < last_end_col_)
+	// AND NOT PUSHED ALONG WHEN IT IS DRAWN OVER ITSELF. A run lying on one
+	// already drawn is a second line on its cells, as the loop above says,
+	// so it does not continue it either: a label drawn eight times a pixel
+	// apart for a halo, then once in its colour, had seven copies pushed to
+	// after its end, where they wrote over whatever stood there (8.800).
+	if (same_line && !over_itself && q.x() > last_x_ && col < last_end_col_)
 		col = last_end_col_;
+	// Pulled back where the widget's edge would cut what its own clip let
+	// through, as lay_line() pulls back a line.
+	if (own_clip) {
+		const int right = clip ? clip->right() + 1 : dev_->buffer().cols();
+		const int left = clip ? clip->left() : 0;
+		const int cells = text_cells(text);
+		if (col + cells > right) col = qMax(left, right - cells);
+	}
 	// The pen carries the state as well as the colour. Qt paints a disabled
 	// widget with the palette's Disabled group, and text_style_for() now
 	// recognises that group and answers with the role's ordinary colour plus

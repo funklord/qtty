@@ -26,7 +26,7 @@
 # anchor and is unaffected.
 name = "text runs at the same origin are consecutive"
 file = "src/render/cell_paint.cpp"
-find = "\tif (same_line && q.x() > last_x_ && col < last_end_col_)"
+find = "\tif (same_line && !over_itself && q.x() > last_x_ && col < last_end_col_)"
 into = "\tif (row == last_row_ && q.x() >= last_x_ && col < last_end_col_)"
 count = 1
 check = "selecting a field's text does not draw it twice"
@@ -34,7 +34,7 @@ check = "selecting a field's text does not draw it twice"
 [[sabotage]]
 name = "no wide-cluster overlap guard at all"
 file = "src/render/cell_paint.cpp"
-find = "\tif (same_line && q.x() > last_x_ && col < last_end_col_)"
+find = "\tif (same_line && !over_itself && q.x() > last_x_ && col < last_end_col_)"
 into = "\tif (false && same_line && q.x() > last_x_ && col < last_end_col_)"
 count = 1
 check = "a line edit keeps every one of them"
@@ -10489,3 +10489,21 @@ find = "\t\tif (m.width() * 2 < GridMetrics::cw() && m.height() * 2 < GridMetric
 into = "\t\tif (false) {"
 count = 1
 check = "a mark under half a cell both ways is dots in its colour, not a cell of it"
+
+# A plot's label cut by the clip it was given. 8.800.
+[[sabotage]]
+name = "a plot's label is cut by its own clip"
+file = "src/render/cell_paint.cpp"
+find = "\tif (own_clip) clip = clip_cells(false);"
+into = "\t;"
+count = 1
+check = "a label a plot clips to its own size in pixels is drawn whole"
+
+# A halo's copies pushed past the label. 8.800.
+[[sabotage]]
+name = "a run drawn over itself is pushed along"
+file = "src/render/cell_paint.cpp"
+find = "\tif (same_line && !over_itself && q.x() > last_x_ && col < last_end_col_)"
+into = "\tif (same_line && q.x() > last_x_ && col < last_end_col_)"
+count = 1
+check = "and one drawn over itself for a halo leaves what stands after it"

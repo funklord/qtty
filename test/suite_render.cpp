@@ -3336,6 +3336,58 @@ int suite_render(bool record) {
 			      " not a cell of it");
 		}
 
+		// A plot's labels, which it clips to their own size in pixels and
+		// draws in a font smaller than the grid's: the clip took their last
+		// letters (8.800). And a label drawn over itself for a halo, whose
+		// copies were pushed past its end and wrote over what stood there.
+		{
+			struct Labels : Qtty::PixelSurface {
+				using Qtty::PixelSurface::PixelSurface;
+				void paintEvent(QPaintEvent *) override {
+					const double cw = GridMetrics::cw(), ch = GridMetrics::ch();
+					QPainter p(this);
+					QFont small = p.font();
+					small.setPixelSize(qMax(6, int(ch * 0.55)));
+					p.setFont(small);
+					p.setPen(QColor(200, 200, 200));
+					const QString label = QStringLiteral("100% rain");
+					const double wide = QFontMetricsF(small).horizontalAdvance(label);
+					p.save();
+					p.setClipRect(QRectF(cw * 2, 0, wide, ch));
+					p.drawText(QPointF(cw * 2, ch - 5), label);
+					p.restore();
+					// A glyph standing right after where the halo's label ends.
+					p.drawText(QPointF(cw * 7, ch * 2 - 5), QStringLiteral("Z"));
+					p.setPen(QColor(20, 20, 20));
+					for (int d = 1; d <= 3; ++d)
+						p.drawText(QPointF(cw * 4 + d, ch * 2 - 5), QStringLiteral("abc"));
+					p.setPen(QColor(150, 120, 200));
+					p.drawText(QPointF(cw * 4, ch * 2 - 5), QStringLiteral("abc"));
+				}
+			};
+			QWidget board;
+			board.setAttribute(Qt::WA_DontShowOnScreen);
+			auto *labels = new Labels(&board);
+			labels->setGeometry(0, 0, GridMetrics::cw() * 12, GridMetrics::ch() * 3);
+			board.resize(GridMetrics::cells(20, 3));
+			board.show();
+			QCoreApplication::processEvents();
+			Qtty::set_pixel_surfaces(false);
+			Qtty::CellBuffer c(20, 3);
+			Qtty::render_once(board, c);
+			Qtty::set_pixel_surfaces(true);
+			printf("info: labels in cells:\n%s", qPrintable(c.to_text()));
+			const QStringList rows = c.to_text().split(QLatin1Char('\n'));
+			const auto check = [&r](bool ok, const char *what) {
+				printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
+				if (!ok) ++r;
+			};
+			check(rows.size() > 1 && rows[0].contains(QStringLiteral("100% rain")),
+			      "a label a plot clips to its own size in pixels is drawn whole");
+			check(rows.size() > 1 && rows[1].mid(4, 4) == QStringLiteral("abcZ"),
+			      "and one drawn over itself for a halo leaves what stands after it");
+		}
+
 		// The key is content-addressed. One taken from the widget would tell
 		// the kitty tier the image had not changed and it would keep showing
 		// the first frame; a fresh key every time would re-upload an

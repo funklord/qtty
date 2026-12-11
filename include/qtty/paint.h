@@ -183,7 +183,10 @@ private:
 	// The painter's clip in cells, invalid when there is none. design.md
 	// section 5.4 declares updateState() as `pen/brush/font/clip -> Attrs`;
 	// clip was the one of those four that was not implemented.
-	std::optional<QRect> clip_cells() const;
+	// `painters` false leaves the painter's own clip out and keeps the
+	// system clip, which is the widget's bounds: drawTextItem() asks for
+	// that for a label in a plot.
+	std::optional<QRect> clip_cells(bool painters = true) const;
 	bool is_thin(const QRectF &) const;
 	void fill_rectf(const QRectF &, bool outline_only = false);
 	void box(const QRect &cells, const std::optional<QRect> &clip = std::nullopt);

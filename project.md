@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2635 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
+2637 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63746,3 +63746,20 @@ it marks: bbq-predictor's observed readings read as a row of red blocks. It
 is drawn as the curve is now, its own height of dots along a line through
 its middle, so a mark on a curve is one more dot of it, bold as the curve is
 where the mark is more than a pixel tall.
+
+**In a plot a label is not cut by its own clip.** bbq-predictor clips each
+label to its own size in pixels and draws it in a font smaller than the
+grid's, so in cells, where every character is a cell, the clip took the last
+letters: `100% rai`, `14:0`, `bias-correcte`. A label that fits its clip in
+pixels was meant to be seen whole, which is `lay_line()`'s rule for a line
+with right-to-left text in it; in a plot the painter's clip now gives way to
+the system clip, the widget's bounds, which is the one that keeps one
+widget's text out of the next, and a label the widget's edge would cut is
+pulled back inside it. Outside a plot nothing changes.
+
+**And a run drawn over itself is not pushed along.** The rule that starts a
+run where the one before it ended, made for wide clusters, read the copies of
+a halo -- the label drawn eight times a pixel apart, then in its colour -- as
+continuations, and wrote seven of them after the label's end, over whatever
+stood there. A run lying on one already drawn now starts where it is, which
+is what the loop that notices the overlap already said.
