@@ -2,6 +2,7 @@
 // FrameScheduler (section 5.4 steps 1-4, simplified per section 16.1 F9: full render + diff
 // beats damage tracking at these sizes).
 #include "qtty/runtime.h"
+#include "../render/root_paint.h"
 #include "handover.h"
 #include "qtty/windows.h"
 #include "qtty/grid.h"
@@ -1141,6 +1142,7 @@ void Compositor::compose(CellBuffer &out) {
 	CellPaintDevice dev(out);
 	auto draw = [&](QWidget *w, QPoint at) {
 		dev.origin = at;
+		const RootPrerender root(w);           // a window that is a surface
 		QPainter p(&dev);
 		w->render(&p, QPoint(), QRegion(),
 		          QWidget::RenderFlags(QWidget::DrawWindowBackground | QWidget::DrawChildren));

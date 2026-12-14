@@ -3492,6 +3492,46 @@ int suite_graphics() {
 			Qtty::release_terminal(&t);
 		}
 
+		{
+			// THE WINDOW ITSELF A SURFACE (root_paint.h): Qt will not render
+			// a widget again from inside its own render, so one that was the
+			// window harvested a transparent picture. An emulator's screen
+			// opened as a window of its own is that case.
+			Terminal t;
+			t.caps.color = Qtty::Capabilities::Xterm256;
+			Qtty::take_terminal(&t);
+			qputenv("TERM", "xterm-256color");
+			Painted top;
+			top.setAttribute(Qt::WA_DontShowOnScreen);
+			top.paint = halves(Qt::red, Qt::blue);
+			top.resize(GridMetrics::cells(2, 1));
+			top.show();
+			QCoreApplication::processEvents();
+			Qtty::CellBuffer tb(2, 1);
+			Qtty::render_once(top, tb);
+			CHECK(tb.at(0, 0).ch == QString(QChar(0x2580))
+			          && tb.at(0, 0).fg == Qtty::Color::indexed(196),
+			      "a raster widget that is the window itself is drawn, not"
+			      " left blank");
+			Qtty::set_pixel_surfaces(true);
+			Painted pic;
+			pic.setAttribute(Qt::WA_DontShowOnScreen);
+			pic.paint = halves(Qt::red, Qt::red);
+			pic.set_tier(Tier::Picture);
+			pic.resize(GridMetrics::cells(2, 1));
+			pic.show();
+			QCoreApplication::processEvents();
+			Qtty::CellBuffer pb(2, 1);
+			QVector<Qtty::CellImage> placed;
+			Qtty::render_once(pic, pb, &placed);
+			CHECK(placed.size() == 1
+			          && qRed(placed[0].pixmap.toImage().pixel(1, 1)) > 200,
+			      "and a pixel surface that is the window is a picture of what"
+			      " it painted, not a transparent one");
+			Qtty::set_pixel_surfaces(false);
+			Qtty::release_terminal(&t);
+		}
+
 		qputenv("TERM", term);
 		if (term.isNull()) qunsetenv("TERM");
 		Qtty::set_pixel_surfaces(pictures);

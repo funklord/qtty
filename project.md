@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2696 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2698 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64061,4 +64061,26 @@ typed.
 
 Checks: three decode rows, one query-and-scan row and two wire rows (the
 level set and reset, and not set for kitty or a silent terminal).
+
+### 8.806 A pixel surface that is the window itself (2026-12-14)
+
+**A PixelSurface or RasterWidget that was the top-level window drew
+nothing**, found by running a RasterWidget as its own window in a real
+xterm: a blank screen. Measured in the harness: a 4x2 PixelSurface window
+filled red harvested a placement whose pixels were all 0. The harvest
+renders the surface into an image from inside its own paint event, and Qt
+does not render a widget again from inside its own render() with a painter.
+A child is not the widget being rendered, which is why every test (all of
+them children) passed. hull's Screen action opens its game as a window of
+its own, which is this case.
+
+**Fixed by painting the root ahead of the frame** (`src/render/root_paint.h`):
+`render_once()` and the compositor's per-window draw construct a
+`RootPrerender` around the window's render. For a window that is a surface,
+it paints the window into an image at the terminal's resolution while no
+frame is active, and the harvest takes that image. Any other window costs
+one dynamic_cast.
+
+Checks: two rows in suite_graphics (a raster window drawn; a surface
+window's picture has its pixels) and one sabotage entry.
 

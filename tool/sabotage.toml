@@ -10776,3 +10776,12 @@ find = "\t\tif (g_mok_wanted) fputs(kMokOff, stdout);\n"
 into = ""
 count = 1
 check = "a terminal answering XTQMODKEYS and not the kitty query gets modifyOtherKeys 2, and its own value back on the way out"
+
+# A pixel surface that is the window itself (root_paint.h).
+[[sabotage]]
+name = "root surface: not painted ahead of the frame"
+file = "src/runtime/application.cpp"
+find = "\tconst RootPrerender root(&win);            // a window that is a surface\n"
+into = ""
+count = 1
+check = "a raster widget that is the window itself is drawn, not left blank"

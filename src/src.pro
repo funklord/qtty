@@ -36,6 +36,7 @@ HEADERS += \
     backend/ansi/scroll_settle.h \
     graphics/kitty_diacritics.h \
     render/content_hash.h \
+    render/root_paint.h \
 
 SOURCES += \
     core/bidi.cpp \

@@ -1,6 +1,7 @@
 // src/runtime/application.cpp -- L6 entry points (section 5.6), wired to the real
 // section 5 architecture: AnsiBackend -> InputRouter -> Compositor -> FrameScheduler.
 #include "qtty/application.h"
+#include "../render/root_paint.h"
 #include "terminal_owner.h"
 #include "late_font.h"
 #include <QPointer>
@@ -1045,6 +1046,7 @@ void setup(QApplication &app) {
 }
 
 void render_once(QWidget &win, CellBuffer &buf, QVector<CellImage> *placements) {
+	const RootPrerender root(&win);            // a window that is a surface
 	CellPaintDevice dev(buf);
 	QPainter p(&dev);
 	win.render(&p, QPoint(), QRegion(),

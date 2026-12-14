@@ -2,6 +2,8 @@
 #include "qtty/paint.h"
 #include "qtty/application.h"
 #include "qtty/raster_widget.h"
+#include "root_paint.h"
+#include <QPointer>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -321,6 +323,7 @@ static int bar_end(const Cell &cell);
 static bool s_pixel_surfaces = true;
 
 class CellPaintFilter : public QObject {
+	friend class RootPrerender;                 // terminal_pixels()
 public:
 	bool eventFilter(QObject *o, QEvent *e) override {
 		if (e->type() != QEvent::Paint) return false;
@@ -599,6 +602,8 @@ private:
 	// The widget painted into an image of its own size, as harvest() paints
 	// one and with the same care for the paint attribute.
 	QImage render_plain(QWidget *w) {
+		const QImage root = prerendered(w, w->size());
+		if (!root.isNull()) return root;
 		QImage img(w->size().expandedTo(QSize(1, 1)),
 		           QImage::Format_ARGB32_Premultiplied);
 		img.fill(Qt::transparent);
@@ -663,7 +668,11 @@ private:
 		// the warning was always there.
 		const bool painting = w->testAttribute(Qt::WA_WState_InPaintEvent);
 		if (painting) w->setAttribute(Qt::WA_WState_InPaintEvent, false);
-		if (at == w->size()) {
+		const QImage root = prerendered(w, at);
+		if (!root.isNull()) {
+			QPainter copy(&img);
+			copy.drawImage(0, 0, root);
+		} else if (at == w->size()) {
 			w->render(&img);
 		} else {
 			QPainter scaled(&img);
@@ -745,6 +754,49 @@ private:
 		return true;                               // consumed: no Channel B pass
 	}
 };
+
+// root_paint.h says why. One root at a time: the frame loop draws its
+// windows one after another, never one inside another.
+static QPointer<QWidget> s_root;
+static QImage s_root_image;
+
+RootPrerender::RootPrerender(QWidget *root) {
+	s_root = nullptr;
+	s_root_image = QImage();
+	if (!root || !dynamic_cast<PixelSurface *>(root)) return;
+	if (root->width() <= 0 || root->height() <= 0) return;
+	if (!dynamic_cast<RasterWidget *>(root) && !s_pixel_surfaces) return;
+	// At the terminal's resolution where it said what that is, as harvest()
+	// renders; a cell tier scales it down again.
+	const QSize at = CellPaintFilter::terminal_pixels(root->size());
+	QImage img(at, QImage::Format_ARGB32_Premultiplied);
+	img.fill(Qt::transparent);
+	// Painted as on a desktop: no frame is being drawn while this runs, so
+	// the paint filter must not think one is.
+	CellPaintDevice *const outer = s_active;
+	s_active = nullptr;
+	{
+		QPainter p(&img);
+		p.scale(double(at.width()) / root->width(),
+		        double(at.height()) / root->height());
+		root->render(&p, QPoint(), QRegion(),
+		             QWidget::DrawWindowBackground | QWidget::DrawChildren);
+	}
+	s_active = outer;
+	s_root = root;
+	s_root_image = img;
+}
+
+RootPrerender::~RootPrerender() {
+	s_root = nullptr;
+	s_root_image = QImage();
+}
+
+QImage prerendered(const QWidget *w, const QSize &size) {
+	if (!w || w != s_root || s_root_image.isNull()) return QImage();
+	if (s_root_image.size() == size) return s_root_image;
+	return s_root_image.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+}
 
 PixelSurface::~PixelSurface() = default;
 void set_pixel_surfaces(bool pictures) { s_pixel_surfaces = pictures; }
