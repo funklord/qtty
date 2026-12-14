@@ -2607,7 +2607,8 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	// they keep. A view, an editor and an application's own widget may mean
 	// something by it, and are asked first as ever.
 	if (page_keys_ignore_ctrl(target) && step_tab()) return;
-	QKeyEvent press(QEvent::KeyPress, k.qt_key, mods, text, k.auto_repeat);
+	QKeyEvent press(QEvent::KeyPress, k.qt_key, mods, k.native_scan_code, 0, 0,
+	                text, k.auto_repeat);
 	QApplication::sendEvent(target, &press);
 	if (!alive) return;
 	// Terminals have no key-release; fabricate one immediately (section 5.5)
@@ -2619,7 +2620,8 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	if (releases_on_ && k.qt_key != 0 && wants_key_releases(target)) {
 		held_.insert(k.qt_key, target);
 	} else {
-		QKeyEvent release(QEvent::KeyRelease, k.qt_key, mods, text);
+		QKeyEvent release(QEvent::KeyRelease, k.qt_key, mods, k.native_scan_code,
+		                  0, 0, text);
 		QApplication::sendEvent(target, &release);
 		if (!alive) return;
 	}
@@ -2979,7 +2981,8 @@ void InputRouter::on_key(const KeyEvent &k) {
 		held_.erase(it);
 		if (to) {
 			QKeyEvent up(QEvent::KeyRelease, k.qt_key,
-			             qt_modifiers(k.ctrl, k.alt, k.shift));
+			             qt_modifiers(k.ctrl, k.alt, k.shift),
+			             k.native_scan_code, 0, 0);
 			QApplication::sendEvent(to, &up);
 		}
 		if (frame_requested) frame_requested();

@@ -702,6 +702,19 @@ there and then, because the real release will not reach this program.
   up release still follows each press, so a widget that asks must still
   work without them. A held key then looks like a tap followed by the
   terminal's own autorepeat.
+- **Or let `Qtty::KeyboardState` keep the set** (`<qtty/keyboard.h>`):
+  `KeyboardState keys(view)` asks for releases on `view`, and
+  `keys.is_down(Qt::Key_Left)`, `is_down_at(scan)` and `keys_down()`
+  say what is held now, with `pressed` and `released` signals. On a
+  terminal with no releases a key stays down `hold_first()` ms from its
+  press and `hold_repeat()` ms past each repeat the terminal sends
+  (`set_hold()`, 550 and 150 by default), and `releases_real()` says
+  which kind you have. On a desktop it is the desktop's own releases.
+- **Keys have places as well as names.** `QKeyEvent::nativeScanCode()`
+  is the X key code a desktop gives, on a terminal too where it speaks
+  the kitty protocol: the key's position in the US layout, so WASD read
+  by place is WASD on an AZERTY keyboard. 0 where the terminal did not
+  say.
 - **Which one it is getting** is `qApp->property("qtty.key_releases_active")`:
   true while the widget the keys go to receives real releases, false or
   unset otherwise. It is current before each key is delivered, so a widget

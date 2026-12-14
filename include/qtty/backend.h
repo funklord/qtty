@@ -142,6 +142,10 @@ enum class CursorShape { Block, Underline, Bar, Hidden };
 struct KeyEvent {
 	int qt_key = 0; QString text; bool ctrl = false, alt = false, shift = false;
 	bool release = false, auto_repeat = false;
+	// Where the key is: the X key code a desktop gives in
+	// QKeyEvent::nativeScanCode(), 0 where the terminal did not say
+	// (src/backend/ansi/key_codes.h).
+	quint32 native_scan_code = 0;
 };
 // The modifiers are spelled as KeyEvent spells them, and they are here for the
 // same reason they are there: a widget cannot tell an extend-select from a

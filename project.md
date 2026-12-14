@@ -18,6 +18,10 @@ open, and how to work in the tree. Where design.md holds the detail, this
 document states the substance in a sentence or two and cites the section
 number rather than restating it.
 
+**Which terminal standards qtty speaks, and which beerssh does, is
+`doc/terminal-standards.md`**, one table kept identical in both trees
+(8.804).
+
 ## 0a. State
 
 **Folded 2026-11-24.** `make check` and its arms pass when run from a real
@@ -84,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2680 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2690 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63970,4 +63974,57 @@ ladder on linux and vt100, the dither and its override, the tier override,
 the picture and its cap, the frame cap), and six sabotage entries, each
 reddening its row. Looked at by eye too: a 256x256
 icon through nine tier and depth pairs, rasterised to PNG.
+
+### 8.804 Keyboard scanning, and the table of terminal standards (2026-12-14)
+
+**Asked by the holder**: whether a newer standard exists for capturing the
+whole keyboard, and if so to implement it (and tell beerssh), or else to
+make one; to step the keyboard down gracefully; and for qtty and beerssh to
+keep the same table of every terminal standard. **No newer standard
+exists** (searched 2026-12-14, and beerssh knows of none either). The kitty
+keyboard protocol is the one being adopted; Windows Terminal took it in
+1.25. win32-input-mode (`CSI ? 9001 h`) is the only protocol that carries
+hardware scan codes, and only ConPTY speaks it. **So no new standard was
+made.** Kitty's five flags already give press, repeat and release, every
+key including the modifiers, typed text, and each key's place in the US
+layout. A sixth protocol nobody implements would serve no terminal.
+
+**qtty now asks for all five flags (31)** while a widget asks for releases,
+where it had asked for 27. Flag 4's base-layout key, the third sub-field of
+the key code, becomes the KeyEvent's `native_scan_code` and
+`QKeyEvent::nativeScanCode()`, as the X key code (evdev + 8) that an X11 or
+Wayland desktop reports. So a program reading keys by place reads one number
+on both (`src/backend/ansi/key_codes.h`). Where no base is sent, the key's
+own code stands in: that is right on a US layout, and it is what beerssh
+sends today, beerssh's encoder sending the shifted key but not the base yet
+(its backlog). Keys with no character get their one place (Up is 111).
+**The protocol's own codes, 57344 up, are delivered** where they were
+dropped: keypad digits as digits with their text, the modifier keys as
+`Key_Shift`, `Key_Control` and so on, and the media keys and F13 up. Flag 8,
+which sends them, is on only while a widget asks.
+
+**`Qtty::KeyboardState(QWidget *)`** is the keyboard-scanning class hull
+asked for once the holder narrowed the scope. It provides is_down(key),
+is_down_at(scan), keys_down() and the pressed and released signals.
+releases_real() reads the router's `"qtty.key_releases_active"` where the
+router has published it, and otherwise whether a terminal is driving. **The
+step down where releases are made up**: a key is held hold_first() ms
+(550) from its press and hold_repeat() ms (150) past each repeat the
+terminal sends, which are hull's measured numbers. The made-up release is
+ignored, and set_hold(0, 0) gives the raw presses. A key is let go when the
+focus leaves or the widget hides. **Rejected:** inferring real releases
+from the first autorepeat, which arrives only after a hold.
+
+**The table is `doc/terminal-standards.md`**, kept byte-identical with
+beerssh's. beerssh wrote it (its 022e9ec) and filled qtty's column from
+qtty's code; qtty took its latest copy, corrected the kitty keyboard row,
+and added rows for flags 1, 2, 4, 8 and 16, win32-input-mode, and kitty
+graphics a=q and o=z, with beerssh's cells for them left `unknown`. Each
+tree edits only its own column. A change goes whole to the other tree's
+inbox, and the receiver commits it verbatim with its next change.
+
+Checks: five decode rows in suite_backend (a modifier key, AZERTY's a at
+Q's place, no base, Up, keypad 5, right Control's release) and four
+KeyboardState rows in suite_router (real releases, autorepeat, the hold
+expiring, focus loss).
 

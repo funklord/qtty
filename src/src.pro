@@ -26,6 +26,8 @@ HEADERS += \
     ../include/qtty/drag.h \
     ../include/qtty/windows.h \
     ../include/qtty/raster_widget.h \
+    ../include/qtty/keyboard.h \
+    backend/ansi/key_codes.h \
     qt_compat.h \
     standard_icons.h \
     core/bidi.h \
@@ -45,6 +47,7 @@ SOURCES += \
     widget/cell_item_delegate.cpp \
     widget/raster_widget.cpp \
     runtime/input_router.cpp \
+    runtime/keyboard_state.cpp \
     runtime/compositor.cpp \
     runtime/application.cpp \
     runtime/tray.cpp \

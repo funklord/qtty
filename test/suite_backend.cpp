@@ -1209,10 +1209,38 @@ int suite_backend() {
 	      && rec.keys[0].text == QStringLiteral(" "),
 	      "Space keeps Qt::Key_Space in this form too");
 	feed("\033[57441u\033[13;1:3u");
-	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_Return
-	      && rec.keys[0].release,
-	      "a modifier key reported alone (flag 8) is consumed, and a "
-	      "Return release behind it decodes");
+	CHECK(rec.keys.size() == 2 && rec.keys[0].qt_key == Qt::Key_Shift
+	      && rec.keys[0].native_scan_code == 50
+	      && rec.keys[1].qt_key == Qt::Key_Return && rec.keys[1].release,
+	      "a modifier key reported alone (flag 8) is Qt's Shift, at the left"
+	      " Shift's place, and a Return release behind it decodes");
+
+	// WHERE THE KEY IS (flag 4), as the X key code a desktop gives in
+	// nativeScanCode(): an AZERTY 'a' sits where QWERTY has Q, which is
+	// what a game reading WASD by place needs to know.
+	feed("\033[97::113;1;97u");
+	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_A
+	      && rec.keys[0].text == QStringLiteral("a")
+	      && rec.keys[0].native_scan_code == 24,
+	      "a key's base-layout code (flag 4) is its place: AZERTY's a is"
+	      " QWERTY's Q, X key code 24");
+	feed("\033[120;;120u");
+	CHECK(rec.keys.size() == 1 && rec.keys[0].native_scan_code == 53,
+	      "with no base-layout code the key's own code names the place");
+	feed("\033[A");
+	CHECK(rec.keys.size() == 1 && rec.keys[0].native_scan_code == 111,
+	      "and a key with no character has its one place, Up being 111");
+	feed("\033[57404;;53u");
+	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_5
+	      && rec.keys[0].text == QStringLiteral("5")
+	      && rec.keys[0].native_scan_code == 84,
+	      "the keypad's 5 in the protocol's own code is a 5, at the"
+	      " keypad's place");
+	feed("\033[57448;5:3u");
+	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_Control
+	      && rec.keys[0].release && rec.keys[0].native_scan_code == 105,
+	      "and the right Control's release is a Control release at its"
+	      " own place");
 
 	// THE NUMERIC KEYPAD, which arrives as SS3 too and was being dropped.
 	// In application keypad mode every key on it is an SS3, and the

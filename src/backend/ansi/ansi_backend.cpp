@@ -1,4 +1,5 @@
 #include "ansi_backend.h"
+#include "key_codes.h"
 #include <cstdlib>
 #include "../../runtime/terminal_owner.h"
 #include "../../control_chars.h"
@@ -168,7 +169,7 @@ static bool g_kbd_wanted = false;
 // from an unshifted one. Set on qtty's own entry of the terminal's stack
 // with CSI = <flags> ; 1 u, so the pop on the way out takes it with it.
 static volatile sig_atomic_t g_kbd_releases = 0;
-static const char kKbdReleasesOn[] = "\033[=27;1u";
+static const char kKbdReleasesOn[] = "\033[=31;1u";
 static const char kKbdReleasesOff[] = "\033[=1;1u";
 
 AnsiBackend::AnsiBackend() {
@@ -2597,6 +2598,9 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 	const auto send_key = [&](KeyEvent k) {
 		k.release = event_type == 3;
 		k.auto_repeat = event_type == 2;
+		// A key with no character has one place whatever the layout: the
+		// cursor block, the function and editing keys.
+		if (!k.native_scan_code) k.native_scan_code = x11_keycode_of_qt_key(k.qt_key);
 		sink_->on_key(k);
 	};
 
@@ -2784,6 +2788,26 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 		KeyEvent k;
 		apply_key_modifiers(k, param(1, 1));
 		const int code = params[0];
+		// WHERE THE KEY IS: flag 4's base-layout key, the code's third
+		// sub-field (`code:shifted:base`), or the code itself where none was
+		// sent -- which is the US layout's own key on a US keyboard.
+		{
+			const int base = csi_field(0, 2, 0);
+			k.native_scan_code = x11_keycode_of_character(uint(base ? base : code));
+		}
+		// THE PROTOCOL'S OWN KEYS, from 57344: the keypad, the modifiers,
+		// the media keys, F13 up. Flag 8 sends them, which qtty asks for only
+		// with releases; they were dropped, so a widget reading held keys
+		// never saw a keypad digit or a Shift go down.
+		if (code >= 0xe000 && code < 0xf900) {
+			const KittyKey fk = kitty_functional_key(code);
+			if (!fk.qt_key) return true;                       // consumed
+			k.qt_key = fk.qt_key;
+			k.native_scan_code = fk.x11;
+			if (fk.text && !k.ctrl && !k.alt) k.text = QString(QChar(fk.text));
+			send_key(k);
+			return true;
+		}
 		// The keys that have a legacy encoding AND an ambiguity worth
 		// removing. Escape is the whole point of the disambiguating flag:
 		// without the protocol a lone ESC and the start of a sequence are

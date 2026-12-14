@@ -912,6 +912,7 @@ INSTALLED_HEADERS = application.h \
 	                  drag.h \
 	                  graphics.h \
 	                  grid.h \
+	                  keyboard.h \
 	                  null_backend.h \
 	                  overlay.h \
 	                  paint.h \

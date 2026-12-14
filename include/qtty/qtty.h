@@ -20,4 +20,5 @@
 #include "delegate.h"
 #include "windows.h"
 #include "raster_widget.h"
+#include "keyboard.h"
 #include "version.h"

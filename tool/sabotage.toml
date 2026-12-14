@@ -8958,8 +8958,8 @@ check = "a modal moved past the terminal's right edge slides back onto it"
 [[sabotage]]
 name = "a typed key arrives with its text stripped"
 file = "src/runtime/input_router.cpp"
-find = "\tQKeyEvent press(QEvent::KeyPress, k.qt_key, mods, text, k.auto_repeat);"
-into = "\tQKeyEvent press(QEvent::KeyPress, k.qt_key, mods, QString(), k.auto_repeat);"
+find = "\t                text, k.auto_repeat);"
+into = "\t                QString(), k.auto_repeat);"
 count = 1
 check = "text keys reach focus widget (F4)"
 
@@ -10686,3 +10686,60 @@ find = "\t\tif (max_pixels > 0 && qint64(at.width()) * at.height() > max_pixels)
 into = "\t\tif (false && max_pixels > 0 && qint64(at.width()) * at.height() > max_pixels) {"
 count = 1
 check = "QTTY_RASTER_PIXELS sends a smaller picture, drawn at the widget's size"
+
+# Keyboard scanning: places, the protocol's own keys, KeyboardState (8.804).
+[[sabotage]]
+name = "keyboard: the base-layout key is not read"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\tconst int base = csi_field(0, 2, 0);"
+into = "\t\t\tconst int base = 0;"
+count = 1
+check = "a key's base-layout code (flag 4) is its place: AZERTY's a is QWERTY's Q, X key code 24"
+
+[[sabotage]]
+name = "keyboard: the protocol's own keys are dropped again"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\tif (!fk.qt_key) return true;                       // consumed"
+into = "\t\t\treturn true;"
+count = 1
+check = "the keypad's 5 in the protocol's own code is a 5, at the keypad's place"
+
+[[sabotage]]
+name = "keyboard: a key with no character has no place"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\tif (!k.native_scan_code) k.native_scan_code = x11_keycode_of_qt_key(k.qt_key);"
+into = ""
+count = 1
+check = "and a key with no character has its one place, Up being 111"
+
+[[sabotage]]
+name = "keyboard: the router drops the place"
+file = "src/runtime/input_router.cpp"
+find = "\tQKeyEvent press(QEvent::KeyPress, k.qt_key, mods, k.native_scan_code, 0, 0,"
+into = "\tQKeyEvent press(QEvent::KeyPress, k.qt_key, mods, 0, 0, 0,"
+count = 1
+check = "a keyboard state on a terminal that reports releases has the key down from its press, at the place the terminal named"
+
+[[sabotage]]
+name = "keyboard: a made-up release lets go"
+file = "src/runtime/keyboard_state.cpp"
+find = "\t\tif (k->isAutoRepeat() || !releases_real()) break;"
+into = "\t\tif (k->isAutoRepeat()) break;"
+count = 1
+check = "where the terminal reports no releases the made-up one after a press does not let go, and the state says its releases are not real"
+
+[[sabotage]]
+name = "keyboard: a held key never lets go without releases"
+file = "src/runtime/keyboard_state.cpp"
+find = "\t\tif (it->until && it->until <= now) {"
+into = "\t\tif (false) {"
+count = 1
+check = "and the key lets go once its hold has run out"
+
+[[sabotage]]
+name = "keyboard: focus leaving keeps keys down"
+file = "src/runtime/keyboard_state.cpp"
+find = "\tcase QEvent::FocusOut:\n\tcase QEvent::Hide:\n\t\t// The release of a key down now will go somewhere else.\n\t\tclear();"
+into = "\tcase QEvent::FocusOut:\n\tcase QEvent::Hide:\n\t\t// The release of a key down now will go somewhere else."
+count = 1
+check = "a key down when the focus leaves is let go"

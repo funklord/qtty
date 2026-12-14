@@ -7,6 +7,7 @@
 #include <qtty/windows.h>
 #include <QtWidgets>
 #include "src/runtime/handover.h"
+#include "src/runtime/terminal_owner.h"
 #include <QTemporaryDir>
 #include "chat.h"
 #include "page_table.h"
@@ -16927,6 +16928,85 @@ int suite_router() {
 		focus(field);
 		pad->setProperty("qtty.key_releases", QVariant());
 		rw.hide();
+		QCoreApplication::processEvents();
+	}
+
+	// KEYBOARD STATE: which keys are down, kept as well as the terminal
+	// allows (qtty/keyboard.h, project.md 8.804).
+	{
+		struct Pad : QWidget {
+			Pad() { setFocusPolicy(Qt::StrongFocus); }
+		};
+		QWidget kw;
+		auto *lay = new QVBoxLayout(&kw);
+		auto *pad = new Pad;
+		auto *field = new QLineEdit;
+		lay->addWidget(pad);
+		lay->addWidget(field);
+		kw.setAttribute(Qt::WA_DontShowOnScreen);
+		kw.resize(GridMetrics::cells(30, 6));
+		kw.show();
+		QCoreApplication::processEvents();
+		const auto focus = [](QWidget *w) {
+			w->setFocus(Qt::OtherFocusReason);
+			set_focus_widget(w);
+		};
+		NullBackend nb;
+		take_terminal(&nb);
+		focus(field);
+		InputRouter kr(&kw);
+		bool grant = true;
+		kr.key_releases = [&](bool on) { return on && grant; };
+		KeyboardState keys(pad);
+		QStringList heard;
+		QObject::connect(&keys, &KeyboardState::pressed, [&](int k, quint32 at) {
+			heard << QStringLiteral("down%1@%2").arg(k).arg(at);
+		});
+		QObject::connect(&keys, &KeyboardState::released, [&](int k, quint32) {
+			heard << QStringLiteral("up%1").arg(k);
+		});
+		focus(pad);
+		KeyEvent a{Qt::Key_A, QStringLiteral("a"), false, false, false};
+		a.native_scan_code = 24;
+		kr.on_key(a);
+		CHECK(keys.releases_real() && keys.is_down(Qt::Key_A)
+		          && keys.is_down_at(24) && heard.size() == 1
+		          && heard[0] == QStringLiteral("down%1@24").arg(Qt::Key_A),
+		      "a keyboard state on a terminal that reports releases has the"
+		      " key down from its press, at the place the terminal named");
+		KeyEvent again = a;  again.auto_repeat = true;
+		kr.on_key(again);
+		KeyEvent up = a;  up.release = true;  up.text.clear();
+		kr.on_key(up);
+		CHECK(!keys.is_down(Qt::Key_A) && heard.size() == 2,
+		      "its autorepeat changes nothing and its real release lets go");
+
+		focus(field);
+		grant = false;
+		focus(pad);
+		keys.set_hold(60, 60);
+		heard.clear();
+		kr.on_key(a);
+		CHECK(!keys.releases_real() && keys.is_down(Qt::Key_A),
+		      "where the terminal reports no releases the made-up one after a"
+		      " press does not let go, and the state says its releases are"
+		      " not real");
+		QElapsedTimer waited;
+		waited.start();
+		while (keys.is_down(Qt::Key_A) && waited.elapsed() < 2000)
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+		CHECK(!keys.is_down(Qt::Key_A) && waited.elapsed() >= 50
+		          && heard.size() == 2,
+		      "and the key lets go once its hold has run out");
+
+		kr.on_key(a);
+		focus(field);
+		CHECK(!keys.is_down(Qt::Key_A),
+		      "a key down when the focus leaves is let go");
+		focus(field);
+		release_terminal(&nb);
+		qApp->setProperty("qtty.key_releases_active", QVariant());
+		kw.hide();
 		QCoreApplication::processEvents();
 	}
 
