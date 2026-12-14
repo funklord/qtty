@@ -75,6 +75,32 @@ QStringList grid_font_candidates(int pixels, int limit = 0);
 // that names a font has usually shipped assets measured against it.
 QFont grid_font_request();
 
+// The grid font, made from `base`, whose cell has the shape of `cell` -- the
+// cell the terminal reported (Capabilities::cell_px). project.md 8.809.
+//
+// WHY: a program lays its widgets out in the grid's pixels, so a picture it
+// scales "keeping the aspect" keeps the GRID's aspect, and a terminal whose
+// cell is shaped otherwise shows it stretched. Measured: kitty's cell is
+// 9x18 against this library's 10x19, 5 per cent; xterm's 6x13, 14.
+//
+// HOW: first a pixel size whose line height is the cell's height, closest
+// advance first -- DejaVu Sans Mono has one for 9x18, 6x11, 7x13, 8x15,
+// 10x19 and more -- and then letter spacing to make the advance the cell's
+// width. With `keep_size` (the size was chosen by the application or the
+// user) the size stays and the spacing alone makes the SHAPE right.
+// Spacing is left out for a dual-width font, whose wide glyphs it would
+// make one spacing short of two cells, and where it would exceed half the
+// advance; the nearest unspaced font is returned then. A font whose
+// spacing would fail grid_font_problem() is not returned either.
+//
+// An invalid or empty `cell` returns `base` unchanged.
+QFont grid_font_for_cell(const QFont &base, QSize cell, bool keep_size = false);
+
+// Whether the grid font's SIZE was chosen -- by set_font() or QTTY_FONT_SIZE
+// -- rather than defaulted, which is what grid_font_for_cell()'s keep_size
+// is for.
+bool grid_font_size_chosen();
+
 // A FONT FILE, registered with Qt so a family the machine has not installed
 // can still carry the grid. Returns the family name Qt took from the file,
 // or an empty string when the file could not be read -- so a caller can

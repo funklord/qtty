@@ -110,7 +110,7 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| kitty keyboard protocol (CSI > u, CSI ? u, progressive flags) | kitty | **yes** -- push/pop/set/query, all 5 flags; switchable | **detects** -- CSI ? u asked; pushes flag 1 if answered, and sets 31 (all five) while a widget asks for key releases |
+| kitty keyboard protocol (CSI > u, CSI ? u, progressive flags) | kitty | **yes** -- all 5 flags; flag 4's base key on Linux and Windows only | **detects** -- CSI ? u asked; pushes flag 1 if answered, and sets 31 (all five) while a widget asks for key releases |
 | kitty flag 1: disambiguate escape codes | kitty | unknown | **uses** -- Esc, Ctrl+I against Tab, Ctrl+Shift+letter |
 | kitty flag 2: report event types (press, repeat, release) | kitty | unknown | **uses** -- while a widget asks; real KeyRelease, autorepeat as isAutoRepeat() |
 | kitty flag 4: report alternate keys (shifted, base layout) | kitty | unknown | **uses** -- base-layout key becomes nativeScanCode() as an X key code; the key's own code where no base is sent |

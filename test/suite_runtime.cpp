@@ -177,7 +177,13 @@ int suite_runtime() {
 		      "and the terminal has no size before a run either, an empty"
 		      " QSize meaning nothing was measured rather than nothing is"
 		      " there");
+		// The grid kept in the font's own cell (QTTY_GRID=font): this block
+		// measures a grid that is NOT the terminal's, which is what a
+		// terminal no font size fits still gets. 8.809's own checks follow
+		// the late-font block below.
+		qputenv("QTTY_GRID", "font");
 		const int rc = exec(*qApp, win, backend);
+		qunsetenv("QTTY_GRID");
 		quitter.stop();
 
 		// The gap this closes: Capabilities were reachable only through
@@ -305,6 +311,79 @@ int suite_runtime() {
 		ov.hide();
 		QCoreApplication::processEvents();
 		GridGuard::reset();
+	}
+
+	// ---- the grid in the terminal's own cell shape (8.809) ---------------
+	{
+		const int cw0 = GridMetrics::cw(), ch0 = GridMetrics::ch();
+		const QFont base = grid_font_request();
+		const auto shape = [](const QFont &f) {
+			const QFontMetrics fm(f);
+			return QSize(fm.horizontalAdvance(QStringLiteral("M")), fm.height());
+		};
+		const QFont kitty = grid_font_for_cell(base, QSize(9, 18));
+		CHECK(shape(kitty) == QSize(9, 18) && kitty.letterSpacing() == 0
+		          && grid_font_problem(kitty).isEmpty(),
+		      "kitty's 9x18 cell is a size of the grid's own font, unspaced");
+		const QFont xterm = grid_font_for_cell(base, QSize(6, 13));
+		CHECK(shape(xterm) == QSize(6, 13) && grid_font_problem(xterm).isEmpty(),
+		      "and xterm's 6x13 is reached by a size and a letter spacing");
+		const QFont kept = grid_font_for_cell(base, QSize(6, 13), true);
+		CHECK(kept.pixelSize() == base.pixelSize()
+		          && shape(kept) == QSize(9, ch0),
+		      "a size the user chose is kept, and the spacing alone gives the"
+		      " cell its shape");
+		CHECK(grid_font_for_cell(base, QSize()) == base,
+		      "and no cell reported changes nothing");
+
+		struct Reporting : NullBackend {
+			using NullBackend::NullBackend;
+			QSize cell{9, 18};
+			Capabilities capabilities() const override {
+				Capabilities c = NullBackend::capabilities();
+				c.cell_px = cell;
+				return c;
+			}
+		};
+		int label_spacing = 0;
+		const auto run = [&](QSize *grid, QSize *window, QSize cell = QSize(9, 18)) {
+			Reporting backend(QSize(40, 12));
+			backend.cell = cell;
+			QWidget win;
+			auto *v = new QVBoxLayout(&win);
+			auto *label = new QLabel(QStringLiteral("cells"));
+			v->addWidget(label);
+			win.setAttribute(Qt::WA_DontShowOnScreen);
+			int ticks = 0;
+			QTimer quitter;
+			quitter.setInterval(10);
+			QObject::connect(&quitter, &QTimer::timeout, qApp, [&] {
+				if (++ticks < 3) return;            // a frame or two first
+				*grid = QSize(GridMetrics::cw(), GridMetrics::ch());
+				*window = win.size();
+				label_spacing = qRound(label->font().letterSpacing());
+				QCoreApplication::quit();
+			});
+			quitter.start();
+			exec(*qApp, win, backend);
+			quitter.stop();
+		};
+		QSize grid, window;
+		run(&grid, &window);
+		CHECK(grid == QSize(9, 18) && window == QSize(40 * 9, 12 * 18),
+		      "a terminal reporting a 9x18 cell gets a 9x18 grid, and the window"
+		      " is its cells in that grid");
+		CHECK(GridMetrics::cw() == cw0 && GridMetrics::ch() == ch0,
+		      "and the grid goes back when the run ends");
+		run(&grid, &window, QSize(6, 13));
+		CHECK(grid == QSize(6, 13) && label_spacing == -1,
+		      "a 6x13 cell, reached with letter spacing, is measured with it,"
+		      " and every widget carries the spacing");
+		qputenv("QTTY_GRID", "font");
+		run(&grid, &window);
+		qunsetenv("QTTY_GRID");
+		CHECK(grid == QSize(cw0, ch0),
+		      "QTTY_GRID=font keeps the font's own cell");
 	}
 
 	// ---- a font chosen DURING a run re-lays every window ------------------

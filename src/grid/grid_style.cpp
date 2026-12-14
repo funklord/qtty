@@ -1017,6 +1017,54 @@ QString add_font_file(const QString &path) {
 	return families.first();
 }
 
+bool grid_font_size_chosen() {
+	if (s_font_pixels > 0) return true;
+	bool ok = false;
+	const int want = qgetenv("QTTY_FONT_SIZE").toInt(&ok);
+	return ok && want > 0 && want <= 512;
+}
+
+QFont grid_font_for_cell(const QFont &base, QSize cell, bool keep_size) {
+	if (!cell.isValid() || cell.width() <= 0 || cell.height() <= 0) return base;
+	QFont plain = base;
+	plain.setLetterSpacing(QFont::AbsoluteSpacing, 0);
+	// String advances, which count letter spacing where a QChar's does not
+	// (measured: 'M' 9 and "MMMMMMMMMM" 100 at a spacing of 1).
+	const auto advance = [](const QFont &f) {
+		return QFontMetricsF(f).horizontalAdvance(QStringLiteral("M"));
+	};
+	QFont pick = plain;
+	if (!keep_size) {
+		int best = -1, best_dh = INT_MAX, best_dw = INT_MAX;
+		for (int p = 6; p <= 64; ++p) {
+			QFont f = plain;
+			f.setPixelSize(p);
+			if (!grid_font_problem(f).isEmpty()) continue;
+			const int dh = qAbs(qRound(QFontMetricsF(f).height()) - cell.height());
+			const int dw = qAbs(qRound(advance(f)) - cell.width());
+			if (dh < best_dh || (dh == best_dh && dw < best_dw)) {
+				best = p;
+				best_dh = dh;
+				best_dw = dw;
+			}
+		}
+		if (best > 0) pick.setPixelSize(best);
+	}
+	const int h = qRound(QFontMetricsF(pick).height());
+	const int a = qRound(advance(pick));
+	if (h <= 0 || a <= 0) return pick;
+	const int want = h == cell.height()
+	               ? cell.width()
+	               : qRound(double(h) * cell.width() / cell.height());
+	const int spacing = want - a;
+	if (spacing == 0) return pick;
+	const bool dual = !QFontInfo(pick).fixedPitch();
+	if (dual || qAbs(spacing) * 2 > a) return pick;
+	QFont spaced = pick;
+	spaced.setLetterSpacing(QFont::AbsoluteSpacing, spacing);
+	return grid_font_problem(spaced).isEmpty() ? spaced : pick;
+}
+
 QFont grid_font_request() {
 	// The application first, then the user's environment, then the default
 	// this library has always installed. An empty QTTY_FONT is read as

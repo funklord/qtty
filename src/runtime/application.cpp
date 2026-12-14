@@ -409,9 +409,11 @@ public:
 		if (!w) return false;
 		if (busy_.contains(w)) return false;
 		const QFont had = w->font();
-		if (had.family() == base.family() && had.pixelSize() == base.pixelSize())
+		if (had.family() == base.family() && had.pixelSize() == base.pixelSize()
+		    && had.letterSpacing() == base.letterSpacing())
 			return false;                        // already ours: idempotent
 		QFont want = base;
+		want.setLetterSpacing(QFont::AbsoluteSpacing, base.letterSpacing());
 		want.setBold(had.bold());
 		want.setItalic(had.italic());
 		want.setUnderline(had.underline());
@@ -428,7 +430,8 @@ private:
 	// each font, since a sheet on a container reaches everything in it.
 	void warn_if_kept(const QWidget *w) {
 		const QFont kept = w->font();
-		if (kept.family() == base.family() && kept.pixelSize() == base.pixelSize())
+		if (kept.family() == base.family() && kept.pixelSize() == base.pixelSize()
+		    && kept.letterSpacing() == base.letterSpacing())
 			return;
 		const QString size = kept.pixelSize() > 0
 		    ? QStringLiteral("%1px").arg(kept.pixelSize())
@@ -935,7 +938,9 @@ void setup(QApplication &app) {
 	QApplication::setCursorFlashTime(0);
 
 	const QFontMetrics fm(f);
-	GridMetrics::set(fm.horizontalAdvance(u'M'), fm.height());
+	// A STRING's advance, which counts letter spacing where a QChar's does
+	// not: the grid can carry spacing since 8.809.
+	GridMetrics::set(fm.horizontalAdvance(QStringLiteral("M")), fm.height());
 	app.setFont(f);
 	auto *fonts = new FontEnforcer;
 	fonts->base = f;
@@ -1100,9 +1105,42 @@ bool setup_has_run() { return s_setup_done; }
 // are startup advice about a font the program is stuck with; this caller can
 // simply choose another, and a preferences dialog that emits two lines per
 // keystroke of a font name is worse than one that emits none.
+// The cell the grid was last fitted to (fit_grid_to_cell()), cleared when a
+// font is applied by hand so the next frame fits that one too.
+static QSize s_fitted_cell;
+
+static bool install_grid_font(const QFont &f);
+
 bool apply_font_now() {
 	if (!qApp) return false;
-	const QFont f = grid_font_request();
+	s_fitted_cell = QSize();
+	return install_grid_font(grid_font_request());
+}
+
+// The terminal's cell, as the grid's shape (8.809). Asked by the frame loop
+// with what the backend reports; does nothing until the cell is known or
+// when it has not changed, and nothing under QTTY_GRID=font.
+bool fit_grid_to_cell(QSize cell) {
+	if (!qApp || !setup_has_run()) return false;
+	if (!cell.isValid() || cell == s_fitted_cell) return false;
+	// Believed within the bounds terminal_pixels() keeps: the answer comes
+	// from outside and sizes every widget.
+	if (cell.width() < 3 || cell.width() > 128 || cell.height() < 6
+	    || cell.height() > 256)
+		return false;
+	s_fitted_cell = cell;
+	if (qgetenv("QTTY_GRID") == "font") return false;
+	const QFont f = grid_font_for_cell(grid_font_request(), cell,
+	                                   grid_font_size_chosen());
+	const QFontMetrics fm(f);
+	if (fm.horizontalAdvance(QStringLiteral("M")) == GridMetrics::cw()
+	    && fm.height() == GridMetrics::ch()
+	    && f.letterSpacing() == qApp->font().letterSpacing())
+		return false;
+	return install_grid_font(f);
+}
+
+static bool install_grid_font(const QFont &f) {
 	if (const QString problem = grid_font_problem(f); !problem.isEmpty()) {
 		qWarning("qtty: the grid needs a font with integral metrics, so"
 		         " \"%s\" was not taken: %s -- the grid is unchanged",
@@ -1115,7 +1153,7 @@ bool apply_font_now() {
 	// (8.478), and a font that passes grid_font_problem() with a zero
 	// advance is not a case anybody has met -- but the late path is the one
 	// that must not take the program down, so it declines instead.
-	const int cw = fm.horizontalAdvance(u'M'), ch = fm.height();
+	const int cw = fm.horizontalAdvance(QStringLiteral("M")), ch = fm.height();
 	if (cw <= 0 || ch <= 0) {
 		qWarning("qtty: \"%s\" measures %dx%d, which is not a cell -- the"
 		         " grid is unchanged", qPrintable(f.family()), cw, ch);
@@ -1345,6 +1383,10 @@ int exec(QApplication &app, QWidget &win, ITerminalBackend &backend) {
 	s_tuiActive = false;
 	g_session = nullptr;
 	set_terminal_focused(true);
+	// THE GRID GOES BACK with the terminal it was fitted to (8.809): a cell
+	// from a run that has ended is a claim about a screen nobody owns, as
+	// terminal_cells() already says of its size.
+	if (s_fitted_cell.isValid()) apply_font_now();
 	return rc;
 }
 

@@ -40,6 +40,12 @@ namespace Qtty {
 // statics back, so a refused call leaves nothing of itself behind.
 bool apply_font_now();
 
+// Fit the grid's font to the cell the terminal reported (8.809, grid.h's
+// grid_font_for_cell()). TRUE when it changed the grid, the windows having
+// been laid out again and a full frame asked for -- so a frame loop calling
+// it first draws nothing more this time round.
+bool fit_grid_to_cell(QSize cell);
+
 // Whether setup() has run, which is the question "is this call late?" asks.
 // 8.414 asked is_tui_active() instead, and 8.512 showed that to be a
 // different question: a program driving its own frame loop through

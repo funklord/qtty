@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2701 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2709 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64131,6 +64131,13 @@ declined by a bare fmake, like chat.
 - `QTTY_COLOR=mono`: braille, then shades and ASCII by the override. On
   xterm's white ground the no-colour tiers draw the dark parts in ink.
 
+**hull took it the same day** (its inbox to us, 20261214T1629Z): hull
+e57e6fc pins f49a606, and its NES/Apple II, VNC and phone views derive from
+RasterWidget, a NES pad read through KeyboardState with the default hold.
+Its checks passed: check-gui 149/0, nes_machine_test 33/0, apple2 door 37/0.
+It noted, as no fault, that the first frame now sends its black letterbox as
+coloured cells.
+
 **One limit seen and not fixed here**: on xterm the picture came out about
 14 per cent too tall. xterm does not answer CSI 16 t by default, so qtty
 lays the widget out in its own font's cell proportions (`qtty-negotiate`
@@ -64139,4 +64146,57 @@ is kept in those, not the terminal's. Where the terminal reports its cell,
 as kitty does, the picture is square. This is not the widget's to correct:
 a program paints in qtty's grid pixels, and only a grid in the terminal's
 own cell proportions would make them square.
+
+### 8.809 The grid takes the terminal's cell shape (2026-12-14)
+
+**Asked by the holder** after 8.808: take the grid from the terminal's
+cell size. A program lays its widgets out in the grid's pixels, so a
+picture it scales keeping the aspect keeps the GRID's aspect. Measured:
+kitty's cell is 9x18 against qtty's 10x19 (5 per cent off), and xterm's
+6x13 (14 per cent). The example's 256x240 frame came out 231x227 in kitty.
+
+**Where the terminal reports its cell** (`Capabilities::cell_px`, CSI
+16 t), the frame loop fits the grid font to it before composing:
+`fit_grid_to_cell()` and `grid_font_for_cell()` in `include/qtty/grid.h`.
+The fit is done this way:
+- First a pixel size of the grid's own family whose line height is the
+  cell's height, the closest advance winning a tie. DejaVu Sans Mono has
+  exact sizes for 6x11, 7x13, 8x15, 9x18, 10x19, 11x21 and more.
+- Then letter spacing to make the advance the cell's width.
+- A size chosen by `set_font()` or `QTTY_FONT_SIZE` is kept; the spacing
+  alone fixes the shape.
+- No spacing for a dual-width font, whose wide glyphs it would leave one
+  spacing short of two cells, and none beyond half an advance.
+The change goes in by the late-font path, 8.516 (GridMetrics, the
+application font, the enforcer, every window re-laid, a full redraw). The
+frame that found it draws nothing more. **The grid goes back when the run
+ends**, a cell from a finished run being a claim about a screen nobody
+owns. `QTTY_GRID=font` keeps the font's own cell.
+
+**Letter spacing needed three corrections**, measured before they were
+made:
+- `QFontMetrics::horizontalAdvance(QChar)` leaves the spacing out where a
+  string's advance counts it: 'M' measured 9 and "MMMMMMMMMM" 100 at a
+  spacing of 1. So the grid is measured from the string "M", in setup()
+  and in the late path.
+- The font enforcer compared family and size only, so it would have left a
+  widget unspaced. It now compares the spacing and carries it.
+- QLineEdit's cursor follows the spaced advance (position 5 at x = 48 for
+  a 10-pixel cell), so text fields stay on the grid.
+
+**Terminals that do not report their cell are unchanged**: xterm by
+default (window ops disallowed). There nothing says what the cell is, and
+a guess would be wrong for somebody.
+
+**Measured in real terminals under Xvfb:**
+- kitty: the example's 256x240 frame is exactly 256x240 on screen.
+- xterm with `allowWindowOps` (6x13, reached at 13 px with a spacing of
+  -1): 510x481 for 256x240, which is 1.06 against 1.067.
+- The chat example in that spaced grid lays out and reads correctly.
+
+Checks: four `grid_font_for_cell()` rows, and four exec rows (a 9x18
+grid and window, the grid back afterwards, a spaced 6x13 grid carried by a
+widget, QTTY_GRID=font), with six sabotage entries. The capability
+block that measures harvests on a grid unlike the terminal's runs under
+QTTY_GRID=font, since that is the case it is about.
 

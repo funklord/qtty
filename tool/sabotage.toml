@@ -9443,8 +9443,8 @@ check = "the startup font refusal names the two levers that change it"
 [[sabotage]]
 name = "the font candidates are the ones that would be refused"
 file = "src/grid/grid_style.cpp"
-find = "\t\tif (!grid_font_problem(f).isEmpty()) continue;"
-into = "\t\tif (grid_font_problem(f).isEmpty()) continue;"
+find = "\t\tf.setHintingPreference(QFont::PreferFullHinting);\n\t\tif (!grid_font_problem(f).isEmpty()) continue;"
+into = "\t\tf.setHintingPreference(QFont::PreferFullHinting);\n\t\tif (grid_font_problem(f).isEmpty()) continue;"
 count = 1
 check = "and the family the grid is actually laid on is among the ones it names"
 
@@ -10818,3 +10818,52 @@ find = "                             bool zlib) {\n\tconst QImage img = src.conv
 into = "                             bool zlib) {\n\tconst QImage img = src.convertToFormat(QImage::Format_RGBA8888);\n\tQByteArray ctrl = \"a=T,f=32,q=2\""
 count = 1
 check = "a kitty picture leaves the cursor where it was (C=1), so one at the screen's edge cannot scroll it"
+
+# The grid takes the terminal's cell shape (8.809).
+[[sabotage]]
+name = "grid from cell: the frame loop never fits"
+file = "src/runtime/compositor.cpp"
+find = "\tif (fit_grid_to_cell(backend_->capabilities().cell_px)) return;\n"
+into = ""
+count = 1
+check = "a terminal reporting a 9x18 cell gets a 9x18 grid, and the window is its cells in that grid"
+
+[[sabotage]]
+name = "grid from cell: kept after the run"
+file = "src/runtime/application.cpp"
+find = "\tif (s_fitted_cell.isValid()) apply_font_now();\n"
+into = ""
+count = 1
+check = "and the grid goes back when the run ends"
+
+[[sabotage]]
+name = "grid from cell: QTTY_GRID=font ignored"
+file = "src/runtime/application.cpp"
+find = "\tif (qgetenv(\"QTTY_GRID\") == \"font\") return false;\n"
+into = ""
+count = 1
+check = "QTTY_GRID=font keeps the font's own cell"
+
+[[sabotage]]
+name = "grid from cell: no letter spacing"
+file = "src/grid/grid_style.cpp"
+find = "\tif (spacing == 0) return pick;\n"
+into = "\treturn pick;\n"
+count = 1
+check = "and xterm's 6x13 is reached by a size and a letter spacing"
+
+[[sabotage]]
+name = "grid from cell: the late path measures a character"
+file = "src/runtime/application.cpp"
+find = "\tconst int cw = fm.horizontalAdvance(QStringLiteral(\"M\")), ch = fm.height();"
+into = "\tconst int cw = fm.horizontalAdvance(u'M'), ch = fm.height();"
+count = 1
+check = "a 6x13 cell, reached with letter spacing, is measured with it, and every widget carries the spacing"
+
+[[sabotage]]
+name = "grid from cell: the enforcer drops the spacing"
+file = "src/runtime/application.cpp"
+find = "\t\twant.setLetterSpacing(QFont::AbsoluteSpacing, base.letterSpacing());\n"
+into = "\t\twant.setLetterSpacing(QFont::AbsoluteSpacing, 0);\n"
+count = 1
+check = "a 6x13 cell, reached with letter spacing, is measured with it, and every widget carries the spacing"

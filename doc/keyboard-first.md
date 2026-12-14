@@ -1873,6 +1873,15 @@ numbers, and until this existed the refusal named a font nobody could
 change. The hinting is qtty's either way -- it decides whether the
 metrics are integral at all rather than how the text looks.
 
+**Where the terminal says what its cell is, the grid takes that shape.**
+A terminal that answers `CSI 16 t` (kitty, foot, WezTerm, xterm with
+window ops allowed, and others) gets the grid font at the size whose cell
+is the terminal's -- 9x18 for kitty's default -- with letter spacing
+where no size fits, so a picture you scale "keeping its aspect" keeps the
+terminal's. A size you or the user chose is kept, and only the spacing
+moves. `grid_font_for_cell()` is the function, and `QTTY_GRID=font`
+keeps the font's own cell. The grid goes back when the run ends.
+
 **And a font need not be installed.** `Qtty::add_font_file(path)`
 registers a file with Qt and returns the family it holds, or an empty
 string when the file could not be read:

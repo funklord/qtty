@@ -3,6 +3,7 @@
 // beats damage tracking at these sizes).
 #include "qtty/runtime.h"
 #include "../render/root_paint.h"
+#include "late_font.h"
 #include "handover.h"
 #include "qtty/windows.h"
 #include "qtty/grid.h"
@@ -1984,6 +1985,10 @@ void FrameScheduler::render_now() {
 	// says the same thing for every backend, including one an application
 	// injects through exec().
 	if (cells.isEmpty()) return;
+	// THE GRID IN THE TERMINAL'S OWN CELL SHAPE, once it has said what that
+	// is (8.809). A change re-lays every window and asks for a full frame,
+	// so this one is not drawn at metrics that have just moved.
+	if (fit_grid_to_cell(backend_->capabilities().cell_px)) return;
 	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
 	CellBuffer frame(cells.width(), cells.height());
 	// Asked per frame and not once, since a terminal may answer late and a
