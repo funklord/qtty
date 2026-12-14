@@ -3437,6 +3437,13 @@ int suite_graphics() {
 		CHECK(dithered > 1 && flat == 1,
 		      "at 16 colours a grey no colour matches is dithered between two,"
 		      " and the user's QTTY_RASTER_DITHER=none leaves it flat");
+		qputenv("QTTY_RASTER_DITHER", "diffusion");
+		const int diffused = kinds(draw(Qtty::Capabilities::Ansi16, 8, 4, grey));
+		const int braille_diffused = kinds(draw(Qtty::Capabilities::Mono, 8, 4, grey,
+		                                        Tier::Braille));
+		qunsetenv("QTTY_RASTER_DITHER");
+		CHECK(diffused > 1 && braille_diffused > 1,
+		      "and diffusion mixes it too, in colour and in braille's dots");
 
 		qputenv("QTTY_RASTER_TIER", "ascii");
 		b = draw(Qtty::Capabilities::Xterm256, 2, 1, sides(Qt::white, Qt::black),
