@@ -284,6 +284,8 @@ int main(int argc, char **argv) {
 		              " may not have finished starting, so re-run or raise"
 		              " QTTY_PROBE_MS");
 		fprintf(out, "kitty a=q            %s\n", probed.kitty ? "OK" : "no OK reply");
+		fprintf(out, "kitty a=q, o=z       %s\n",
+		        probed.kitty_zlib ? "OK" : "no OK reply");
 		fprintf(out, "DA1 attribute 4      %s\n", probed.sixel ? "present" : "absent");
 		fprintf(out, "XTGETTCAP RGB/Tc     %s\n", probed.truecolor ? "confirmed" : "not confirmed");
 		fprintf(out, "OSC 11 background    %s\n", probed.bg_known ? "answered" : "silent");

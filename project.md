@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2658 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2665 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63875,3 +63875,30 @@ coalesces to one frame per interval, each frame draws the widget's state of
 that moment, and `write_out()` writes synchronously, so a slow transport
 lowers the frame rate rather than building a backlog -- and the keys read
 between frames wait for at most one frame's write.
+
+### 8.802 Kitty pictures sent compressed (2026-12-14)
+
+**A picture went to a kitty terminal as raw RGBA in base64**, four bytes a
+pixel and a third more for the encoding: a 230x227 label was 278 KB on the
+wire, every time its content changed. Over ssh that is the frame rate, and
+hull's NES view (8.801) changes sixty times a second.
+
+**The kitty protocol takes the pixels zlib-compressed** (`o=z`), and a flat
+picture -- a window, a graph, a game's frame -- shrinks about forty times:
+this tree's own 440x400 screenshot goes from 939 KB of base64 to 23 KB. The
+same label is a 3.3 KB stream in all, query and reply included.
+
+**Asked, not assumed**, by a second query beside the first: `i=32` with the
+same pixel compressed. Only an OK to it sets `TermCaps::kitty_zlib`, and only
+then do `encode_kitty_image()` and `encode_kitty_tile()` compress -- the
+upload path, the overlays and the pixel tier alike. A separate id because a
+terminal may draw kitty images and not inflate them, and a compressed first
+query would have taken the protocol away from it altogether; so the reply is
+now read by id (`find_kitty(buf, id)`), where any OK used to count.
+`qtty-negotiate --probes` shows the row.
+
+**Measured in kitty under Xvfb**: both queries answered OK, the label went
+out as `a=T,f=32,q=2,i=1,s=230,v=227,o=z`, and a screenshot showed it drawn
+exactly. The same run checked 8.801 end to end: Up held 0.8 s gave one
+press, five autorepeat presses and one release, and x, Shift+A and Space each
+a press and its real release.

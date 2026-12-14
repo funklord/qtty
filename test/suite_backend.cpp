@@ -2177,6 +2177,17 @@ int suite_backend() {
 		CHECK(!caps_of("\033_Gi=31;ENOTSUP:nope\033\\").kitty,
 		      "a kitty error status is not");
 		CHECK(!caps_of("\033[<0;1;1M").kitty, "and no APC at all is not");
+		// The compressed query is a second id, and each answer is its own.
+		CHECK(caps_of("\033_Gi=32;OK\033\\").kitty_zlib
+		      && !caps_of("\033_Gi=32;OK\033\\").kitty,
+		      "an OK to i=32 says the terminal inflates o=z, and not more");
+		CHECK(caps_of("\033_Gi=31;OK\033\\").kitty
+		      && !caps_of("\033_Gi=31;OK\033\\").kitty_zlib,
+		      "and an OK to i=31 alone sends pictures uncompressed");
+		CHECK(!caps_of("\033_Gi=310;OK\033\\").kitty,
+		      "an id is a whole key: i=310 is not i=31");
+		CHECK(caps_query().contains("i=32,") && caps_query().contains(",o=z;"),
+		      "and the batched query asks the compressed question");
 
 		// -- device attributes, and the trap: searching for the text "4"
 		//    matches the 4 inside 14, the DEC national-replacement-character

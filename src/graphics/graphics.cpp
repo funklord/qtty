@@ -267,16 +267,27 @@ static QByteArray kitty_chunks(const QByteArray &ctrl, const QByteArray &payload
 	return out;
 }
 
-QByteArray encode_kitty_image(quint32 id, const QImage &src, int z) {
+// An RGBA image's pixels as a kitty payload, base64, and zlib-compressed
+// when asked -- adding the o=z that says so to `ctrl`. qCompress() writes a
+// four-byte length before the zlib stream, which kitty does not expect, so
+// it is cut off.
+static QByteArray kitty_pixels(const QImage &img, bool zlib, QByteArray &ctrl) {
+	const QByteArray raw(reinterpret_cast<const char *>(img.constBits()),
+	                     int(img.sizeInBytes()));
+	if (!zlib || raw.isEmpty()) return raw.toBase64();
+	ctrl += ",o=z";
+	return qCompress(raw, 6).mid(4).toBase64();
+}
+
+QByteArray encode_kitty_image(quint32 id, const QImage &src, int z, bool zlib) {
 	const QImage img = src.convertToFormat(QImage::Format_RGBA8888);
-	QByteArray raw(reinterpret_cast<const char *>(img.constBits()),
-	               int(img.sizeInBytes()));
 	QByteArray ctrl = "a=T,f=32,q=2"
 	    ",i=" + QByteArray::number(id)
 	    + ",s=" + QByteArray::number(img.width())
 	    + ",v=" + QByteArray::number(img.height());
 	if (z) ctrl += ",z=" + QByteArray::number(z);
-	return kitty_chunks(ctrl, raw.toBase64());
+	const QByteArray payload = kitty_pixels(img, zlib, ctrl);
+	return kitty_chunks(ctrl, payload);
 }
 
 QByteArray kitty_place(quint32 id, int z, const QRect &source) {
@@ -354,16 +365,16 @@ CroppedPlacement crop_placement(const QRect &cell_rect, QSize image, QSize grid,
 	return {visible, source};
 }
 
-QByteArray encode_kitty_tile(quint32 id, quint32 placement, const QImage &src) {
+QByteArray encode_kitty_tile(quint32 id, quint32 placement, const QImage &src,
+                             bool zlib) {
 	const QImage img = src.convertToFormat(QImage::Format_RGBA8888);
-	QByteArray raw(reinterpret_cast<const char *>(img.constBits()),
-	               int(img.sizeInBytes()));
-	const QByteArray ctrl = "a=T,f=32,q=2"
+	QByteArray ctrl = "a=T,f=32,q=2"
 	    ",i=" + QByteArray::number(id)
 	    + ",p=" + QByteArray::number(placement)
 	    + ",s=" + QByteArray::number(img.width())
 	    + ",v=" + QByteArray::number(img.height());
-	return kitty_chunks(ctrl, raw.toBase64());
+	const QByteArray payload = kitty_pixels(img, zlib, ctrl);
+	return kitty_chunks(ctrl, payload);
 }
 
 QVector<QRect> dirty_tiles(const QRegion &damage, const QSize &grid, int tile) {

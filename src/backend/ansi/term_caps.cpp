@@ -38,13 +38,20 @@ int hex_digit(char c) {
 // prove the protocol is there, which is the question being asked -- and only
 // OK is accepted anyway, because a terminal that cannot take a single 1x1
 // direct-transmission pixel is not one to send an image to.
-bool find_kitty(const QByteArray &b) {
+// An OK to the kitty query with image id `id`. BY ID, now that two queries
+// are asked -- 31 plain and 32 compressed -- and the answer to one says
+// nothing about the other. The id is a whole key in the control data, so
+// i=31 does not match i=310.
+bool find_kitty(const QByteArray &b, int id) {
+	const QByteArray key = "i=" + QByteArray::number(id);
 	for (int i = 0; i + 3 < b.size(); ++i) {
 		if (uchar(b[i]) != 0x1b || b[i + 1] != '_' || b[i + 2] != 'G') continue;
 		int j = i + 3;
 		while (j < b.size() && b[j] != ';' && uchar(b[j]) != 0x1b) ++j;
-		if (j + 2 < b.size() && b[j] == ';' && b[j + 1] == 'O' && b[j + 2] == 'K')
-			return true;
+		if (!(j + 2 < b.size() && b[j] == ';' && b[j + 1] == 'O' && b[j + 2] == 'K'))
+			continue;
+		const QList<QByteArray> items = b.mid(i + 3, j - i - 3).split(',');
+		if (items.contains(key)) return true;
 	}
 	return false;
 }
@@ -414,6 +421,10 @@ QByteArray caps_query(bool tmux_answers) {
 	    // ignores the APC string entirely, which is what makes it safe to
 	    // send blind to something that may be anything at all.
 	    "\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\"
+	    // The same pixel zlib-compressed, which only a terminal that will
+	    // inflate a transmit answers OK (TermCaps::kitty_zlib). The payload
+	    // is zlib.compress(b"\0\0\0"), base64.
+	    "\033_Gi=32,s=1,v=1,a=q,t=d,f=24,o=z;eJxjYGAAAAADAAE=\033\\"
 	    // Direct colour, asked rather than inherited.
 	    "\033P+q524742;5463\033\\"
 	    // The ground pair and the sizes, from their own functions for the
@@ -483,7 +494,8 @@ static void scan_kbd(const QByteArray &buf, TermCaps &out) {
 }
 
 void scan_caps(const QByteArray &buf, TermCaps &out) {
-	if (find_kitty(buf)) out.kitty = true;
+	if (find_kitty(buf, 31)) out.kitty = true;
+	if (find_kitty(buf, 32)) out.kitty_zlib = true;
 	scan_kbd(buf, out);
 	scan_tcap(buf, out);
 	scan_osc_color(buf, QByteArrayLiteral("\033]11;rgb:"), out.bg_known, out.bg);

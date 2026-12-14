@@ -3278,8 +3278,8 @@ check = "and the later placement wins when z agrees with the order"
 # written -- while no placement ever states one. 8.235.
 name = "kitty placements all go out at depth zero"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()), ci.z);\n\t\t\t\t\tif (!whole) out += kitty_place(id, ci.z, src);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, ci.z, src);"
-into = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()));\n\t\t\t\t\tif (!whole) out += kitty_place(id, 0, src);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, 0, src);"
+find = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()), ci.z,\n\t\t\t\t\t    caps_.kitty_zlib);\n\t\t\t\t\tif (!whole) out += kitty_place(id, ci.z, src);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, ci.z, src);"
+into = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()), 0,\n\t\t\t\t\t    caps_.kitty_zlib);\n\t\t\t\t\tif (!whole) out += kitty_place(id, 0, src);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, 0, src);"
 count = 1
 check = "each kitty placement states its own z on the wire"
 
@@ -3292,8 +3292,8 @@ check = "each kitty placement states its own z on the wire"
 # z, which is why the check that catches this counts them. 8.235.
 name = "a kitty upload displays before it is told its depth"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()), ci.z);\n"
-into = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()));\n"
+find = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()), ci.z,\n"
+into = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()), 0,\n"
 count = 1
 check = "on the upload that displays it and on the re-place"
 
@@ -5720,8 +5720,8 @@ check = "and it names all four kinds"
 [[sabotage]]
 name = "a kitty tile is encoded as nothing at all"
 file = "src/graphics/graphics.cpp"
-find = "QByteArray encode_kitty_tile(quint32 id, quint32 placement, const QImage &src) {"
-into = "QByteArray encode_kitty_tile(quint32 id, quint32 placement, const QImage &src) {\n\treturn QByteArray();"
+find = "QByteArray encode_kitty_tile(quint32 id, quint32 placement, const QImage &src,\n                             bool zlib) {"
+into = "QByteArray encode_kitty_tile(quint32 id, quint32 placement, const QImage &src,\n                             bool zlib) {\n\treturn QByteArray();"
 count = 1
 check = "present_pixels on kitty replaces the picture"
 
@@ -8504,8 +8504,8 @@ check = "the real backend's overlay emitter transmits at its own id offset, defa
 # sits unstacked -- where this emitter alone means "above" by default. 8.551.
 name = "an overlay loses its z default"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t                          z > 0 ? z : 1);\n"
-into = "\t                          z);\n"
+find = "\t                          z > 0 ? z : 1, caps_.kitty_zlib);\n"
+into = "\t                          z, caps_.kitty_zlib);\n"
 count = 1
 check = "the real backend's overlay emitter transmits at its own id offset, defaults z to 1 where every other placement reads 0 as unstacked, moves the cursor to the cell first, and deletes by id"
 
@@ -10595,3 +10595,37 @@ find = "\tif (!focused) release_held();"
 into = "\tif (false) release_held();"
 count = 1
 check = "a key held while the terminal loses focus is released, the real release being out of the terminal's sight"
+
+# Kitty pictures sent zlib-compressed where the terminal says it inflates
+# them (8.802).
+[[sabotage]]
+name = "kitty zlib: the compressed query's OK is never read"
+file = "src/backend/ansi/term_caps.cpp"
+find = "\tif (find_kitty(buf, 32)) out.kitty_zlib = true;\n"
+into = ""
+count = 1
+check = "an OK to i=32 says the terminal inflates o=z, and not more"
+
+[[sabotage]]
+name = "kitty zlib: pixels are always sent raw"
+file = "src/graphics/graphics.cpp"
+find = "\tif (!zlib || raw.isEmpty()) return raw.toBase64();"
+into = "\tif (true) return raw.toBase64();"
+count = 1
+check = "kitty compressed: o=z, and the bare zlib stream inflates to every pixel exact"
+
+[[sabotage]]
+name = "kitty zlib: qCompress's length prefix is sent"
+file = "src/graphics/graphics.cpp"
+find = "\treturn qCompress(raw, 6).mid(4).toBase64();"
+into = "\treturn qCompress(raw, 6).toBase64();"
+count = 1
+check = "kitty compressed: o=z, and the bare zlib stream inflates to every pixel exact"
+
+[[sabotage]]
+name = "kitty zlib: any OK answers every query"
+file = "src/backend/ansi/term_caps.cpp"
+find = "\t\tif (items.contains(key)) return true;"
+into = "\t\treturn true;"
+count = 1
+check = "an id is a whole key: i=310 is not i=31"

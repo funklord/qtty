@@ -691,6 +691,36 @@ int suite_graphics() {
 		          QImage(reinterpret_cast<const uchar *>(wb.decoded.constData()),
 		                 48, 40, QImage::Format_RGBA8888)) == 0,
 		      "kitty round-trip: chunk order preserved, every pixel exact");
+
+		// COMPRESSED (o=z), for a terminal that answered the compressed
+		// query. The payload is a bare zlib stream -- qCompress() puts a
+		// four-byte length in front, which kitty would read as the stream's
+		// header -- so the length is put back here to inflate it.
+		const KittyStream z = split_kitty(encode_kitty_image(4, wide, 0, true));
+		const QByteArray zb = QByteArray::fromBase64(z.payload);
+		const quint32 n = quint32(48 * 40 * 4);
+		QByteArray framed;
+		framed.append(char(n >> 24)).append(char(n >> 16))
+		      .append(char(n >> 8)).append(char(n));
+		const QByteArray inflated = qUncompress(framed + zb);
+		const bool zok = z.ok && z.ctrl.split(',').contains("o=z")
+		    && inflated.size() == int(n);
+		CHECK(zok && exact_mismatches(wide,
+		          QImage(reinterpret_cast<const uchar *>(inflated.constData()),
+		                 48, 40, QImage::Format_RGBA8888)) == 0,
+		      "kitty compressed: o=z, and the bare zlib stream inflates to"
+		      " every pixel exact");
+		CHECK(!split_kitty(encode_kitty_image(4, wide)).ctrl.split(',')
+		           .contains("o=z"),
+		      "and a terminal that did not say it inflates gets raw pixels");
+		QImage flat(48, 40, QImage::Format_ARGB32);
+		flat.fill(qRgb(30, 60, 90));
+		const KittyStream zt = split_kitty(encode_kitty_tile(5, 1, flat, true));
+		const KittyStream rt = split_kitty(encode_kitty_tile(5, 1, flat));
+		CHECK(zt.ok && zt.ctrl.split(',').contains("o=z")
+		          && zt.payload.size() * 20 < rt.payload.size(),
+		      "a pixel tile is compressed the same way, a flat one to under"
+		      " a twentieth");
 	}
 
 	// ---- round trip: iTerm2 ----

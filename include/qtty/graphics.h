@@ -25,8 +25,11 @@ QByteArray encode_sixel(const QImage &img);
 
 // kitty graphics protocol: transmit-and-display an RGBA image with id `id`
 // at the current cursor cell. Chunked at 4096 base64 bytes. z: stacking
-// (positive = above text, the alpha-over-text path).
-QByteArray encode_kitty_image(quint32 id, const QImage &img, int z = 0);
+// (positive = above text, the alpha-over-text path). zlib: send the pixels
+// zlib-compressed (o=z), for a terminal that said it inflates them -- a flat
+// picture is a fortieth of its raw size, which over ssh is the frame rate.
+QByteArray encode_kitty_image(quint32 id, const QImage &img, int z = 0,
+                              bool zlib = false);
 // Re-display an already-transmitted image at the cursor (upload-once, section 5.7).
 // Place an already-uploaded image. `source`, when non-empty, selects a
 // rectangle of it in IMAGE PIXELS -- kitty's a=p understands x/y/w/h, so a
@@ -40,7 +43,8 @@ QByteArray kitty_place(quint32 id, int z = 0, const QRect &source = QRect());
 // later tile at the same ids replaces it instead of adding to it.
 // encode_kitty_image() sends no placement id, which is what makes repeated
 // calls accumulate.
-QByteArray encode_kitty_tile(quint32 id, quint32 placement, const QImage &img);
+QByteArray encode_kitty_tile(quint32 id, quint32 placement, const QImage &img,
+                             bool zlib = false);
 
 QByteArray kitty_delete_all();
 

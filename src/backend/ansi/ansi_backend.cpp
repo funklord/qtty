@@ -1739,7 +1739,8 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				// drawn, which is worse than one that never had a z.
 				if (minted) {
 					out += encode_kitty_image(
-					    id, for_terminal(img, ci.drawn_px()), ci.z);
+					    id, for_terminal(img, ci.drawn_px()), ci.z,
+					    caps_.kitty_zlib);
 					if (!whole) out += kitty_place(id, ci.z, src);
 				} else {
 					out += kitty_place(id, ci.z, src);
@@ -2032,7 +2033,8 @@ void AnsiBackend::present_pixels(const QImage &frame, const QRegion &damage) {
 			    0xFFF0000u + idx, 1 + idx,
 			    for_terminal(frame.copy(QRect(t.x() * cw, t.y() * ch,
 			                                  t.width() * cw,
-			                                  t.height() * ch))));
+			                                  t.height() * ch))),
+			    caps_.kitty_zlib);
 		}
 		break;
 	}
@@ -2052,7 +2054,7 @@ void AnsiBackend::present_overlay(int id, const QImage &rgba, QPoint cell, int z
 	if (mode_ != Capabilities::KittyAlpha) return;
 	QByteArray out = moveTo(cell);
 	out += encode_kitty_image(0xFFFFE00u + quint32(id), for_terminal(rgba),
-	                          z > 0 ? z : 1);
+	                          z > 0 ? z : 1, caps_.kitty_zlib);
 	write_out(out);
 }
 

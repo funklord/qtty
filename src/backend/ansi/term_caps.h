@@ -37,6 +37,13 @@ constexpr int kMaxCellPx = 8192;
 struct TermCaps {
 	bool answered = false;      // the DA1 reply arrived -- see caps_complete()
 	bool kitty = false;         // answered the kitty graphics query with OK
+	// And the same query with its pixel zlib-compressed (o=z), i=32, with OK.
+	// Only then are pictures sent compressed: a flat picture -- a window, a
+	// graph, a game's frame -- is a fortieth of its raw size, and over ssh
+	// that is the frame rate. Asked separately because a terminal may draw
+	// kitty images and not inflate them, and one that refused a compressed
+	// first query would lose the protocol altogether.
+	bool kitty_zlib = false;
 	bool sixel = false;         // listed attribute 4 in its device attributes
 	bool truecolor = false;     // XTGETTCAP confirmed RGB or Tc
 	bool bg_known = false;
