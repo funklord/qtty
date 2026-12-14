@@ -8327,7 +8327,7 @@ check = "a capability arriving after the negotiation is negotiated again, rather
 # was false and resume() reads a flag only the constructor sets. 8.527.
 name = "a late keyboard reply never pushes the flags"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\tif (tty_out_ && raw_ok_ && caps_.kbd_protocol && !g_kbd_wanted) {\n\t\t\tg_kbd_wanted = true;\n\t\t\twrite_out(\"\\033[>1u\");\n\t\t\tif (g_kbd_releases) write_out(kKbdReleasesOn);\n\t\t}\n"
+find = "\t\t\tg_kbd_wanted = true;\n\t\t\twrite_out(\"\\033[>1u\");\n\t\t\tif (g_kbd_releases) write_out(kKbdReleasesOn);\n"
 into = ""
 count = 1
 check = "and the flags are pushed when it lands, which neither the constructor nor a resume could do -- the one reads a capability that was false and the other a flag only the one sets"
@@ -8571,8 +8571,8 @@ check = "a foreground reply alone republishes the ground, so the luminance a Def
 [[sabotage]]
 name = "the constructor does not push the keyboard flags"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tif (tty_out_ && raw_ok_ && caps_.kbd_protocol) {\n\t\tg_kbd_wanted = true;\n\t\twrite_out(\"\\033[>1u\");\n\t\tif (g_kbd_releases) write_out(kKbdReleasesOn);\n\t}\n"
-into = ""
+find = "\tif (tty_out_ && raw_ok_ && caps_.kbd_protocol) {\n\t\tg_kbd_wanted = true;\n\t\twrite_out(\"\\033[>1u\");\n\t\tif (g_kbd_releases) write_out(kKbdReleasesOn);\n\t} else if"
+into = "\tif (false) {\n\t} else if"
 count = 1
 check = "a terminal that answers the keyboard query before the fence is pushed the protocol flags by the constructor, not only by the late path"
 
@@ -10743,3 +10743,36 @@ find = "\tcase QEvent::FocusOut:\n\tcase QEvent::Hide:\n\t\t// The release of a 
 into = "\tcase QEvent::FocusOut:\n\tcase QEvent::Hide:\n\t\t// The release of a key down now will go somewhere else."
 count = 1
 check = "a key down when the focus leaves is let go"
+
+# modifyOtherKeys, the step below the kitty protocol (8.805).
+[[sabotage]]
+name = "modifyOtherKeys: never set"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t} else if (tty_out_ && raw_ok_ && caps_.modify_other_keys) {"
+into = "\t} else if (false) {"
+count = 1
+check = "a terminal answering XTQMODKEYS and not the kitty query gets modifyOtherKeys 2, and its own value back on the way out"
+
+[[sabotage]]
+name = "modifyOtherKeys: the reply is not read"
+file = "src/backend/ansi/term_caps.cpp"
+find = "\tscan_modkeys(buf, out);\n"
+into = ""
+count = 1
+check = "XTQMODKEYS is asked before the fence, and CSI > 4 ; n m says modifyOtherKeys where an SGR of the same digits does not"
+
+[[sabotage]]
+name = "modifyOtherKeys: CSI 27 ~ is not decoded"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\tif (param(0, 0) == 27 && params.size() >= 3) {"
+into = "\t\tif (false) {"
+count = 1
+check = "modifyOtherKeys' CSI 27;5;105~ is Ctrl+I, not Tab"
+
+[[sabotage]]
+name = "modifyOtherKeys: left set on the way out"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\tif (g_mok_wanted) fputs(kMokOff, stdout);\n"
+into = ""
+count = 1
+check = "a terminal answering XTQMODKEYS and not the kitty query gets modifyOtherKeys 2, and its own value back on the way out"

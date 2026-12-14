@@ -172,6 +172,16 @@ static volatile sig_atomic_t g_kbd_releases = 0;
 static const char kKbdReleasesOn[] = "\033[=31;1u";
 static const char kKbdReleasesOff[] = "\033[=1;1u";
 
+// xterm's modifyOtherKeys at level 2, where the terminal answered for it and
+// not for the kitty protocol (project.md 8.805): every key with a modifier
+// that a byte cannot say arrives as CSI 27 ; <modifiers> ; <code> ~, so
+// Ctrl+I is not Tab and Ctrl+Shift+C is not Ctrl+C. The same intent-flag
+// shape as g_kbd_wanted, for the same handlers; CSI > 4 m puts the
+// terminal's own value back.
+static bool g_mok_wanted = false;
+static const char kMokOn[] = "\033[>4;2m";
+static const char kMokOff[] = "\033[>4m";
+
 AnsiBackend::AnsiBackend() {
 	clock_.start();
 	plain_dots_ = qgetenv("TERM") == "linux";
@@ -263,6 +273,9 @@ AnsiBackend::AnsiBackend() {
 		g_kbd_wanted = true;
 		write_out("\033[>1u");
 		if (g_kbd_releases) write_out(kKbdReleasesOn);
+	} else if (tty_out_ && raw_ok_ && caps_.modify_other_keys) {
+		g_mok_wanted = true;
+		write_out(kMokOn);
 	}
 
 	mode_ = negotiate_graphics(caps_);
@@ -781,6 +794,10 @@ void leave_terminal() {
 			const ssize_t p = ::write(STDOUT_FILENO, pop, sizeof(pop) - 1);
 			(void)p;
 		}
+		if (g_mok_wanted) {
+			const ssize_t m = ::write(STDOUT_FILENO, kMokOff, sizeof(kMokOff) - 1);
+			(void)m;
+		}
 		const ssize_t n = ::write(STDOUT_FILENO, kLeave, sizeof(kLeave) - 1);
 		(void)n;                         // nothing useful to do in a handler
 	}
@@ -809,6 +826,10 @@ void enter_terminal() {
 				                          sizeof(kKbdReleasesOn) - 1);
 				(void)r;
 			}
+		}
+		if (g_mok_wanted) {
+			const ssize_t m = ::write(STDOUT_FILENO, kMokOn, sizeof(kMokOn) - 1);
+			(void)m;
 		}
 	}
 }
@@ -969,6 +990,7 @@ void AnsiBackend::resume() {
 		write_out("\033[>1u");
 		if (g_kbd_releases) write_out(kKbdReleasesOn);
 	}
+	if (tty_out_ && g_mok_wanted) write_out(kMokOn);
 
 	// SIGPIPE would kill the process outright when the far end of the output
 	// goes away, and for a terminal program that is an ordinary event: the
@@ -1210,6 +1232,7 @@ void AnsiBackend::suspend() {
 		// program after an ordinary exit, which is the whole reason they
 		// are pushed rather than set.
 		if (g_kbd_wanted) fputs("\033[<u", stdout);
+		if (g_mok_wanted) fputs(kMokOff, stdout);
 		fputs(kLeave, stdout);
 		fflush(stdout);
 	}
@@ -2773,9 +2796,27 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 		// and re-push by hand, so setting it here is what makes a Ctrl+Z
 		// and an fg keep the flags afterwards.
 		if (tty_out_ && raw_ok_ && caps_.kbd_protocol && !g_kbd_wanted) {
+			// The protocol supersedes the step below it, which a late
+			// reply may find already set.
+			if (g_mok_wanted) {
+				write_out(kMokOff);
+				g_mok_wanted = false;
+			}
 			g_kbd_wanted = true;
 			write_out("\033[>1u");
 			if (g_kbd_releases) write_out(kKbdReleasesOn);
+		}
+		return true;
+	}
+	// XTQMODKEYS's reply, CSI > 4 ; n m, and late for the same reason the
+	// kitty reply can be: switch the step on where nothing better is.
+	if (final == 'm' && prefix == QByteArrayLiteral(">")) {
+		scan_caps(QByteArrayLiteral("\033[>") + params_to_bytes(params)
+		              + QByteArrayLiteral("m"), caps_);
+		if (tty_out_ && raw_ok_ && caps_.modify_other_keys && !g_kbd_wanted
+		    && !caps_.kbd_protocol && !g_mok_wanted) {
+			g_mok_wanted = true;
+			write_out(kMokOn);
 		}
 		return true;
 	}
@@ -2891,6 +2932,27 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 	};
 
 	if (final == '~') {
+		// modifyOtherKeys: CSI 27 ; <modifiers> ; <code> ~ is the key
+		// <code> with those modifiers, which is what CSI <code> ; <modifiers>
+		// u says in the kitty protocol -- so it is read by that branch, its
+		// fields rewritten to that shape. A chord with no Ctrl or Alt in it
+		// is its character, typed: Shift+Space is a space.
+		if (param(0, 0) == 27 && params.size() >= 3) {
+			const int mods = param(1, 1), code = param(2, 0);
+			if (code <= 0) return true;
+			if (((mods - 1) & 6) == 0 && code >= 0x20 && code != 0x7f
+			    && code <= 0x10ffff && !(code >= 0xd800 && code < 0xe000)) {
+				KeyEvent k;
+				const char32_t u = char32_t(code);
+				k.text = QString::fromUcs4(&u, 1);
+				k.native_scan_code = 0;
+				send_key(k);
+				return true;
+			}
+			csi_fields_ = {{code}, {mods}};
+			return dispatch_csi(QByteArray(), QVector<int>{code, mods},
+			                    QByteArray(), 'u');
+		}
 		switch (param(0, 0)) {
 		case 200:
 			in_paste_ = true;

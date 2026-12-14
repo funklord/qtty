@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2690 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2696 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64027,4 +64027,38 @@ Checks: five decode rows in suite_backend (a modifier key, AZERTY's a at
 Q's place, no base, Up, keypad 5, right Control's release) and four
 KeyboardState rows in suite_router (real releases, autorepeat, the hold
 expiring, focus loss).
+
+### 8.805 modifyOtherKeys, the step below the kitty protocol (2026-12-14)
+
+**The holder asked for the keyboard to step down gracefully.** Below the
+kitty protocol, qtty went straight to legacy bytes, where Ctrl+I is Tab and
+Ctrl+Shift+C is Ctrl+C. xterm itself has no kitty protocol and has had
+modifyOtherKeys for decades, and tmux relays it with `extended-keys`. The
+ladder is now: kitty with all five flags while a widget wants releases;
+kitty flag 1; **modifyOtherKeys 2**; legacy bytes.
+
+**Asked before used**, as everything here is: XTQMODKEYS (`CSI ? 4 m`) goes
+out before the DA1 fence, and `CSI > 4 ; n m` back sets
+`TermCaps::modify_other_keys`. Level 2 (`CSI > 4 ; 2 m`) is set only where
+that was answered and the kitty query was not. A late kitty reply takes it
+off again before pushing its flags, and a late XTQMODKEYS reply switches it
+on. The terminal's own value is put back (`CSI > 4 m`) on every way out the
+kitty flags have: the signal path, an ordinary exit, and a stop and
+continue. **Not sent blind**, because a parser that ignores the `>` reads
+`CSI > 4 ; 2 m` as SGR 4;2 (underlined, dim). The Linux console is the
+nearest such parser.
+
+**Decoded as the kitty form it mirrors**: `CSI 27 ; m ; c ~` is read by the
+`CSI c ; m u` branch. A chord with neither Ctrl nor Alt is its character,
+typed.
+
+**Measured in real terminals under Xvfb** (xdotool):
+- xterm (modifyOtherKeys) gave Ctrl+I as Key_I with Ctrl, at scan 31, and
+  Ctrl+Shift+C as Key_C with Ctrl and Shift, at scan 54.
+- kitty (flags 31) gave a at scan 38, keypad 5 as a `5` at 84 (NumLock
+  reported too, at 77), Left Shift as Key_Shift at 50 and Up at 111, each
+  with its real release.
+
+Checks: three decode rows, one query-and-scan row and two wire rows (the
+level set and reset, and not set for kitty or a silent terminal).
 

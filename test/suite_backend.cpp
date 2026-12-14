@@ -1208,6 +1208,18 @@ int suite_backend() {
 	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_Space
 	      && rec.keys[0].text == QStringLiteral(" "),
 	      "Space keeps Qt::Key_Space in this form too");
+	// modifyOtherKeys 2's form, CSI 27 ; <modifiers> ; <code> ~ (8.805).
+	feed("\033[27;5;105~");
+	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_I
+	      && rec.keys[0].ctrl && !rec.keys[0].shift,
+	      "modifyOtherKeys' CSI 27;5;105~ is Ctrl+I, not Tab");
+	feed("\033[27;6;67~");
+	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_C
+	      && rec.keys[0].ctrl && rec.keys[0].shift,
+	      "and CSI 27;6;67~ is Ctrl+Shift+C, which a control byte cannot say");
+	feed("\033[27;2;32~");
+	CHECK(rec.keys.size() == 1 && rec.keys[0].text == QStringLiteral(" "),
+	      "and a chord of Shift alone is its character, typed");
 	feed("\033[57441u\033[13;1:3u");
 	CHECK(rec.keys.size() == 2 && rec.keys[0].qt_key == Qt::Key_Shift
 	      && rec.keys[0].native_scan_code == 50
@@ -2216,6 +2228,12 @@ int suite_backend() {
 		      "an id is a whole key: i=310 is not i=31");
 		CHECK(caps_query().contains("i=32,") && caps_query().contains(",o=z;"),
 		      "and the batched query asks the compressed question");
+		CHECK(caps_of("\033[>4;0m").modify_other_keys
+		          && !caps_of("\033[4;2m").modify_other_keys
+		          && caps_query().indexOf("\033[?4m") >= 0
+		          && caps_query().indexOf("\033[?4m") < caps_query().indexOf("\033[c"),
+		      "XTQMODKEYS is asked before the fence, and CSI > 4 ; n m says"
+		      " modifyOtherKeys where an SGR of the same digits does not");
 
 		// -- device attributes, and the trap: searching for the text "4"
 		//    matches the 4 inside 14, the DEC national-replacement-character
@@ -7174,6 +7192,25 @@ int suite_backend() {
 			CHECK(silent.contains("KBD[0]") && !silent.contains("\033[>1u"),
 			      "and a terminal that answered the fence and not the "
 			      "keyboard query is left alone");
+
+			// MODIFYOTHERKEYS, the step below (8.805): set where XTQMODKEYS
+			// is answered and the kitty protocol is not, put back on the
+			// way out -- and not where kitty answered, which supersedes it.
+			const QByteArray mok = fatal_child(true, [] {
+				{
+					Qtty::AnsiBackend backend;
+					backend.resume();
+					backend.suspend();
+				}
+				::_exit(0);
+			}, QByteArrayLiteral("\033[>4;0m\033[?62;4c"));
+			CHECK(mok.contains("\033[>4;2m") && !mok.contains("\033[>1u")
+			          && mok.lastIndexOf("\033[>4m") > mok.indexOf("\033[>4;2m"),
+			      "a terminal answering XTQMODKEYS and not the kitty query gets"
+			      " modifyOtherKeys 2, and its own value back on the way out");
+			CHECK(!spoke.contains("\033[>4;2m") && !silent.contains("\033[>4;2m"),
+			      "while one speaking the kitty protocol, or answering neither,"
+			      " is not given it");
 		}
 
 		// The deferral's CAP, which nothing had reached. The buffer holds 256

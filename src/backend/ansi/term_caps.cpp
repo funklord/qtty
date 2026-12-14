@@ -453,6 +453,11 @@ QByteArray caps_query(bool tmux_answers) {
 	    // arrives as the plain control chord and an application binding one
 	    // is binding something no terminal can send.
 	    "\033[?u"
+	    // And xterm's modifyOtherKeys, XTQMODKEYS: the keyboard's next step
+	    // down where the kitty protocol is not there. Asked, not assumed,
+	    // because setting it is CSI > 4 ; 2 m, which a parser that does not
+	    // know the '>' could take for an SGR.
+	    "\033[?4m"
 	    // Device attributes, doubling as the sixel probe and as the fence.
 	    "\033[c");
 }
@@ -493,7 +498,23 @@ static void scan_kbd(const QByteArray &buf, TermCaps &out) {
 	}
 }
 
+// xterm's answer to XTQMODKEYS, CSI > 4 ; <value> m. Anchored on the whole
+// shape for scan_kbd()'s reason: an SGR in type-ahead is CSI ... m too.
+static void scan_modkeys(const QByteArray &buf, TermCaps &out) {
+	int i = 0;
+	while ((i = buf.indexOf("\033[>4;", i)) >= 0) {
+		int j = i + 5;                            // past ESC [ > 4 ;
+		while (j < buf.size() && buf[j] >= '0' && buf[j] <= '9') ++j;
+		if (j > i + 5 && j < buf.size() && buf[j] == 'm') {
+			out.modify_other_keys = true;
+			return;
+		}
+		i += 5;
+	}
+}
+
 void scan_caps(const QByteArray &buf, TermCaps &out) {
+	scan_modkeys(buf, out);
 	if (find_kitty(buf, 31)) out.kitty = true;
 	if (find_kitty(buf, 32)) out.kitty_zlib = true;
 	scan_kbd(buf, out);

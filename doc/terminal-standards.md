@@ -117,7 +117,7 @@ qtty asks about first it does without when the answer is no.
 | kitty flag 8: report all keys as escape codes | kitty | unknown | **uses** -- while a widget asks; keypad, modifier, media and F13+ keys delivered as Qt keys |
 | kitty flag 16: report associated text | kitty | unknown | **uses** -- while a widget asks; Shift+A arrives as "A" |
 | win32-input-mode (CSI ? 9001 h; reports CSI Vk;Sc;Uc;Kd;Cs;Rc _) | Microsoft ConPTY spec #4999 | unknown | **no** -- ConPTY only, and Windows Terminal now speaks kitty's |
-| xterm modifyOtherKeys (CSI > 4 ; n m) | xterm | **yes** -- level 3 clamped to 2; XTQMODKEYS answered | **no** -- not set; CSI 27;m;k ~ not decoded |
+| xterm modifyOtherKeys (CSI > 4 ; n m) | xterm | **yes** -- level 3 clamped to 2; XTQMODKEYS answered | **detects** -- XTQMODKEYS asked; level 2 set where it is answered and kitty's is not, reset on exit; CSI 27;m;k ~ decoded |
 | Modified cursor and function keys (CSI 1;5A etc.) | xterm | **yes** -- xterm-style CSI 1;mod X | **parses** -- xterm modifier parameter decoded on CSI A-D, ~, P-S |
 
 ### Cursor
@@ -157,7 +157,7 @@ qtty asks about first it does without when the answer is no.
 | OSC 52 clipboard write | xterm | **yes** -- off by default, per-host preset; 64 KB cap | **uses** -- OSC 52 c or p, size-capped |
 | OSC 52 clipboard read | xterm | **no** -- deliberately answered with silence | **no** -- deliberately not queried |
 | OSC 133 prompt and command marks | FinalTerm | **no** -- OSC 133 not handled | **no** -- no OSC 133 |
-| Desktop notifications: OSC 9, OSC 777, OSC 99 | iTerm2 / urxvt / kitty | **no** -- OSC 9/777/99 not handled | **no** -- no OSC 9/777/99 |
+| Desktop notifications: OSC 9, OSC 777, OSC 99 | iTerm2 / urxvt / kitty | **partial** -- 9 and 777 notify, when not looked at; no 99 | **no** -- no OSC 9/777/99 |
 | OSC 9;4 progress bar | ConEmu / Windows Terminal | **no** -- OSC 9;4 not handled | **no** -- no OSC 9;4 |
 | OSC 22 mouse pointer shape | xterm / kitty | **no** -- OSC 22 not handled | **no** -- no OSC 22 |
 | OSC 66 text sizing | kitty | **no** -- OSC 66 not handled | **no** -- no OSC 66 |

@@ -75,6 +75,11 @@ struct TermCaps {
 	// and the only question here is whether asking is worth anything.
 	bool kbd_protocol = false;
 
+	// The terminal answered XTQMODKEYS, CSI ? 4 m, with CSI > 4 ; n m: it
+	// has xterm's modifyOtherKeys. The step below the kitty protocol, used
+	// only where that was not answered (project.md 8.805).
+	bool modify_other_keys = false;
+
 	// The terminal's low sixteen palette entries, from OSC 4, or empty. Only
 	// 0..15 are asked for: 16..255 are a formula every terminal shares, so
 	// asking would cost 240 round trips to learn what is already known.
