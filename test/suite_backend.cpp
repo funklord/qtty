@@ -2228,6 +2228,14 @@ int suite_backend() {
 		      "an id is a whole key: i=310 is not i=31");
 		CHECK(caps_query().contains("i=32,") && caps_query().contains(",o=z;"),
 		      "and the batched query asks the compressed question");
+		// The control (8.810): a terminal that answers OK to a payload that
+		// cannot inflate answers OK to anything, and its i=32 means nothing.
+		CHECK(!caps_of("\033_Gi=32;OK\033\\\033_Gi=33;OK\033\\").kitty_zlib
+		      && caps_of("\033_Gi=32;OK\033\\\033_Gi=33;EINVAL:no\033\\")
+		             .kitty_zlib,
+		      "an OK to the broken-zlib control voids the OK to i=32");
+		CHECK(caps_query().contains("i=33,s=1,v=1,a=q,t=d,f=24,o=z;AAAA\033"),
+		      "and the batched query asks the control with data that is not zlib");
 		CHECK(caps_of("\033[>4;0m").modify_other_keys
 		          && !caps_of("\033[4;2m").modify_other_keys
 		          && caps_query().indexOf("\033[?4m") >= 0

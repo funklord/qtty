@@ -307,6 +307,19 @@ produce a terminal with tracking and no usable encoding, which is stranger
 than either having a mouse or not. Worth knowing before anyone reads
 `-sgr-mouse` as "SGR only".
 
+**Re-taken 2026-12-11 against beerssh 330b7e0**, under Xvfb with an empty
+environment and `-e qtty-negotiate --probes`: the four rows above hold row
+for row (each switched mode answers DECRQM `0`, and qtty says no), and with
+every feature on the terminal answers OSC 11 and 10, CSI 14t and 16t (a
+9x18 cell), OSC 4 (`1=#aa0000`), CSI ?u, and the kitty query OK.
+
+**And one answer that was not to be believed, 2026-12-14** (project.md
+8.810): BeerSSH 1.02-008, the installed build, answered OK to every kitty
+query -- a compressed payload that does not inflate included -- and drew no
+compressed picture, so qtty sent each frame `o=z` to a blank screen. qtty
+now asks that broken payload beside the real one and compresses only where
+it is refused; BeerSSH's 0be6034 answers it honestly.
+
 ### OSC 4, and a claim of qtty's own that was too broad
 
 beerssh answers `ESC ] 4 ; <n> ; ? ST` now, one reply per index, several

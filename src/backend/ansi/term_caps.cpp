@@ -425,6 +425,13 @@ QByteArray caps_query(bool tmux_answers) {
 	    // inflate a transmit answers OK (TermCaps::kitty_zlib). The payload
 	    // is zlib.compress(b"\0\0\0"), base64.
 	    "\033_Gi=32,s=1,v=1,a=q,t=d,f=24,o=z;eJxjYGAAAAADAAE=\033\\"
+	    // And the control: the same query with a payload that is not zlib
+	    // at all (three zero bytes), which a terminal that really inflates
+	    // must refuse. Kitty answers it EINVAL, "Failed to inflate image
+	    // data"; BeerSSH before its 0be6034 answered every query OK, drew
+	    // no compressed picture, and so got a blank screen in place of
+	    // every frame. An OK here makes the OK to i=32 worthless.
+	    "\033_Gi=33,s=1,v=1,a=q,t=d,f=24,o=z;AAAA\033\\"
 	    // Direct colour, asked rather than inherited.
 	    "\033P+q524742;5463\033\\"
 	    // The ground pair and the sizes, from their own functions for the
@@ -516,7 +523,7 @@ static void scan_modkeys(const QByteArray &buf, TermCaps &out) {
 void scan_caps(const QByteArray &buf, TermCaps &out) {
 	scan_modkeys(buf, out);
 	if (find_kitty(buf, 31)) out.kitty = true;
-	if (find_kitty(buf, 32)) out.kitty_zlib = true;
+	if (find_kitty(buf, 32) && !find_kitty(buf, 33)) out.kitty_zlib = true;
 	scan_kbd(buf, out);
 	scan_tcap(buf, out);
 	scan_osc_color(buf, QByteArrayLiteral("\033]11;rgb:"), out.bg_known, out.bg);

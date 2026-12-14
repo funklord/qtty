@@ -90,7 +90,7 @@ qtty asks about first it does without when the answer is no.
 | Focus in/out reports (?1004) | xterm | **yes** -- switchable feature, on by default | **uses** -- ?1004 set unconditionally; CSI I/O parsed |
 | Synchronized output (?2026) | contour / iTerm2 spec | **yes** -- implemented in src, DECRQM answered (patch 0004) | **detects** -- ?2026 brackets frames only if DECRQM says usable |
 | Grapheme cluster mode (?2027) | contour spec | **yes** -- vterm-patch/0027; switchable | **no** -- ?2027 never queried or set |
-| In-band resize notifications (?2048) | contour spec | **no** -- ?2048 not recognised | **no** -- ?2048 not used; SIGWINCH plus CSI 8;r;c t parsed |
+| In-band resize notifications (?2048) | contour spec | **yes** -- reported when set and at each change; window-size switch | **no** -- ?2048 not used; SIGWINCH plus CSI 8;r;c t parsed |
 
 ### Mouse
 
@@ -111,12 +111,12 @@ qtty asks about first it does without when the answer is no.
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
 | kitty keyboard protocol (CSI > u, CSI ? u, progressive flags) | kitty | **yes** -- all 5 flags; flag 4's base key on Linux and Windows only | **detects** -- CSI ? u asked; pushes flag 1 if answered, and sets 31 (all five) while a widget asks for key releases |
-| kitty flag 1: disambiguate escape codes | kitty | unknown | **uses** -- Esc, Ctrl+I against Tab, Ctrl+Shift+letter |
-| kitty flag 2: report event types (press, repeat, release) | kitty | unknown | **uses** -- while a widget asks; real KeyRelease, autorepeat as isAutoRepeat() |
-| kitty flag 4: report alternate keys (shifted, base layout) | kitty | unknown | **uses** -- base-layout key becomes nativeScanCode() as an X key code; the key's own code where no base is sent |
-| kitty flag 8: report all keys as escape codes | kitty | unknown | **uses** -- while a widget asks; keypad, modifier, media and F13+ keys delivered as Qt keys |
-| kitty flag 16: report associated text | kitty | unknown | **uses** -- while a widget asks; Shift+A arrives as "A" |
-| win32-input-mode (CSI ? 9001 h; reports CSI Vk;Sc;Uc;Kd;Cs;Rc _) | Microsoft ConPTY spec #4999 | unknown | **no** -- ConPTY only, and Windows Terminal now speaks kitty's |
+| kitty flag 1: disambiguate escape codes | kitty | **yes** -- Esc, Ctrl and Alt chords and the keypad as CSI u; text stays text | **uses** -- Esc, Ctrl+I against Tab, Ctrl+Shift+letter |
+| kitty flag 2: report event types (press, repeat, release) | kitty | **yes** -- releases for keys pressed that way; X11 autorepeat releases dropped | **uses** -- while a widget asks; real KeyRelease, autorepeat as isAutoRepeat() |
+| kitty flag 4: report alternate keys (shifted, base layout) | kitty | **partial** -- shifted with Shift held; base layout from the scan code on Linux and Windows, not macOS or Android | **uses** -- base-layout key becomes nativeScanCode() as an X key code; the key's own code where no base is sent |
+| kitty flag 8: report all keys as escape codes | kitty | **yes** -- keypad, modifiers alone (as the left keys), Enter, Tab, Backspace | **uses** -- while a widget asks; keypad, modifier, media and F13+ keys delivered as Qt keys |
+| kitty flag 16: report associated text | kitty | **yes** -- the text as codepoints, never a control code | **uses** -- while a widget asks; Shift+A arrives as "A" |
+| win32-input-mode (CSI ? 9001 h; reports CSI Vk;Sc;Uc;Kd;Cs;Rc _) | Microsoft ConPTY spec #4999 | **no** -- ?9001 not recognised | **no** -- ConPTY only, and Windows Terminal now speaks kitty's |
 | xterm modifyOtherKeys (CSI > 4 ; n m) | xterm | **yes** -- level 3 clamped to 2; XTQMODKEYS answered | **detects** -- XTQMODKEYS asked; level 2 set where it is answered and kitty's is not, reset on exit; CSI 27;m;k ~ decoded |
 | Modified cursor and function keys (CSI 1;5A etc.) | xterm | **yes** -- xterm-style CSI 1;mod X | **parses** -- xterm modifier parameter decoded on CSI A-D, ~, P-S |
 
@@ -125,7 +125,7 @@ qtty asks about first it does without when the answer is no.
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
 | DECSCUSR cursor shape (block, underline, bar, blinking) | VT520 / xterm | **yes** -- block/underline/bar, blink or steady | **uses** -- block/underline/bar steady; 0 q on exit |
-| OSC 12 cursor colour, OSC 112 reset | xterm | **no** -- OSC 12/112 not handled | **no** -- no OSC 12/112 |
+| OSC 12 cursor colour, OSC 112 reset | xterm | **partial** -- query answered; setting refused, as for 10 and 11 | **no** -- no OSC 12/112 |
 
 ### Queries
 
@@ -139,7 +139,7 @@ qtty asks about first it does without when the answer is no.
 | DECRQSS setting query (DCS $ q) | VT300 | **yes** -- SGR, DECSTBM, DECSLRM, DECSCUSR, DECSCA only | **no** -- not sent |
 | XTVERSION terminal name and version (CSI > q) | xterm | **yes** -- answers BeerSSH(version) (patch 0006) | **partial** -- sent only when $TMUX set, to confirm tmux |
 | XTGETTCAP terminfo query (DCS + q) | xterm | **partial** -- only TN, Co/colors, RGB, Tc; others 0+r | **uses** -- asks RGB and Tc to decide truecolour |
-| XTWINOPS size reports (CSI 14 t, 16 t, 18 t) | xterm / dtterm | **partial** -- 14 t and 16 t answered; 18 t not | **uses** -- CSI 14t/16t at start and on resize; 4t/6t replies parsed |
+| XTWINOPS size reports (CSI 14 t, 16 t, 18 t) | xterm / dtterm | **yes** -- 14 t, 16 t and 18 t answered | **uses** -- CSI 14t/16t at start and on resize; 4t/6t replies parsed |
 | XTWINOPS resize and move requests (CSI 8 t, 3 t, ...) | xterm / dtterm | **no** -- deliberately silent | **no** -- never requests a resize or move |
 | Title push and pop (CSI 22 t / 23 t) | xterm | **yes** -- window title; ten deep, as xterm | **uses** -- 22;2t on entry, 23;2t on exit |
 | OSC 10 / 11 foreground and background, set and query | xterm | **partial** -- query answered; set ignored on purpose | **uses** -- OSC 10/11 queried for ground; never set |
@@ -156,7 +156,7 @@ qtty asks about first it does without when the answer is no.
 | OSC 8 hyperlinks | egmontkob spec | **yes** -- switchable feature | **no** -- no OSC 8 |
 | OSC 52 clipboard write | xterm | **yes** -- off by default, per-host preset; 64 KB cap | **uses** -- OSC 52 c or p, size-capped |
 | OSC 52 clipboard read | xterm | **no** -- deliberately answered with silence | **no** -- deliberately not queried |
-| OSC 133 prompt and command marks | FinalTerm | **no** -- OSC 133 not handled | **no** -- no OSC 133 |
+| OSC 133 prompt and command marks | FinalTerm | **partial** -- A/B mark prompts, jumped to; C/D exit status unused | **no** -- no OSC 133 |
 | Desktop notifications: OSC 9, OSC 777, OSC 99 | iTerm2 / urxvt / kitty | **partial** -- 9 and 777 notify, when not looked at; no 99 | **no** -- no OSC 9/777/99 |
 | OSC 9;4 progress bar | ConEmu / Windows Terminal | **no** -- OSC 9;4 not handled | **no** -- no OSC 9;4 |
 | OSC 22 mouse pointer shape | xterm / kitty | **no** -- OSC 22 not handled | **no** -- no OSC 22 |
@@ -167,9 +167,9 @@ qtty asks about first it does without when the answer is no.
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
 | Sixel images (DCS q) | VT340 | **yes** -- libsixel; not in Android build (BSSH_NO_SIXEL) | **detects** -- DA1 attribute 4, else TERM guess when silent |
-| kitty graphics protocol (APC G) | kitty | **partial** -- direct base64 only; no a=p, file/shm, zlib, animation | **detects** -- APC G query i=31 (and zlib i=32) before use |
-| kitty graphics query (a=q) | kitty | unknown | **uses** -- i=31 raw and i=32 compressed, answered OK or not |
-| kitty graphics zlib payloads (o=z) | kitty | unknown | **detects** -- sent compressed only where the i=32 query answered OK |
+| kitty graphics protocol (APC G) | kitty | **partial** -- direct base64, zlib (o=z); no a=p, file/shm, animation | **detects** -- APC G query i=31 (and zlib i=32) before use |
+| kitty graphics query (a=q) | kitty | **yes** -- loads the pixel; OK where a transmit would draw, else EINVAL | **uses** -- i=31 raw and i=32 compressed, answered OK or not |
+| kitty graphics zlib payloads (o=z) | kitty | **yes** -- inflated under the largest image's size | **detects** -- sent compressed only where the i=32 query answered OK and i=33, a payload that will not inflate, did not |
 | kitty Unicode placeholders (U+10EEEE) | kitty | **no** -- U+10EEEE not handled | **detects** -- only inside tmux, with kitty and truecolour proven |
 | iTerm2 inline images (OSC 1337 File=) | iTerm2 | **yes** -- File= inline, width/height in cells | **partial** -- only via TERM_PROGRAM/QTTY_GRAPHICS when nothing answers |
 
@@ -205,3 +205,4 @@ qtty asks about first it does without when the answer is no.
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
 | Own terminfo entry / TERM value | ncurses | **no** -- TERM=xterm-256color, settable per host; ships that entry for local shells | **n/a** -- terminal identity; qtty reads TERM only as fallback |
+

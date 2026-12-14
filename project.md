@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2709 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2711 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64206,3 +64206,42 @@ widget, QTTY_GRID=font), with six sabotage entries. The capability
 block that measures harvests on a grid unlike the terminal's runs under
 QTTY_GRID=font, since that is the case it is about.
 
+
+### 8.810 A terminal that answers OK to anything is not believed about zlib (2026-12-14)
+
+**The raster example in BeerSSH 1.02-008, the installed build, drew a blank
+screen** with the status line saying `tier picture`. Its bytes, taken with
+`script` inside the terminal, were well-formed kitty transmits, zlib-
+compressed, because the `i=32` query (8.802) had been answered OK. Laid out
+one form per row in the same terminal: raw, `C=1` and `q=2` pictures drew,
+and every `o=z` picture drew nothing.
+
+**The query cannot catch it by its shape.** The terminal answered OK to
+`i=32`, to an 8x8 compressed query whose twelve bytes could not be a
+192-byte picture uncompressed, and to a query whose payload is not zlib at
+all. A terminal that says OK to everything has said nothing, and BeerSSH
+fixed exactly that in its 0be6034 ("answer a query honestly"), which is
+newer than the build installed here; others may still do it.
+
+**So a control is asked beside the question**: `i=33`, the same query with
+three zero bytes as its payload, which cannot inflate. `kitty_zlib` now
+needs an OK to `i=32` AND no OK to `i=33`. Measured under Xvfb:
+
+    kitty            i=32 OK   i=33 EINVAL:Failed to inflate ... Z_DATA_ERROR
+    BeerSSH 1.02-008 i=32 OK   i=33 OK        -> pictures go raw, and draw
+
+Raw pictures are the cost of being wrong in that direction, a bigger stream
+that still draws; the other direction was a blank screen. Two checks and
+two sabotage entries (the control not read, the control not asked).
+
+`doc/terminal-standards.md` takes BeerSSH's filled cells (its b2a92c4, the
+agreed table) with qtty's `o=z` cell saying the control.
+
+**Raw frames do not make that build right, and the rest is BeerSSH's.** With
+the control, the raster example's 157 transmits in 1.02-008 went raw and
+the screen stayed blank; one frame of the same bytes replayed by `cat` drew,
+in wrong colours and smaller than its cells. Hand-made pictures -- on the
+alternate screen, after delete-all, under rewritten cells, inside
+synchronised output -- all drew there. No build of BeerSSH with 0be6034
+exists on this machine, so whether its current tree draws the example is
+asked of BeerSSH with the reproduction (its inbox, 2026-12-14).

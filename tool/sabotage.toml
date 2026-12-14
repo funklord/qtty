@@ -10609,10 +10609,27 @@ check = "and the application says real releases are on, so the widget can tell i
 [[sabotage]]
 name = "kitty zlib: the compressed query's OK is never read"
 file = "src/backend/ansi/term_caps.cpp"
-find = "\tif (find_kitty(buf, 32)) out.kitty_zlib = true;\n"
+find = "\tif (find_kitty(buf, 32) && !find_kitty(buf, 33)) out.kitty_zlib = true;\n"
 into = ""
 count = 1
 check = "an OK to i=32 says the terminal inflates o=z, and not more"
+
+# A terminal that answers OK to everything is not believed about zlib (8.810).
+[[sabotage]]
+name = "kitty zlib: the broken-zlib control is not read"
+file = "src/backend/ansi/term_caps.cpp"
+find = "\tif (find_kitty(buf, 32) && !find_kitty(buf, 33)) out.kitty_zlib = true;\n"
+into = "\tif (find_kitty(buf, 32)) out.kitty_zlib = true;\n"
+count = 1
+check = "an OK to the broken-zlib control voids the OK to i=32"
+
+[[sabotage]]
+name = "kitty zlib: the control is not asked"
+file = "src/backend/ansi/term_caps.cpp"
+find = "\t    \"\\033_Gi=33,s=1,v=1,a=q,t=d,f=24,o=z;AAAA\\033\\\\\"\n"
+into = ""
+count = 1
+check = "and the batched query asks the control with data that is not zlib"
 
 [[sabotage]]
 name = "kitty zlib: pixels are always sent raw"

@@ -37,7 +37,9 @@ constexpr int kMaxCellPx = 8192;
 struct TermCaps {
 	bool answered = false;      // the DA1 reply arrived -- see caps_complete()
 	bool kitty = false;         // answered the kitty graphics query with OK
-	// And the same query with its pixel zlib-compressed (o=z), i=32, with OK.
+	// And the same query with its pixel zlib-compressed (o=z), i=32, with OK
+	// -- while i=33, compressed data that does not inflate, is NOT answered
+	// OK, since a terminal that says OK to anything has said nothing.
 	// Only then are pictures sent compressed: a flat picture -- a window, a
 	// graph, a game's frame -- is a fortieth of its raw size, and over ssh
 	// that is the frame rate. Asked separately because a terminal may draw
