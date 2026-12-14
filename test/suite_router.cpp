@@ -16872,6 +16872,12 @@ int suite_router() {
 		CHECK(asked == QVector<bool>({true}),
 		      "focusing a widget that asks for releases asks the backend"
 		      " for them, once");
+		const auto active = [] {
+			return qApp->property("qtty.key_releases_active");
+		};
+		CHECK(active() == QVariant(true),
+		      "and the application says real releases are on, so the widget"
+		      " can tell its releases from made-up ones");
 		rr.on_key(press);
 		KeyEvent repeat = press;  repeat.auto_repeat = true;
 		rr.on_key(repeat);
@@ -16904,6 +16910,8 @@ int suite_router() {
 		rr.on_key(release);
 		CHECK(pad->seen.size() == 2,
 		      "the real release that follows finds nothing held");
+		CHECK(active() == QVariant(false),
+		      "with the focus gone the application says they are off");
 
 		pad->seen.clear();
 		grant = false;
@@ -16912,6 +16920,10 @@ int suite_router() {
 		CHECK(pad->seen == QStringList({"down" + up, "up" + up}),
 		      "a terminal that cannot report releases leaves the made-up"
 		      " one in place, so a widget that asks loses nothing");
+		CHECK(active() == QVariant(false),
+		      "and the application says they are off where the terminal"
+		      " refused them");
+		qApp->setProperty("qtty.key_releases_active", QVariant());
 		focus(field);
 		pad->setProperty("qtty.key_releases", QVariant());
 		rw.hide();

@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2665 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2668 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63875,6 +63875,18 @@ coalesces to one frame per interval, each frame draws the widget's state of
 that moment, and `write_out()` writes synchronously, so a slow transport
 lowers the frame rate rather than building a backlog -- and the keys read
 between frames wait for at most one frame's write.
+
+**Whether the releases are real is published** (hull's third question, the
+same day): `qApp`'s dynamic property `"qtty.key_releases_active"`, true while
+the key target receives real releases. hull's view holds a button 550 ms on a
+made-up release and must let go at once on a real one, and it cannot tell
+the two apart: both follow a press, and over ssh both can arrive in one read.
+Set by the router after each answer from the backend, so it is current
+before the key it applies to is delivered, and set only when it changes.
+**Rejected:** inferring it from the first autorepeat, which comes only after
+a hold, so a quick tap before that would still be held for 550 ms. Also
+rejected: a property on the key target, which would go stale on a widget the
+focus has left. One router row and one sabotage entry.
 
 ### 8.802 Kitty pictures sent compressed (2026-12-14)
 

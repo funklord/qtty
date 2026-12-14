@@ -573,6 +573,7 @@ private:
 	bool releases_asked_ = false, releases_on_ = false;
 	QHash<int, QPointer<QWidget>> held_;
 	void release_held();
+	void publish_key_releases();
 	bool match_shortcut(const KeyEvent &);
 	bool readline_edit(const KeyEvent &);
 	// Alt-<letter> against the `&` markers in action text (section 17.2). A

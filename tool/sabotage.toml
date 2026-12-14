@@ -10596,6 +10596,14 @@ into = "\tif (false) release_held();"
 count = 1
 check = "a key held while the terminal loses focus is released, the real release being out of the terminal's sight"
 
+[[sabotage]]
+name = "key releases: whether they are real is not published"
+file = "src/runtime/input_router.cpp"
+find = "\treleases_on_ = key_releases ? key_releases(want) : false;\n\tpublish_key_releases();"
+into = "\treleases_on_ = key_releases ? key_releases(want) : false;"
+count = 1
+check = "and the application says real releases are on, so the widget can tell its releases from made-up ones"
+
 # Kitty pictures sent zlib-compressed where the terminal says it inflates
 # them (8.802).
 [[sabotage]]

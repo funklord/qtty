@@ -561,6 +561,22 @@ void InputRouter::sync_key_releases() {
 	if (!want) release_held();
 	releases_asked_ = want;
 	releases_on_ = key_releases ? key_releases(want) : false;
+	publish_key_releases();
+}
+
+// Whether the widget the keys go to is getting REAL releases, as the
+// application's "qtty.key_releases_active". A widget that asked cannot tell
+// otherwise: a made-up release and a real one both follow a press, and over
+// ssh both can arrive in one read, so timing does not separate them -- and a
+// game's view that holds a button on a timer for a terminal with no releases
+// must let go at once where it has them. Published before the key it
+// applies to is delivered, since sync_key_releases() runs first, and only
+// when it changes, each change sending qApp its DynamicPropertyChange.
+void InputRouter::publish_key_releases() {
+	if (!qApp) return;
+	const QVariant now = qApp->property("qtty.key_releases_active");
+	if (now.isValid() && now.toBool() == releases_on_) return;
+	qApp->setProperty("qtty.key_releases_active", releases_on_);
 }
 
 // The keys still down, released where their presses went. A real release

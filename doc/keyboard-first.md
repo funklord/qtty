@@ -702,6 +702,11 @@ there and then, because the real release will not reach this program.
   up release still follows each press, so a widget that asks must still
   work without them. A held key then looks like a tap followed by the
   terminal's own autorepeat.
+- **Which one it is getting** is `qApp->property("qtty.key_releases_active")`:
+  true while the widget the keys go to receives real releases, false or
+  unset otherwise. It is current before each key is delivered, so a widget
+  reads it in `keyPressEvent()` -- a game's view that holds a button on a
+  timer where releases are made up lets go at once where they are real.
 - **It is not on for everybody** because the same flags send every key,
   letters included, as an escape sequence; a program killed while they are
   set leaves the shell typing them. qtty takes them off when the focus
