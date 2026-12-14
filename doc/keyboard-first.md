@@ -2542,6 +2542,11 @@ Each setting reads back by its own name -- `tier()`, `dither()`,
 `tier_drawn()` says which tier the last frame actually used, the
 user's override and the terminal's limits applied.
 
+`example/raster/` is a complete program doing this: a 256x240 frame made
+sixty times a second, scaled and letterboxed in its own `paintEvent()`,
+a square steered through `Qtty::KeyboardState`, T stepping through the
+tiers and D through the dithers.
+
 **The user overrides you** for what is about their terminal and their
 link: `QTTY_RASTER_TIER` (auto, picture, halfblock, quadrant, braille,
 shade, ascii), `QTTY_RASTER_DITHER` (auto, none, ordered, diffusion),

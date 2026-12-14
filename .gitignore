@@ -48,6 +48,8 @@ compile_commands.json
 # promise about the future nobody checked.
 /chat
 /qtty-chat
+/raster
+/qtty-raster
 /qtty-test
 /install-probe
 /screenshot

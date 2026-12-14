@@ -64109,3 +64109,34 @@ the same program shows "tier picture (asked auto) ... releases real"
 under its picture. The overlay emitter's pinned literals gained the key.
 One row in suite_graphics, and three sabotage entries, one per site.
 
+### 8.808 example/raster: the RasterWidget, shown (2026-12-14)
+
+**Asked by the holder**: to see the RasterWidget running in a real
+terminal. `example/raster/` is a second example beside chat: a 256x240
+frame made sixty times a second (sky, sun, drifting clouds, ground, or an
+image given on the command line), scaled to the largest whole multiple
+and letterboxed in its own `paintEvent()`, as an emulator's view is. A
+square is steered with the arrows through `Qtty::KeyboardState`, T steps
+through the tiers and D through the dithers. A status line says which
+tier the terminal got and whether its releases are real. It is built by
+`make example` and by `fmake qtty-raster`, installs nothing, and is
+declined by a bare fmake, like chat.
+
+**Run in real terminals under Xvfb, each window captured:**
+- kitty: a picture, with the status line saying "tier picture ...
+  releases real", once 8.807's C=1 was in;
+- xterm at 256 colours: half blocks;
+- xterm at 16: ordered dither;
+- `QTTY_RASTER_TIER=quadrant`: quadrants;
+- `QTTY_COLOR=mono`: braille, then shades and ASCII by the override. On
+  xterm's white ground the no-colour tiers draw the dark parts in ink.
+
+**One limit seen and not fixed here**: on xterm the picture came out about
+14 per cent too tall. xterm does not answer CSI 16 t by default, so qtty
+lays the widget out in its own font's cell proportions (`qtty-negotiate`
+says so: "cell size not reported"), and the program's aspect-kept scaling
+is kept in those, not the terminal's. Where the terminal reports its cell,
+as kitty does, the picture is square. This is not the widget's to correct:
+a program paints in qtty's grid pixels, and only a grid in the terminal's
+own cell proportions would make them square.
+

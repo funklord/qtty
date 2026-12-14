@@ -117,7 +117,7 @@ it rather than to depend on it quietly.
 The `Makefile` at the root is the entry point:
 
     make                # build the library, and nothing else
-    make tools          # the four tools; `make example` for the chat
+    make tools          # the four tools; `make example` for the two examples
     make test           # build and run the test suite
     make check          # style + test — what must pass before committing
     make style          # the shared source gate
@@ -151,7 +151,7 @@ it five.
 
 It writes its objects into `.fmake/` and leaves the programs at the
 repository root -- `qtty-inspect` and `qtty-replay`, and whichever others
-are named: `qtty-chat`, `qtty-negotiate`, `qtty-tray-check`, `screen-probe`,
+are named: `qtty-chat`, `qtty-raster`, `qtty-negotiate`, `qtty-tray-check`, `screen-probe`,
 `install-probe`, `style-probe`, `screenshot`. All are in `.gitignore`.
 
 `make tools-check` holds this together, because the list had already
@@ -196,7 +196,9 @@ moved away. Clear the highlight on the drop, or on a timer, if you need it
 to work on both. Qt 6 delivers the event normally. project.md 8.630.
 
 The example runs with `make run`, or directly as
-`build/example/chat/chat --tui`.
+`build/example/chat/chat --tui`. `build/example/raster/raster --tui` is the
+second: an emulator-like screen in a `RasterWidget`, steered by the arrow
+keys through `KeyboardState`, with T to step through the picture tiers.
 
 ## Using it from another project
 
@@ -433,6 +435,7 @@ status note at the top.
     src/backend/      ansi (the backend), null (CI)
     src/widget/       CellItemDelegate
     example/chat/     canonical dual-frontend example (§16.4)
+    example/raster/   RasterWidget and KeyboardState, an emulator-like screen
     test/             the suite; text fixtures in test/snapshot/
     tool/             the tools' sources, the style and layout gates,
                       the sabotage harness and its spec, hooks/

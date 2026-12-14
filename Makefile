@@ -130,7 +130,7 @@ EXAMPLE_HEADERS = $(wildcard example/*/*.h)
 PROFILES = qtty.pro qtty.pri src/src.pro \
            tool/inspect/inspect.pro tool/replay/replay.pro \
            tool/negotiate/negotiate.pro tool/tray/tray.pro \
-           example/chat/chat.pro
+           example/chat/chat.pro example/raster/raster.pro
 TEST_PROFILES = test/test.pro qtty.pri
 
 ifdef DEBUG
@@ -152,6 +152,7 @@ REPLAY   = $(BUILD_DIR)/tool/replay/qtty-replay
 NEGOTIATE = $(BUILD_DIR)/tool/negotiate/qtty-negotiate
 TRAY_CHECK = $(BUILD_DIR)/tool/tray/qtty-tray-check
 EXAMPLE  = $(BUILD_DIR)/example/chat/chat
+RASTER_EXAMPLE = $(BUILD_DIR)/example/raster/raster
 TEST_BIN = $(TEST_BUILD_DIR)/qtty-tests
 
 .DEFAULT_GOAL := all
@@ -298,9 +299,12 @@ $(TRAY_CHECK): $(BUILD_DIR)/Makefile FORCE
 $(EXAMPLE): $(BUILD_DIR)/Makefile FORCE
 	$(MAKE) -C $(BUILD_DIR) sub-example-chat
 
+$(RASTER_EXAMPLE): $(BUILD_DIR)/Makefile FORCE
+	$(MAKE) -C $(BUILD_DIR) sub-example-raster
+
 # And two names for the groups, for a person who wants them all.
 tools: $(INSPECT) $(REPLAY) $(NEGOTIATE) $(TRAY_CHECK)
-example: $(EXAMPLE)
+example: $(EXAMPLE) $(RASTER_EXAMPLE)
 
 # -----------------------------------------------------------------------------
 # Test

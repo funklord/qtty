@@ -90,6 +90,11 @@ default = false
 install = false
 default = false
 
+# The RasterWidget example (8.807), declined for chat's reasons.
+[target.raster]
+install = false
+default = false
+
 [target.screen-probe]
 install = false
 default = false
