@@ -10785,3 +10785,11 @@ find = "\tconst RootPrerender root(&win);            // a window that is a surfa
 into = ""
 count = 1
 check = "a raster widget that is the window itself is drawn, not left blank"
+
+[[sabotage]]
+name = "raster widget: a capped picture is harvested anyway"
+file = "src/widget/raster_widget.cpp"
+find = "\t\tif (replay && d->picture.has_value()) {"
+into = "\t\tif (false) {"
+count = 1
+check = "and a picture inside the interval is the last one placed again, not the new frame uploaded"

@@ -3489,6 +3489,25 @@ int suite_graphics() {
 			          && first.at(0, 0).bg == Qtty::Color::indexed(196),
 			      "under QTTY_RASTER_FPS a frame inside the interval shows the"
 			      " last one, and costs the link nothing");
+			// And on the picture tier, where a re-harvest would upload the
+			// new frame: the held one is placed again by its key.
+			qputenv("QTTY_RASTER_FPS", "1");
+			Qtty::set_pixel_surfaces(true);
+			r->paint = halves(Qt::green, Qt::green);
+			r->update();
+			QVector<Qtty::CellImage> p1, p2;
+			Qtty::CellBuffer third(2, 1), fourth(2, 1);
+			// A fresh interval: the picture tier is a new tier.
+			Qtty::render_once(win, third, &p1);
+			r->paint = halves(Qt::blue, Qt::blue);
+			r->update();
+			Qtty::render_once(win, fourth, &p2);
+			qunsetenv("QTTY_RASTER_FPS");
+			Qtty::set_pixel_surfaces(false);
+			CHECK(p1.size() == 1 && p2.size() == 1
+			          && p1[0].identity() == p2[0].identity(),
+			      "and a picture inside the interval is the last one placed"
+			      " again, not the new frame uploaded");
 			Qtty::release_terminal(&t);
 		}
 

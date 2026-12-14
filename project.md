@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2698 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2699 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64083,4 +64083,11 @@ one dynamic_cast.
 
 Checks: two rows in suite_graphics (a raster window drawn; a surface
 window's picture has its pixels) and one sabotage entry.
+
+**8.803's frame cap, on the picture tier** (same day): it held back the cell
+tiers only. On the picture tier a held frame was harvested again, which
+renders the new frame and uploads it, so the cap saved a slow link nothing
+where pictures are shown. The last placement is now kept and placed again by
+its key while the interval runs. The cell-tier check could not see this; a
+picture-tier row and a sabotage entry now do.
 

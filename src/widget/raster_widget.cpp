@@ -14,6 +14,7 @@
 #include <climits>
 #include <cmath>
 #include <initializer_list>
+#include <optional>
 
 namespace Qtty {
 
@@ -576,6 +577,7 @@ struct RasterWidget::Private {
 	Key key;
 	QVector<Out> out;
 	bool last_was_picture = false;
+	std::optional<CellImage> picture;   // the last one placed, for the cap
 };
 
 RasterWidget::RasterWidget(QWidget *parent, Qt::WindowFlags f)
@@ -645,11 +647,22 @@ void RasterWidget::paint_terminal(CellPaintDevice *dev, const Paint &how) {
 	d->drawn = tier;
 
 	if (tier == Tier::Picture) {
-		// A held-back picture is the one already placed; asking the backend
-		// for it again by its key costs a placement, not an upload.
-		if (!replay) d->since.restart();
+		// A held-back picture is the one already placed, placed again by
+		// its key -- which costs a placement, not an upload. Harvesting
+		// here would render the new frame and send it, which is what the
+		// cap is for not doing.
 		d->last_was_picture = true;
+		if (replay && d->picture.has_value()) {
+			CellImage again = *d->picture;
+			again.cell_rect = how.cells;
+			dev->placements.append(again);
+			return;
+		}
+		d->since.restart();
+		const int before = dev->placements.size();
 		how.harvest(env_number("QTTY_RASTER_PIXELS", d->max_pixels));
+		if (dev->placements.size() > before) d->picture = dev->placements.last();
+		else d->picture.reset();
 		return;
 	}
 	d->last_was_picture = false;
