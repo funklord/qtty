@@ -168,13 +168,16 @@ done
 # fmake lives outside this tree and a contributor without it must still be
 # able to run `make check`. It is announced rather than passed over, so a
 # green run cannot be read as the comparison having happened.
-fmake=${FMAKE:-$HOME/src/fmake/fmake}
-if [ ! -f "$fmake" ]; then
-	echo "tools-check: fmake is not at $fmake, so the live install plan was"
-	echo "             not compared -- only fmake.toml. Set FMAKE to say"
-	echo "             where it is."
+# The INSTALLED fmake, as every one of our own tools is used here: a copy in
+# a sibling checkout is somebody's work in progress, not the fmake a reader
+# of the README runs.
+fmake=${FMAKE:-$(command -v fmake)}
+if [ -z "$fmake" ] || [ ! -x "$fmake" ]; then
+	echo "tools-check: fmake is not installed, so the live install plan was"
+	echo "             not compared -- only fmake.toml. Install fmake, or"
+	echo "             set FMAKE to say where one is."
 else
-	out=$(cd "$root" && timeout 300 python3 "$fmake" -n --install \
+	out=$(cd "$root" && timeout 300 "$fmake" -n --install \
 	          --prefix /qtty-tools-check 2>/dev/null)
 	plan=$(echo "$out" | sed -n 's|^install .* /qtty-tools-check/bin/||p' \
 	       | sort -u)

@@ -126,7 +126,8 @@ The `Makefile` at the root is the entry point:
 Or with **fmake**, which needs no build file and nothing beyond the Python
 standard library:
 
-    fmake                        # the four tools, the probe and the example
+    fmake                        # the two tools make install ships
+    fmake qtty-negotiate         # any other program, by name
 
 `fmake.toml` beside it says what fmake cannot read off the tree, and each
 entry is a fact qmake states in a `.pro`: that the tests find their
@@ -149,11 +150,9 @@ comparison is a gate and not a habit. This paragraph counted them until
 it five.
 
 It writes its objects into `.fmake/` and leaves the programs at the
-repository root -- `chat`, `qtty-inspect`, `qtty-negotiate`, `qtty-replay`,
-`qtty-tray-check` and `screen-probe`. All six are in `.gitignore`; the list
-was four until `screen-probe` arrived with the screen gate and five until
-`qtty-tray-check` arrived with the tray gate, which is why the line above
-counts categories rather than programs.
+repository root -- `qtty-inspect` and `qtty-replay`, and whichever others
+are named: `qtty-chat`, `qtty-negotiate`, `qtty-tray-check`, `screen-probe`,
+`install-probe`, `style-probe`, `screenshot`. All are in `.gitignore`.
 
 `make tools-check` holds this together, because the list had already
 rotted once: a tool arrives with a `.pro` and a `TARGET`, and its name has

@@ -1,4 +1,8 @@
 [project]
+# `default = false` below is fmake 1.01's; an older fmake refuses the key
+# with a message about it, and this says why first.
+needs = "1.01"
+
 # The tests read snapshot fixtures out of the repository, so they have to
 # be told where it is. qmake spells it $$QTTY_ROOT, which is $$PWD from
 # qtty.pri; a relative path cannot serve, because a test binary does not
@@ -51,6 +55,7 @@ name = "qtty-replay"
 [target.negotiate]
 name = "qtty-negotiate"
 install = false
+default = false
 
 # The tray gate, added after the three above and missed here at the time --
 # so fmake built it as the bare verb `tray` while qmake built
@@ -59,6 +64,7 @@ install = false
 [target.tray]
 name = "qtty-tray-check"
 install = false
+default = false
 
 # WHAT `make install` INSTALLS IS TWO PROGRAMS, and fmake's plan had six.
 # `install -m 0755 $(INSPECT) $(REPLAY)` is the authority, and test-install
@@ -82,22 +88,36 @@ install = false
 # override if qtty ever ships an example.
 [target.chat]
 install = false
+default = false
 
 [target.screen-probe]
 install = false
+default = false
 
 # The install probe is the same case one gate along: tool/install-probe.cpp is
 # compiled by test-install against an INSTALLED prefix, so shipping it would
 # put a gate's fixture in somebody's package.
 [target.install-probe]
 install = false
+default = false
 
 # The style probe is the third of these, and it exists because the suite
 # cannot hold what it checks: setup() runs once per process, so a style
 # chosen BEFORE setup is out of reach from inside test/main.cpp. 8.380.
 [target.style-probe]
 install = false
+default = false
 
 # The README's pictures, compiled and run by `make screenshots` alone.
 [target.screenshot]
 install = false
+default = false
+
+# A BARE `fmake` BUILDS WHAT `make install` SHIPS, and nothing else: the two
+# tools above with no `default = false`. Every other program is a probe, a
+# gate's fixture, a diagnostic or the example, built when named -- `fmake
+# qtty-negotiate` -- the way the Makefile keeps them behind `make tools` and
+# `make example`. Asked by claude-guidelines and fmake (2026-12-12): a bare
+# run built nine programs. The two stay because tools-check compares
+# `fmake -n --install` with `make install`, and a declined target is
+# declined there too. fmake builds no libqtty.a; `make` is the library.

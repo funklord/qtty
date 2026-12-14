@@ -47,6 +47,11 @@ compile_commands.json
 # fmake prints when it finishes, and a glob at a repository root is a
 # promise about the future nobody checked.
 /chat
+/qtty-chat
+/qtty-test
+/install-probe
+/screenshot
+/style-probe
 /qtty-inspect
 /qtty-negotiate
 /qtty-replay
