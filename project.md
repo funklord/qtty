@@ -64184,6 +64184,12 @@ made:
 - QLineEdit's cursor follows the spaced advance (position 5 at x = 48 for
   a 10-pixel cell), so text fields stay on the grid.
 
+**Before and after, side by side**: `doc/screenshot/grid-before-after.png`
+shows the raster example in kitty and in xterm with window ops, each with
+`QTTY_GRID=font` (before) and without (after). The pictures measure 231x227
+before and 256x240 after in kitty, and 468x494 before and 522x481 after in
+xterm, for a 256x240 frame.
+
 **Terminals that do not report their cell are unchanged**: xterm by
 default (window ops disallowed). There nothing says what the cell is, and
 a guess would be wrong for somebody.
