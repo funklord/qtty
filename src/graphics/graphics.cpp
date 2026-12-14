@@ -281,7 +281,7 @@ static QByteArray kitty_pixels(const QImage &img, bool zlib, QByteArray &ctrl) {
 
 QByteArray encode_kitty_image(quint32 id, const QImage &src, int z, bool zlib) {
 	const QImage img = src.convertToFormat(QImage::Format_RGBA8888);
-	QByteArray ctrl = "a=T,f=32,q=2"
+	QByteArray ctrl = "a=T,f=32,q=2,C=1"
 	    ",i=" + QByteArray::number(id)
 	    + ",s=" + QByteArray::number(img.width())
 	    + ",v=" + QByteArray::number(img.height());
@@ -291,7 +291,7 @@ QByteArray encode_kitty_image(quint32 id, const QImage &src, int z, bool zlib) {
 }
 
 QByteArray kitty_place(quint32 id, int z, const QRect &source) {
-	QByteArray ctrl = "a=p,q=2,i=" + QByteArray::number(id);
+	QByteArray ctrl = "a=p,q=2,C=1,i=" + QByteArray::number(id);
 	// x/y/w/h select a rectangle of the stored image. Emitted only when the
 	// placement is actually cropped, so an ordinary re-place stays the ~30
 	// bytes section 16.3 measured.
@@ -368,7 +368,7 @@ CroppedPlacement crop_placement(const QRect &cell_rect, QSize image, QSize grid,
 QByteArray encode_kitty_tile(quint32 id, quint32 placement, const QImage &src,
                              bool zlib) {
 	const QImage img = src.convertToFormat(QImage::Format_RGBA8888);
-	QByteArray ctrl = "a=T,f=32,q=2"
+	QByteArray ctrl = "a=T,f=32,q=2,C=1"
 	    ",i=" + QByteArray::number(id)
 	    + ",p=" + QByteArray::number(placement)
 	    + ",s=" + QByteArray::number(img.width())

@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2700 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2701 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64090,4 +64090,22 @@ renders the new frame and uploads it, so the cap saved a slow link nothing
 where pictures are shown. The last placement is now kept and placed again by
 its key while the interval runs. The cell-tier check could not see this; a
 picture-tier row and a sabotage entry now do.
+
+### 8.807 Kitty pictures leave the cursor alone (C=1) (2026-12-14)
+
+**Found by running the RasterWidget example in a real kitty**: the status
+line under the picture was missing whenever the picture tier was in use,
+and present on the half-block tier. Every frame wrote the label to the
+last row; the bytes said so. But every kitty display (`a=T`, `a=p` and
+the tiles) went out without `C=1`. Kitty then moves the cursor past the
+picture, and a picture spanning every column wraps or scrolls the screen
+from there. The label was scrolled away on every frame. Any qtty picture
+reaching the right edge or the bottom was exposed to this, not only this
+widget's.
+
+**Every display now says `C=1`**: the cursor stays where qtty put it, and
+qtty addresses every cell absolutely anyway. Measured in kitty under Xvfb:
+the same program shows "tier picture (asked auto) ... releases real"
+under its picture. The overlay emitter's pinned literals gained the key.
+One row in suite_graphics, and three sabotage entries, one per site.
 

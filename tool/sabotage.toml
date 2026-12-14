@@ -10793,3 +10793,28 @@ find = "\t\tif (replay && d->picture.has_value()) {"
 into = "\t\tif (false) {"
 count = 1
 check = "and a picture inside the interval is the last one placed again, not the new frame uploaded"
+
+# kitty pictures leave the cursor alone, C=1 (8.807).
+[[sabotage]]
+name = "kitty C=1: the transmit moves the cursor"
+file = "src/graphics/graphics.cpp"
+find = "QByteArray encode_kitty_image(quint32 id, const QImage &src, int z, bool zlib) {\n\tconst QImage img = src.convertToFormat(QImage::Format_RGBA8888);\n\tQByteArray ctrl = \"a=T,f=32,q=2,C=1\""
+into = "QByteArray encode_kitty_image(quint32 id, const QImage &src, int z, bool zlib) {\n\tconst QImage img = src.convertToFormat(QImage::Format_RGBA8888);\n\tQByteArray ctrl = \"a=T,f=32,q=2\""
+count = 1
+check = "a kitty picture leaves the cursor where it was (C=1), so one at the screen's edge cannot scroll it"
+
+[[sabotage]]
+name = "kitty C=1: the re-place moves the cursor"
+file = "src/graphics/graphics.cpp"
+find = "\tQByteArray ctrl = \"a=p,q=2,C=1,i=\" + QByteArray::number(id);"
+into = "\tQByteArray ctrl = \"a=p,q=2,i=\" + QByteArray::number(id);"
+count = 1
+check = "a kitty picture leaves the cursor where it was (C=1), so one at the screen's edge cannot scroll it"
+
+[[sabotage]]
+name = "kitty C=1: a tile moves the cursor"
+file = "src/graphics/graphics.cpp"
+find = "                             bool zlib) {\n\tconst QImage img = src.convertToFormat(QImage::Format_RGBA8888);\n\tQByteArray ctrl = \"a=T,f=32,q=2,C=1\""
+into = "                             bool zlib) {\n\tconst QImage img = src.convertToFormat(QImage::Format_RGBA8888);\n\tQByteArray ctrl = \"a=T,f=32,q=2\""
+count = 1
+check = "a kitty picture leaves the cursor where it was (C=1), so one at the screen's edge cannot scroll it"

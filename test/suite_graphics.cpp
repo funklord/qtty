@@ -422,6 +422,18 @@ int suite_graphics() {
 		CHECK(k.contains("a=T") && k.contains("f=32") && k.contains("i=7"),
 		      "kitty transmit-and-display control keys");
 		CHECK(k.contains("s=64") && k.contains("v=64"), "kitty dimensions");
+		// C=1 ON EVERY DISPLAY (8.807): kitty otherwise moves the cursor past
+		// the picture, and one that reaches the right edge or the bottom
+		// wraps or scrolls the screen -- measured, a RasterWidget's picture
+		// scrolled the status line under it away on every frame.
+		const auto controls = [](const QByteArray &b) {
+			return b.mid(3, b.indexOf(';') - 3).split(',');
+		};
+		CHECK(controls(k).contains("C=1")
+		          && controls(kitty_place(7)).contains("C=1")
+		          && controls(encode_kitty_tile(7, 2, img)).contains("C=1"),
+		      "a kitty picture leaves the cursor where it was (C=1), so one at"
+		      " the screen's edge cannot scroll it");
 		// THE CHUNK FLAGS ARE A SEQUENCE AND `contains` CANNOT READ ONE.
 		// This check was `k.contains(",m=1") && k.contains("m=0")`, and
 		// the sabotage that inverts the flag on every chunk -- last says

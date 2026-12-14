@@ -6559,12 +6559,12 @@ int suite_backend() {
 			// satisfies -- so a moved transmit offset would have passed on
 			// bytes emitted by a different call.
 			const bool one = got.contains(
-			    "a=T,f=32,q=2,i=268434951,s=4,v=2,z=1");
+			    "a=T,f=32,q=2,C=1,i=268434951,s=4,v=2,z=1");
 			// z=0 becomes z=1, which is this emitter's own rule and differs
 			// from every other placement, where 0 means "say nothing about
 			// stacking". A default that quiet is worth pinning.
 			const bool zgiven = got.contains(
-			    "a=T,f=32,q=2,i=268434952,s=4,v=2,z=5");
+			    "a=T,f=32,q=2,C=1,i=268434952,s=4,v=2,z=5");
 			// The cursor goes first: an overlay is placed at a cell, and
 			// without the move it lands wherever the last write left it.
 			const bool moved = got.contains("\033[5;4H");
