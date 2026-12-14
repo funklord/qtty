@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2642 checks, 0 failures (2026-12-11). **The duration is 8.54 seconds of user time, taken
+2658 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63825,3 +63825,53 @@ fell back to the grid's. They go bare now as well; `qtty-negotiate` in that
 pane says *cell size 6x13*. Probed for the rest of the batch, tmux answers
 none of the DECRQM modes, `CSI ? u`, XTGETTCAP or OSC 4 itself, so those
 stay wrapped for the terminal behind it.
+
+### 8.801 Real key releases, for a widget that asks (2026-12-14)
+
+**Asked by hull** (its inbox, 2026-12-14): the holder wants hull's NES
+machines played over ssh in qtty, and a pad is held buttons. qtty made a
+release up straight after every press (section 5.5), so hull held each press
+for 550 ms itself and a tap lasted half a second.
+
+**A widget, or the application, sets the dynamic property
+`"qtty.key_releases"`**, and while the key target is it or inside it the
+router asks the backend for releases (`ITerminalBackend::set_key_releases()`,
+not pure, false by default). The nearest setting up the parent chain wins,
+then `qApp`'s. A property rather than an API call because it costs a program
+nothing to set in a build without qtty, and it is the `"qtty.*"` namespace
+section 0.1 already gives dynamic properties.
+
+**The ANSI backend sets kitty flags 1+2+8+16 on its own stack entry**
+(`CSI = 27 ; 1 u`), and back to 1 when no widget wants them. Flag 2 alone
+was not enough: it reports releases only for keys that are already escape
+sequences, so X, Z and Space would still have none. Flag 8 sends those as
+CSI u too, and flag 16 puts their typed text in the sequence -- without it a
+shifted letter could not be told from an unshifted one, which is why section
+8's kitty entry declined printables in CSI u form. That decline stands for a
+press with no text. The flags go back on after a stop and a continue, and
+come off with the pop on every way out, as flag 1 does.
+
+**The decoder now keeps sub-parameters** (`csi_fields_`), so the event type
+(`CSI 1;1:3A`) and the text (`CSI 97;2;65u`) arrive. Before this a release
+from any terminal sending one was a second press. A printable in this form
+carries its uppercased character as its key code, because a release carries
+no text and the code is what ties it to its press; its shift is cleared as
+the legacy road clears it.
+
+**The router holds each press** that went to a widget wanting releases,
+keyed by key code, and sends the real release to the widget the press went
+to. A release with no held press is dropped. Held keys are released there
+and then when the focus leaves, when the terminal loses focus (1004), and
+when the flags come off, because no real release will reach this program.
+A terminal that cannot report releases leaves everything as it was: the
+made-up release still follows each press.
+
+Checks: eight decode rows in suite_backend, eight router rows in
+suite_router; five sabotage entries, each reddening its check.
+
+**hull's second question, answered from the code**: a widget repainting a
+QImage every 16 ms does not queue frames. `FrameScheduler::request_frame()`
+coalesces to one frame per interval, each frame draws the widget's state of
+that moment, and `write_out()` writes synchronously, so a slow transport
+lowers the frame rate rather than building a backlog -- and the keys read
+between frames wait for at most one frame's write.

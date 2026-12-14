@@ -16817,5 +16817,106 @@ int suite_router() {
 		QCoreApplication::processEvents();
 	}
 
+	// REAL KEY RELEASES, for a widget that asks (hull's NES view over ssh,
+	// its inbox 2026-12-14). A terminal speaking the kitty protocol reports
+	// releases once flag 2 is pushed; the router asks for that while the
+	// key target carries "qtty.key_releases", holds each press until its
+	// release, and makes the release up for keys it will not see released.
+	{
+		struct Log : QWidget {
+			QStringList seen;
+			Log() { setFocusPolicy(Qt::StrongFocus); }
+			void keyPressEvent(QKeyEvent *e) override {
+				seen << QStringLiteral("down%1%2").arg(e->key())
+				            .arg(e->isAutoRepeat() ? "r" : "");
+			}
+			void keyReleaseEvent(QKeyEvent *e) override {
+				seen << QStringLiteral("up%1").arg(e->key());
+			}
+		};
+		QWidget rw;
+		auto *lay = new QVBoxLayout(&rw);
+		auto *pad = new Log;
+		auto *field = new QLineEdit;
+		lay->addWidget(pad);
+		lay->addWidget(field);
+		rw.setAttribute(Qt::WA_DontShowOnScreen);
+		rw.resize(GridMetrics::cells(30, 6));
+		rw.show();
+		QCoreApplication::processEvents();
+		// Qt's own focus child as well as qtty's record, because the router
+		// repairs the second from the first before every key.
+		const auto focus = [](QWidget *w) {
+			w->setFocus(Qt::OtherFocusReason);
+			set_focus_widget(w);
+		};
+		focus(pad);
+		InputRouter rr(&rw);
+		QVector<bool> asked;
+		bool grant = true;
+		rr.key_releases = [&](bool on) { asked << on; return on && grant; };
+		rr.sync_key_releases();
+
+		const QString up = QString::number(Qt::Key_Up);
+		KeyEvent press{Qt::Key_Up, QString(), false, false, false};
+		rr.on_key(press);
+		CHECK(asked.isEmpty() && pad->seen
+		          == QStringList({"down" + up, "up" + up}),
+		      "a widget that does not ask gets a made-up release straight"
+		      " after each press, and the terminal is asked for nothing");
+
+		pad->seen.clear();
+		pad->setProperty("qtty.key_releases", true);
+		focus(field);
+		focus(pad);
+		CHECK(asked == QVector<bool>({true}),
+		      "focusing a widget that asks for releases asks the backend"
+		      " for them, once");
+		rr.on_key(press);
+		KeyEvent repeat = press;  repeat.auto_repeat = true;
+		rr.on_key(repeat);
+		CHECK(pad->seen == QStringList({"down" + up, "down" + up + "r"}),
+		      "with them granted a press is held, and a repeat arrives as an"
+		      " autorepeated press with no release between");
+		KeyEvent release = press;  release.release = true;
+		rr.on_key(release);
+		rr.on_key(release);
+		CHECK(pad->seen == QStringList({"down" + up, "down" + up + "r",
+		                                "up" + up}),
+		      "the real release is delivered once, and a release for a key"
+		      " not held is dropped rather than delivered twice");
+
+		pad->seen.clear();
+		rr.on_key(press);
+		rr.on_focus_change(false);
+		rr.on_focus_change(true);
+		CHECK(pad->seen == QStringList({"down" + up, "up" + up}),
+		      "a key held while the terminal loses focus is released, the"
+		      " real release being out of the terminal's sight");
+
+		pad->seen.clear();
+		rr.on_key(press);
+		focus(field);
+		CHECK(pad->seen == QStringList({"down" + up, "up" + up})
+		          && asked == QVector<bool>({true, false}),
+		      "and when the focus leaves, the held key is released where it"
+		      " was pressed and the backend is told to stop");
+		rr.on_key(release);
+		CHECK(pad->seen.size() == 2,
+		      "the real release that follows finds nothing held");
+
+		pad->seen.clear();
+		grant = false;
+		focus(pad);
+		rr.on_key(press);
+		CHECK(pad->seen == QStringList({"down" + up, "up" + up}),
+		      "a terminal that cannot report releases leaves the made-up"
+		      " one in place, so a widget that asks loses nothing");
+		focus(field);
+		pad->setProperty("qtty.key_releases", QVariant());
+		rw.hide();
+		QCoreApplication::processEvents();
+	}
+
 	return fails;
 }

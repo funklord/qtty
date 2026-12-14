@@ -530,6 +530,19 @@ public:
 	// Set by FrameScheduler: called after each handled input batch.
 	std::function<void()> frame_requested;
 
+	// Set by exec() to the backend's set_key_releases(): asks the terminal
+	// to report key releases, or to stop, and answers whether it will.
+	// Called when the key target starts or stops wanting them -- a widget,
+	// or something above it, with the dynamic property "qtty.key_releases"
+	// set true. Unset, every key is a press with a release made up after
+	// it, which is what a terminal without the kitty protocol gets anyway.
+	std::function<bool(bool)> key_releases;
+	// Ask, or stop asking, as the key target now wants. Called by itself on
+	// every focus change and key; exec() calls it once after setting
+	// key_releases, the window's first focus having been given before the
+	// router existed.
+	void sync_key_releases();
+
 	// Where the Compositor has scrolled the ROOT layer, in cells. Set by
 	// compose(); a click carries a screen position and the root may not be
 	// drawn at the screen's origin, so the two have to agree about the offset
@@ -552,6 +565,14 @@ public:
 
 private:
 	quint64 keys_seen_ = 0;
+	// Real key releases (key_releases above). `releases_on_` is what the
+	// backend last answered; `held_` maps each key pressed while it was on
+	// to the widget its press went to, which is where its release goes --
+	// and where a made-up one goes when the focus leaves, the terminal
+	// loses focus, or the flags come off, since the real one will not come.
+	bool releases_asked_ = false, releases_on_ = false;
+	QHash<int, QPointer<QWidget>> held_;
+	void release_held();
 	bool match_shortcut(const KeyEvent &);
 	bool readline_edit(const KeyEvent &);
 	// Alt-<letter> against the `&` markers in action text (section 17.2). A

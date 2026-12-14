@@ -675,6 +675,40 @@ is one line, and it is what makes a form walkable.
 **And ask it what it bound** rather than writing the table above into your
 own status bar -- see practice 8.
 
+### Holding a key down
+
+A terminal reports a key when it is pressed and never when it is let go,
+so qtty sends every widget a `KeyRelease` straight after each
+`KeyPress`. That is right for typing and wrong for a widget that reads
+**held** keys -- a game's view, a jog control -- which sees every key let
+go before it could act on it.
+
+A widget that needs real releases asks for them:
+
+    view->setProperty("qtty.key_releases", true);
+
+While that widget, or anything inside it, has the focus, qtty asks a
+terminal that speaks the kitty keyboard protocol (kitty, foot, WezTerm,
+Ghostty and others) to report releases and autorepeats. The widget then
+gets each `KeyPress` held until its real `KeyRelease`, and an autorepeat
+as a `KeyPress` whose `isAutoRepeat()` is true. A key still down when the
+focus leaves, or when the user switches terminal window, is released
+there and then, because the real release will not reach this program.
+
+- **Set it on the application** (`qApp->setProperty(...)`) to ask for the
+  program's whole run. The nearest setting wins, so a text field inside
+  the view can carry `false` and keep ordinary typing.
+- **Where the terminal cannot report releases nothing changes**: the made-
+  up release still follows each press, so a widget that asks must still
+  work without them. A held key then looks like a tap followed by the
+  terminal's own autorepeat.
+- **It is not on for everybody** because the same flags send every key,
+  letters included, as an escape sequence; a program killed while they are
+  set leaves the shell typing them. qtty takes them off when the focus
+  leaves and on every way out.
+- The property is inert in a desktop build, where Qt has real releases
+  already.
+
 ## Practices
 
 **Most are advice**, roughly in the order they pay off: they turn an

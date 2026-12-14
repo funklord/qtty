@@ -1174,6 +1174,46 @@ int suite_backend() {
 	      "and the key behind it is not lost, which is what a wedged "
 	      "parser cost");
 
+	// EVENT TYPES AND TYPED TEXT, the kitty flags 2, 8 and 16 that qtty
+	// pushes while a widget wants real key releases. The event type is the
+	// modifier parameter's sub-parameter and was dropped by the parser, so
+	// a release used to arrive as a second press.
+	feed("\033[1;1:3A");
+	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_Up
+	      && rec.keys[0].release && !rec.keys[0].auto_repeat,
+	      "CSI 1;1:3A is the Up key's RELEASE, not another press");
+	feed("\033[1;1:2A");
+	CHECK(rec.keys.size() == 1 && !rec.keys[0].release
+	      && rec.keys[0].auto_repeat,
+	      "and CSI 1;1:2A is its autorepeat");
+	feed("\033[A");
+	CHECK(rec.keys.size() == 1 && !rec.keys[0].release
+	      && !rec.keys[0].auto_repeat,
+	      "while a plain arrow is still a press");
+	feed("\033[120;;120u");
+	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_X
+	      && rec.keys[0].text == QStringLiteral("x") && !rec.keys[0].shift,
+	      "a printable carrying its text (flag 16) is delivered, with the "
+	      "key code its release will carry");
+	feed("\033[97;2;65u");
+	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_A
+	      && rec.keys[0].text == QStringLiteral("A") && !rec.keys[0].shift,
+	      "a shifted one is its shifted text, with no shift bit, as the "
+	      "legacy road delivers it");
+	feed("\033[120;1:3u");
+	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_X
+	      && rec.keys[0].release && rec.keys[0].text.isEmpty(),
+	      "and a printable's release has its key code and no text");
+	feed("\033[32;;32u");
+	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_Space
+	      && rec.keys[0].text == QStringLiteral(" "),
+	      "Space keeps Qt::Key_Space in this form too");
+	feed("\033[57441u\033[13;1:3u");
+	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_Return
+	      && rec.keys[0].release,
+	      "a modifier key reported alone (flag 8) is consumed, and a "
+	      "Return release behind it decodes");
+
 	// THE NUMERIC KEYPAD, which arrives as SS3 too and was being dropped.
 	// In application keypad mode every key on it is an SS3, and the
 	// decoder's default consumed them silently -- so the whole keypad,

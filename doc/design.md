@@ -622,7 +622,9 @@ Terminals lose information the Qt event model expects: no key-release events, no
 reliable modifier state on their own, no autorepeat distinction. `InputRouter` fabricates
 a release immediately after each press and documents this; widgets that latch on release
 (none in our matrix, but plausible in third-party code) will misbehave and that is a
-known limitation.
+known limitation. A widget that reads held keys can ask for real ones with the
+`"qtty.key_releases"` property, which a terminal speaking the kitty keyboard protocol
+can honour (project.md 8.801).
 
 **Shortcuts: `InputRouter` owns them.** OQ-1 is **closed, negative** (§16, F3). A
 synthetic `QKeyEvent` does *not* reach Qt's shortcut map — measured across all three

@@ -155,6 +155,22 @@ bool use_placeholders(const TermCaps &caps, Capabilities::ColorDepth depth) {
 // the handlers that read it are further down.
 static bool g_kbd_wanted = false;
 
+// And whether a widget has asked for key releases (set_key_releases()), so
+// that the flags which carry them go back on after a stop and a continue as
+// the base flags do. sig_atomic_t because enter_terminal() reads it from
+// the SIGCONT handler.
+//
+// FLAGS 2, 8 AND 16 TOGETHER, because flag 2 alone is not enough for the
+// keys a game uses. It reports releases only for keys that are already
+// escape sequences, so X, Z and Space -- which type text -- would still
+// have none; flag 8 sends those as CSI u too, and flag 16 puts their typed
+// text in the sequence, without which a shifted letter could not be told
+// from an unshifted one. Set on qtty's own entry of the terminal's stack
+// with CSI = <flags> ; 1 u, so the pop on the way out takes it with it.
+static volatile sig_atomic_t g_kbd_releases = 0;
+static const char kKbdReleasesOn[] = "\033[=27;1u";
+static const char kKbdReleasesOff[] = "\033[=1;1u";
+
 AnsiBackend::AnsiBackend() {
 	clock_.start();
 	plain_dots_ = qgetenv("TERM") == "linux";
@@ -245,6 +261,7 @@ AnsiBackend::AnsiBackend() {
 	if (tty_out_ && raw_ok_ && caps_.kbd_protocol) {
 		g_kbd_wanted = true;
 		write_out("\033[>1u");
+		if (g_kbd_releases) write_out(kKbdReleasesOn);
 	}
 
 	mode_ = negotiate_graphics(caps_);
@@ -786,6 +803,11 @@ void enter_terminal() {
 			const char push[] = "\033[>1u";
 			const ssize_t p = ::write(STDOUT_FILENO, push, sizeof(push) - 1);
 			(void)p;
+			if (g_kbd_releases) {
+				const ssize_t r = ::write(STDOUT_FILENO, kKbdReleasesOn,
+				                          sizeof(kKbdReleasesOn) - 1);
+				(void)r;
+			}
 		}
 	}
 }
@@ -942,7 +964,10 @@ void AnsiBackend::resume() {
 	// ignored, so this is caution rather than necessity -- but the pop on
 	// the way out is not: popping a stack that was never pushed is the one
 	// half that could do harm.
-	if (tty_out_ && g_kbd_wanted) write_out("\033[>1u");
+	if (tty_out_ && g_kbd_wanted) {
+		write_out("\033[>1u");
+		if (g_kbd_releases) write_out(kKbdReleasesOn);
+	}
 
 	// SIGPIPE would kill the process outright when the far end of the output
 	// goes away, and for a terminal program that is an ordinary event: the
@@ -2321,6 +2346,7 @@ int AnsiBackend::parse_csi(QByteArray &prefix, QVector<int> &params,
 	int i = 2;                                    // past ESC [
 	prefix.clear();
 	params.clear();
+	csi_fields_.clear();
 	while (i < pending_.size() && strchr("<>?!", pending_[i]))
 		prefix.append(pending_[i++]);
 	int value = -1;
@@ -2338,10 +2364,23 @@ int AnsiBackend::parse_csi(QByteArray &prefix, QVector<int> &params,
 	// The first value of each parameter is kept and the rest are skipped,
 	// which is what every reader here wants: the primary value is the key
 	// or the mode, and the sub-parameters refine it.
+	//
+	// csi_fields_ keeps the rest for the one reader that wants them, the
+	// kitty key decode in dispatch_csi(). `sub` is the value being read
+	// there, -1 while it has no digit, and saturates as `value` does.
 	bool in_sub = false;
+	int sub = -1;
+	QVector<int> field;
+	const auto end_sub = [&] {
+		field.append(sub < 0 ? 0 : sub);
+		sub = -1;
+	};
 	while (i < pending_.size()) {
 		const char c = pending_[i];
 		if (c >= '0' && c <= '9') {
+			const int s0 = sub < 0 ? 0 : sub;
+			sub = s0 > (kCsiParamCap - (c - '0')) / 10
+			          ? kCsiParamCap : s0 * 10 + (c - '0');
 			// SATURATING, because signed overflow is undefined behaviour and
 			// the digits are the terminal's to choose. kCsiParamCap says why
 			// the bound is where it is; what matters here is that the test
@@ -2356,17 +2395,25 @@ int AnsiBackend::parse_csi(QByteArray &prefix, QVector<int> &params,
 			++i;
 		} else if (c == ':') {
 			in_sub = true;
+			end_sub();
 			++i;
 		} else if (c == ';') {
 			params.append(value < 0 ? 0 : value);
 			value = -1;
 			in_sub = false;
+			end_sub();
+			csi_fields_.append(field);
+			field.clear();
 			++i;
 		} else {
 			break;
 		}
 	}
-	if (value >= 0 || in_sub) params.append(value < 0 ? 0 : value);
+	if (value >= 0 || in_sub) {
+		params.append(value < 0 ? 0 : value);
+		end_sub();
+		csi_fields_.append(field);
+	}
 
 	// Intermediate bytes, 0x20 to 0x2F, which ECMA-48 puts between the
 	// parameters and the final. Without this the parser waited for a final it
@@ -2510,11 +2557,45 @@ static void apply_key_modifiers(KeyEvent &k, int value) {
 	k.ctrl  = k.ctrl  || (mods & 4);
 }
 
+// Only on qtty's own entry of the terminal's keyboard stack, so only while
+// that entry exists: g_kbd_wanted says it was pushed, and active_ that this
+// backend has the terminal rather than a shell it suspended to. The wish is
+// kept while suspended and applied by the next push.
+bool AnsiBackend::set_key_releases(bool on) {
+	if (!g_kbd_wanted) {
+		g_kbd_releases = 0;
+		return false;
+	}
+	if (bool(g_kbd_releases) != on) {
+		g_kbd_releases = on;
+		if (tty_out_ && active_) write_out(on ? kKbdReleasesOn : kKbdReleasesOff);
+	}
+	return on;
+}
+
+int AnsiBackend::csi_field(int n, int sub, int fallback) const {
+	if (n >= csi_fields_.size() || sub >= csi_fields_[n].size()) return fallback;
+	return csi_fields_[n][sub];
+}
+
 bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
                               const QVector<int> &params,
                               const QByteArray &inter, char final) {
 	const auto param = [&](int n, int fallback) {
 		return n < params.size() ? params[n] : fallback;
+	};
+	// THE EVENT TYPE, the modifier parameter's sub-parameter in the kitty
+	// protocol: 1 press, 2 repeat, 3 release, and absent means press. It
+	// arrives only while set_key_releases() has flag 2 pushed, and it is
+	// read for every key the protocol can carry -- the CSI u form, the
+	// CSI <n>~ rows and the lettered ones -- because a held arrow is the
+	// commonest key a game reads. Before this a release was delivered as a
+	// second press, its sub-parameter dropped by the parser.
+	const int event_type = csi_field(1, 1, 1);
+	const auto send_key = [&](KeyEvent k) {
+		k.release = event_type == 3;
+		k.auto_repeat = event_type == 2;
+		sink_->on_key(k);
 	};
 
 	// SGR 1006 mouse: ESC [ < button ; col ; row M (press) or m (release).
@@ -2688,6 +2769,7 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 		if (tty_out_ && raw_ok_ && caps_.kbd_protocol && !g_kbd_wanted) {
 			g_kbd_wanted = true;
 			write_out("\033[>1u");
+			if (g_kbd_releases) write_out(kKbdReleasesOn);
 		}
 		return true;
 	}
@@ -2710,24 +2792,51 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 		case 13:  k.qt_key = Qt::Key_Return; break;
 		case 9:   k.qt_key = Qt::Key_Tab; break;
 		case 127: k.qt_key = Qt::Key_Backspace; break;
-		default:
-			// A PRINTABLE ONLY AS PART OF A CHORD, and that is a limit
-			// rather than an oversight. The protocol reports the key's
-			// UNSHIFTED codepoint and puts the shifted text in a
-			// sub-parameter this parser drops, so emitting text from one
-			// would deliver "a" for Shift+A. With the disambiguating flag
-			// alone a plain or shift-only printable still arrives as its
-			// own bytes, so nothing is lost by declining it here -- and
-			// what is gained is the chord a control byte cannot express.
-			if (code < 0x20 || code > 0x7e) return true;   // consumed
-			if (!k.ctrl && !k.alt) return true;            // plain text path
-			// Qt's key codes ARE the ASCII values for the printable range,
-			// uppercased for letters, so no table is needed and none can
-			// go stale.
-			k.qt_key = code >= 'a' && code <= 'z' ? code - 'a' + 'A' : code;
+		default: {
+			// Control codes, DEL's C1 neighbours, surrogates and the
+			// protocol's private-use block (57344 up: the keypad, media
+			// keys, and the modifier keys themselves, which flag 8 reports
+			// on their own) have nothing to deliver.
+			if (code < 0x20 || (code >= 0x7f && code < 0xa0)
+			    || (code >= 0xd800 && code < 0xe000)
+			    || (code >= 0xe000 && code < 0xf900) || code > 0x10ffff)
+				return true;                               // consumed
+			// Qt's key code for a printable is the character uppercased --
+			// the ASCII value for the ASCII range -- so no table is needed
+			// and none can go stale. A release needs it: it carries no
+			// text, so the key code is all that ties it to its press.
+			k.qt_key = code == ' ' ? int(Qt::Key_Space)
+			                       : int(QChar::toUpper(uint(code)));
+			// THE TYPED TEXT, flag 16's third parameter, codepoints joined
+			// by ':'. It is pushed only with releases on, and is what makes
+			// a printable in this form safe to deliver: the key code is the
+			// UNSHIFTED key, so without it Shift+A could only become "a".
+			// Shift is then cleared, because the legacy road delivers a
+			// shifted letter as its text with no shift bit and a quit key
+			// spelled as text compares the bit (InputRouter::on_key()).
+			for (int j = 0; j < 8 && 2 < csi_fields_.size()
+			                && j < csi_fields_[2].size(); ++j) {
+				const uint c = uint(csi_fields_[2][j]);
+				if (c < 0x20 || (c >= 0x7f && c < 0xa0) || c > 0x10ffff
+				    || (c >= 0xd800 && c < 0xe000))
+					continue;
+				const char32_t u = char32_t(c);
+				k.text += QString::fromUcs4(&u, 1);
+			}
+			if (!k.text.isEmpty() && !k.ctrl && !k.alt) k.shift = false;
+			// A PRESS WITH NO TEXT IS A PRINTABLE ONLY AS PART OF A CHORD,
+			// and that is a limit rather than an oversight: with the
+			// disambiguating flag alone a plain or shift-only printable
+			// still arrives as its own bytes, so nothing is lost by
+			// declining the CSI u form -- and what is gained is the chord a
+			// control byte cannot express. A release or a repeat has no
+			// text by definition and is delivered for its key code.
+			if (event_type == 1 && k.text.isEmpty() && !k.ctrl && !k.alt)
+				return true;                               // plain text path
 			break;
 		}
-		sink_->on_key(k);
+		}
+		send_key(k);
 		return true;
 	}
 	// Device attributes. The reply to our own fence, and unsolicited from
@@ -2752,7 +2861,7 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 		KeyEvent k;
 		k.qt_key = key;
 		apply_key_modifiers(k, value);
-		sink_->on_key(k);
+		send_key(k);
 	};
 
 	if (final == '~') {
@@ -2888,7 +2997,7 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 	}
 	// xterm reports modifiers as a second parameter, 1 + a bitmask.
 	apply_key_modifiers(k, param(1, 1));
-	sink_->on_key(k);
+	send_key(k);
 	return true;
 }
 

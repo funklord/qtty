@@ -133,7 +133,16 @@ struct Capabilities {
 
 enum class CursorShape { Block, Underline, Bar, Hidden };
 
-struct KeyEvent   { int qt_key = 0; QString text; bool ctrl = false, alt = false, shift = false; };
+// `release` and `auto_repeat` come only from a terminal reporting key event
+// types, which qtty asks for only while a widget wants releases (see
+// ITerminalBackend::set_key_releases()). Everywhere else every key is a
+// press, and InputRouter makes the release up after it (section 5.5).
+// Appended after the modifiers so that a brace-initialised KeyEvent written
+// against the old five fields means what it meant.
+struct KeyEvent {
+	int qt_key = 0; QString text; bool ctrl = false, alt = false, shift = false;
+	bool release = false, auto_repeat = false;
+};
 // The modifiers are spelled as KeyEvent spells them, and they are here for the
 // same reason they are there: a widget cannot tell an extend-select from a
 // plain click without them. SGR 1006 carries them in bits 4, 8 and 16 of the
@@ -268,6 +277,20 @@ public:
 	// a policy belonging to two tiers of one backend must not stop an
 	// adopter's backend compiling.
 	virtual int deferred_ms() const { return 0; }
+
+	// Ask the terminal to report key releases and autorepeats, or to stop.
+	// Returns whether it will: true only where the terminal speaks the kitty
+	// keyboard protocol and qtty has pushed its flags.
+	//
+	// InputRouter calls this while the focused widget, or something above
+	// it, carries the dynamic property "qtty.key_releases" -- a game's view
+	// that reads held keys, which a terminal otherwise cannot express. It is
+	// not on for everybody because the flags that carry releases (2, 8 and
+	// 16) also send every ordinary key as an escape sequence, and a program
+	// that dies with them set leaves a shell typing CSI u.
+	//
+	// Not pure, and false by default, for the reason bell() is not pure.
+	virtual bool set_key_releases(bool) { return false; }
 };
 
 // The MIME type a mirrored terminal paste carries, and it exists so that a

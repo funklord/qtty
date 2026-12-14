@@ -4643,8 +4643,8 @@ check = "CSI 99;6u decodes as Ctrl+Shift+C"
 # sequence with it. 8.270.
 name = "a colon in a CSI sequence wedges the parser"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t} else if (c == ':') {\n\t\t\tin_sub = true;\n\t\t\t++i;"
-into = "\t\t} else if (c == ':' && false) {\n\t\t\tin_sub = true;\n\t\t\t++i;"
+find = "\t\t} else if (c == ':') {\n\t\t\tin_sub = true;\n\t\t\tend_sub();\n\t\t\t++i;"
+into = "\t\t} else if (c == ':' && false) {\n\t\t\tin_sub = true;\n\t\t\tend_sub();\n\t\t\t++i;"
 count = 1
 check = "and the key behind it is not lost"
 
@@ -8327,7 +8327,7 @@ check = "a capability arriving after the negotiation is negotiated again, rather
 # was false and resume() reads a flag only the constructor sets. 8.527.
 name = "a late keyboard reply never pushes the flags"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\tif (tty_out_ && raw_ok_ && caps_.kbd_protocol && !g_kbd_wanted) {\n\t\t\tg_kbd_wanted = true;\n\t\t\twrite_out(\"\\033[>1u\");\n\t\t}\n"
+find = "\t\tif (tty_out_ && raw_ok_ && caps_.kbd_protocol && !g_kbd_wanted) {\n\t\t\tg_kbd_wanted = true;\n\t\t\twrite_out(\"\\033[>1u\");\n\t\t\tif (g_kbd_releases) write_out(kKbdReleasesOn);\n\t\t}\n"
 into = ""
 count = 1
 check = "and the flags are pushed when it lands, which neither the constructor nor a resume could do -- the one reads a capability that was false and the other a flag only the one sets"
@@ -8571,7 +8571,7 @@ check = "a foreground reply alone republishes the ground, so the luminance a Def
 [[sabotage]]
 name = "the constructor does not push the keyboard flags"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tif (tty_out_ && raw_ok_ && caps_.kbd_protocol) {\n\t\tg_kbd_wanted = true;\n\t\twrite_out(\"\\033[>1u\");\n\t}\n"
+find = "\tif (tty_out_ && raw_ok_ && caps_.kbd_protocol) {\n\t\tg_kbd_wanted = true;\n\t\twrite_out(\"\\033[>1u\");\n\t\tif (g_kbd_releases) write_out(kKbdReleasesOn);\n\t}\n"
 into = ""
 count = 1
 check = "a terminal that answers the keyboard query before the fence is pushed the protocol flags by the constructor, not only by the late path"
@@ -8958,8 +8958,8 @@ check = "a modal moved past the terminal's right edge slides back onto it"
 [[sabotage]]
 name = "a typed key arrives with its text stripped"
 file = "src/runtime/input_router.cpp"
-find = "\tQKeyEvent press(QEvent::KeyPress, k.qt_key, mods, text);"
-into = "\tQKeyEvent press(QEvent::KeyPress, k.qt_key, mods, QString());"
+find = "\tQKeyEvent press(QEvent::KeyPress, k.qt_key, mods, text, k.auto_repeat);"
+into = "\tQKeyEvent press(QEvent::KeyPress, k.qt_key, mods, QString(), k.auto_repeat);"
 count = 1
 check = "text keys reach focus widget (F4)"
 
@@ -10554,3 +10554,44 @@ find = "\t    ? ground_query() + size_query() + tmux_wrap(caps_query(false))"
 into = "\t    ? ground_query() + tmux_wrap(caps_query(false) + size_query())"
 count = 1
 check = "and so is its cell, which tmux answers for the pane"
+
+# Real key releases, for a widget that asks (hull's NES view, 2026-12-14).
+[[sabotage]]
+name = "key releases: the event type is ignored"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tconst int event_type = csi_field(1, 1, 1);"
+into = "\tconst int event_type = 1;"
+count = 1
+check = "CSI 1;1:3A is the Up key's RELEASE, not another press"
+
+[[sabotage]]
+name = "key releases: the typed text is dropped"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\t\tk.text += QString::fromUcs4(&u, 1);"
+into = "\t\t\t\t(void)u;"
+count = 1
+check = "a printable carrying its text (flag 16) is delivered, with the key code its release will carry"
+
+[[sabotage]]
+name = "key releases: the made-up release is always sent"
+file = "src/runtime/input_router.cpp"
+find = "\tif (releases_on_ && k.qt_key != 0 && wants_key_releases(target)) {"
+into = "\tif (false) {"
+count = 1
+check = "with them granted a press is held, and a repeat arrives as an autorepeated press with no release between"
+
+[[sabotage]]
+name = "key releases: a focus change does not ask"
+file = "src/runtime/input_router.cpp"
+find = "\tif (e->type() == QEvent::FocusIn || e->type() == QEvent::FocusOut)\n\t\tsync_key_releases();"
+into = "\tif (false)\n\t\tsync_key_releases();"
+count = 1
+check = "focusing a widget that asks for releases asks the backend for them, once"
+
+[[sabotage]]
+name = "key releases: a terminal focus loss leaves keys held"
+file = "src/runtime/input_router.cpp"
+find = "\tif (!focused) release_held();"
+into = "\tif (false) release_held();"
+count = 1
+check = "a key held while the terminal loses focus is released, the real release being out of the terminal's sight"

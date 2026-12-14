@@ -536,7 +536,53 @@ static void stamp_offscreen(QWidget *w) {
 	w->setAttribute(Qt::WA_DontShowOnScreen);
 }
 
+// Whether the key target asked for real key releases: the nearest widget,
+// from it up to its window, that carries "qtty.key_releases", and then the
+// application, which is how a program asks for its whole run. The nearest
+// wins, so a text field inside a game's window can say false and get
+// ordinary typing back.
+static bool wants_key_releases(const QWidget *w) {
+	static const char kName[] = "qtty.key_releases";
+	for (; w; w = w->parentWidget()) {
+		const QVariant v = w->property(kName);
+		if (v.isValid()) return v.toBool();
+	}
+	return qApp && qApp->property(kName).toBool();
+}
+
+// Ask the backend for releases when the key target starts wanting them, and
+// stop when it no longer does. Called on every focus change and every key,
+// so it costs nothing when nothing changed. Asked again while wanted and not
+// granted, because a terminal may answer the protocol query late.
+void InputRouter::sync_key_releases() {
+	const bool want = key_releases && input_scope()
+	                  && wants_key_releases(key_target());
+	if (want == releases_asked_ && (!want || releases_on_)) return;
+	if (!want) release_held();
+	releases_asked_ = want;
+	releases_on_ = key_releases ? key_releases(want) : false;
+}
+
+// The keys still down, released where their presses went. A real release
+// is not coming for any of them -- the focus left, the terminal lost focus,
+// or the flags came off -- and a game's view with a key it believes held
+// drives its player into a wall until the key is pressed again.
+void InputRouter::release_held() {
+	const QHash<int, QPointer<QWidget>> held = held_;
+	held_.clear();
+	for (auto it = held.cbegin(); it != held.cend(); ++it) {
+		if (!it.value()) continue;
+		QKeyEvent up(QEvent::KeyRelease, it.key(), Qt::NoModifier);
+		QApplication::sendEvent(it.value(), &up);
+	}
+}
+
 bool InputRouter::eventFilter(QObject *o, QEvent *e) {
+	// The focus moving is when a widget that wants key releases gains or
+	// loses the keyboard, so the flags follow it here -- before the next
+	// key, which the terminal sends under whatever flags it then has.
+	if (e->type() == QEvent::FocusIn || e->type() == QEvent::FocusOut)
+		sync_key_releases();
 	if (e->type() == QEvent::Polish) {
 		if (auto *w = qobject_cast<QWidget *>(o))
 			if (w->isWindow() && w != win_)
@@ -2545,13 +2591,22 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	// they keep. A view, an editor and an application's own widget may mean
 	// something by it, and are asked first as ever.
 	if (page_keys_ignore_ctrl(target) && step_tab()) return;
-	QKeyEvent press(QEvent::KeyPress, k.qt_key, mods, text);
+	QKeyEvent press(QEvent::KeyPress, k.qt_key, mods, text, k.auto_repeat);
 	QApplication::sendEvent(target, &press);
 	if (!alive) return;
-	// Terminals have no key-release; fabricate one immediately (section 5.5).
-	QKeyEvent release(QEvent::KeyRelease, k.qt_key, mods, text);
-	QApplication::sendEvent(target, &release);
-	if (!alive) return;
+	// Terminals have no key-release; fabricate one immediately (section 5.5)
+	// -- unless this one does, because the target asked for releases and
+	// the backend switched them on. Then the press is held until its real
+	// release arrives (on_key()). Asked after the press, since a handler
+	// that moved the focus may have switched them off again. A key with no
+	// code cannot be matched to its release and is released at once.
+	if (releases_on_ && k.qt_key != 0 && wants_key_releases(target)) {
+		held_.insert(k.qt_key, target);
+	} else {
+		QKeyEvent release(QEvent::KeyRelease, k.qt_key, mods, text);
+		QApplication::sendEvent(target, &release);
+		if (!alive) return;
+	}
 
 	// Arrow keys nothing wanted fall back to scrolling a scroll area -- the
 	// TUI convention (section 5.5).
@@ -2896,6 +2951,25 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 void InputRouter::on_key(const KeyEvent &k) {
 	++keys_seen_;
 	if (!input_scope()) return;
+	// A REAL RELEASE goes where its press went, and nowhere else: not to
+	// the quit keys, the shortcuts or the focus widget of the moment. One
+	// whose press was not delivered as held -- a shortcut took it, or the
+	// flags went on while the key was down -- is dropped, its press having
+	// had its release made up already.
+	if (k.release) {
+		const auto it = held_.find(k.qt_key);
+		if (it == held_.end()) return;
+		const QPointer<QWidget> to = it.value();
+		held_.erase(it);
+		if (to) {
+			QKeyEvent up(QEvent::KeyRelease, k.qt_key,
+			             qt_modifiers(k.ctrl, k.alt, k.shift));
+			QApplication::sendEvent(to, &up);
+		}
+		if (frame_requested) frame_requested();
+		return;
+	}
+	sync_key_releases();
 	// The record before the match, not only after it. An application that
 	// moved focus in a slot left this stale, and a widget-context shortcut is
 	// decided against it -- measured: after `b->setFocus()`, B's own
@@ -4005,6 +4079,9 @@ void InputRouter::on_resize(QSize cells) {
 void InputRouter::on_focus_change(bool focused) {
 	set_terminal_focused(focused);
 	if (frame_requested) frame_requested();
+	// A key held while the user switches terminal window is released
+	// there, out of this terminal's sight.
+	if (!focused) release_held();
 }
 
 // The terminal has gone. Not routed, not matched against the quit keys and

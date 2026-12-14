@@ -1326,6 +1326,10 @@ int exec(QApplication &app, QWidget &win, ITerminalBackend &backend) {
 	FrameScheduler scheduler(&backend, &compositor, &win);
 	backend.set_event_sink(&router);
 	router.frame_requested = [&scheduler] { scheduler.request_frame(); };
+	router.key_releases = [&backend](bool on) {
+		return backend.set_key_releases(on);
+	};
+	router.sync_key_releases();
 
 	// The window's title becomes the terminal's, now and whenever it
 	// changes. An unmodified Qt application already calls

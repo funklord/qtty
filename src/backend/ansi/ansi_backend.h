@@ -190,6 +190,7 @@ public:
 	// What the settle policy still owes the screen -- see the definition,
 	// which mirrors present()'s own tier guards rather than restating them.
 	int deferred_ms() const override;
+	bool set_key_releases(bool on) override;
 
 	// IGraphicsOutput (section 5.7): pixel tiers for capable terminals.
 	void present_pixels(const QImage &frame, const QRegion &cell_region) override;
@@ -260,6 +261,14 @@ private:
 	// Fills the private prefix, the numeric parameters and the final byte.
 	int parse_csi(QByteArray &prefix, QVector<int> &params, QByteArray &inter,
 	              char &final) const;
+	// Every value of every parameter of the CSI parse_csi() last read, the
+	// sub-parameters included: `params` keeps only the first of each, and
+	// the kitty protocol's event type (CSI 97;1:3u) and associated text
+	// (CSI 97;2;65u, codepoints joined by ':') are in the rest. Filled by
+	// parse_csi(), so mutable; read by dispatch_csi() straight after.
+	mutable QVector<QVector<int>> csi_fields_;
+	// The value at parameter `n`, sub-parameter `sub`, or `fallback`.
+	int csi_field(int n, int sub, int fallback) const;
 	// OSC, DCS, APC, PM and SOS all share one framing: ESC <opener> ... ST,
 	// where ST is ESC \ or, for OSC, a bare BEL. Returns the length consumed,
 	// -1 while it is still arriving. Nothing in here is ever a key.
