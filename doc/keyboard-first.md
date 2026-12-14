@@ -2492,6 +2492,7 @@ standard one draws. These are for one whose content is its own:
 |---|---|---|
 | **cells** -- a terminal, a hex view, a board | inherit `Qtty::ICellPainted` and implement `paint_cells(CellBuffer &, const QRect &cells)` | you are handed the frame and your own rectangle in it, and you write glyphs and attributes straight in |
 | **pixels** -- a plot, a meter, a still | inherit `Qtty::PixelSurface` and paint with `QPainter` as you always would | a picture on a terminal that shows them, with your cell geometry and at the terminal's own resolution; painted in cells on one that does not |
+| **raster frames** -- an emulator's screen, a remote desktop, a video | inherit `Qtty::RasterWidget` and paint with `QPainter` as you always would | a picture where the terminal shows them; elsewhere the best of half blocks, quadrants, braille, shades and an ASCII ramp, dithered into the terminal's palette (*Showing frames*, below) |
 
 Both are inert in a GUI build: `PixelSurface` is an ordinary `QWidget`
 there and `paint_cells()` is never called, so the same class serves
@@ -2503,6 +2504,37 @@ your widget is harvested as an image with no warning anywhere.
 Measured, and pinned by a check so the consequence cannot quietly
 change in either direction. The two interfaces answer opposite
 questions, and a class claiming both has answered neither.
+
+### Showing frames
+
+**An emulator's screen, a VNC desktop, a camera: paint it in a
+`Qtty::RasterWidget`**, in `paintEvent()`, exactly as you would in a
+`QWidget` -- your scale, your letterbox and your mapping of a click
+into the frame stay yours. A `PixelSurface` is the wrong base for
+these: where the terminal shows no pictures it is painted in cells,
+which is right for a plot's text and rules and leaves a frame of pixels
+as a few misplaced blocks.
+
+Where the terminal shows pictures you get one. Where it does not, the
+widget is drawn in the best tier the terminal can show -- half blocks at
+256 colours, braille dots in the terminal's ink with no colour, shades
+on the Linux console, coloured spaces or a brightness ramp with nothing
+past ASCII -- dithered into the colours the terminal has.
+
+    view->set_tier(Qtty::RasterWidget::Tier::Quadrant);   // a default
+    view->set_max_fps(30);
+
+Each setting reads back by its own name -- `tier()`, `dither()`,
+`smoothing()`, `max_fps()`, `max_picture_pixels()` -- and
+`tier_drawn()` says which tier the last frame actually used, the
+user's override and the terminal's limits applied.
+
+**The user overrides you** for what is about their terminal and their
+link: `QTTY_RASTER_TIER` (auto, picture, halfblock, quadrant, braille,
+shade, ascii), `QTTY_RASTER_DITHER` (auto, none, ordered, diffusion),
+`QTTY_RASTER_FPS` and `QTTY_RASTER_PIXELS`, a cap on a picture's area
+that the terminal scales up. Somebody on a slow ssh link turns your
+pictures down without you adding an option.
 
 ### Drawing a graph
 

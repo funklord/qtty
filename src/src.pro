@@ -25,6 +25,7 @@ HEADERS += \
     ../include/qtty/tray.h \
     ../include/qtty/drag.h \
     ../include/qtty/windows.h \
+    ../include/qtty/raster_widget.h \
     qt_compat.h \
     standard_icons.h \
     core/bidi.h \
@@ -42,6 +43,7 @@ SOURCES += \
     grid/grid_style.cpp \
     render/cell_paint.cpp \
     widget/cell_item_delegate.cpp \
+    widget/raster_widget.cpp \
     runtime/input_router.cpp \
     runtime/compositor.cpp \
     runtime/application.cpp \

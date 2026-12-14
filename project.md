@@ -84,7 +84,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2668 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2680 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -63914,3 +63914,60 @@ out as `a=T,f=32,q=2,i=1,s=230,v=227,o=z`, and a screenshot showed it drawn
 exactly. The same run checked 8.801 end to end: Up held 0.8 s gave one
 press, five autorepeat presses and one release, and x, Shift+A and Space each
 a press and its real release.
+
+### 8.803 RasterWidget: frames on every terminal (2026-12-14)
+
+**Asked by the holder** for a widget for emulator output: the Qt widget a
+program would use anyway, extended, which downgrades its graphics to the
+worst terminal and is fully configurable. hull's views (an NES, a VNC
+desktop, a phone) are what it is for. The holder narrowed the scope that day
+(relayed by hull): a general widget like an existing Qt one, with none of
+hull's own features in it. So it does no scaling, letterboxing or click
+mapping. **Rejected:** a `FrameView` with `set_frame()`, scale modes and
+`frame_point()`, drafted from hull's first answer and withdrawn when the
+scope was narrowed.
+
+**`Qtty::RasterWidget : PixelSurface`**, painted with QPainter in
+`paintEvent()` as any QWidget is. The paint filter harvests it as pixels on
+every terminal and hands it to `paint_terminal()`. Where the frame carries
+pictures it goes out as a PixelSurface does. Elsewhere the widget is
+rendered at its own size, scaled (averaging, by default) to the tier's
+pixels and written into cells. The tiers are: Halfblock 1x2, Quadrant 2x2
+(the commonest colour and the one farthest from it), Braille 2x4 (in the
+terminal's ink, or the two halves' mean colours), Shade 1x1 (a coloured
+space, or a shade from light to full with no colour) and Ascii (a ten-step
+ramp).
+
+**The ladder.** Auto chooses a picture, then half blocks, then braille with
+no colour. A terminal that cannot draw a tier steps down: `TERM=linux` has
+no quadrants or braille in its font, so those become half blocks and
+shades; `dumb`, `ansi` and `vt*` get coloured spaces (pure ASCII) or the
+ramp. Its font is judged from TERM, as the console's plain dots already
+are, and not from the locale, because every other widget is drawn in
+UTF-8 regardless.
+
+**Dithered into the negotiated palette**, not left to the backend's
+nearest-colour rounding. Auto means ordered dithering at 16 colours and
+none at 256 and above, where the cube is fine enough and a dither would
+change cells a flat picture leaves alone. **The ordered dither picks
+between two colours**: the nearest, and the palette colour whose line from
+it passes closest to the pixel, chosen by a 4x4 Bayer threshold for the
+share of the way. The first version added an offset to every pixel, and
+the suite caught it drawing pure red on 16 colours as dark red. Diffusion
+(Floyd-Steinberg) is offered but not the default, since it shimmers frame
+to frame. **The no-colour tiers stretch the picture's brightness range**
+before dithering. Measured on an orange logo on dark grey: unstretched, the
+letters were barely visible in an even scatter of dots.
+
+**Who decides.** The setters are the program's defaults, and the
+environment overrides them: `QTTY_RASTER_TIER`, `_DITHER`, `_FPS` (inside
+the interval the last frame stands, and one repaint is asked for at its
+end) and `_PIXELS` (a picture's area capped, the terminal scaling it up).
+The tier and the link belong to the user, as hull asked.
+
+Checks: ten rows in suite_graphics (each tier's glyph and colours, the
+ladder on linux and vt100, the dither and its override, the tier override,
+the picture and its cap, the frame cap), and six sabotage entries, each
+reddening its row. Looked at by eye too: a 256x256
+icon through nine tier and depth pairs, rasterised to PNG.
+

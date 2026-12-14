@@ -3104,8 +3104,8 @@ int suite_render(bool record) {
 
 	// ---- the two ways to draw content the grid cannot infer, bound --------
 	//
-	// The guide's table under "If you are writing a custom widget" has two
-	// rows, and they are the only rows on the page that tell an implementer
+	// The guide's table under "If you are writing a custom widget" has
+	// three rows (the third, RasterWidget, since 8.803), and they are the only rows on the page that tell an implementer
 	// to inherit something. Each promises a mechanism and a hand-over:
 	//
 	//     cells    inherit ICellPainted, implement paint_cells()
@@ -3128,14 +3128,15 @@ int suite_render(bool record) {
 		    QStringLiteral("| If your content is |"));
 		printf("info: the content table promises %d row(s)\n",
 		       int(rows.size()));
-		if (rows.size() == 2
+		if (rows.size() == 3
 		    && rows[0].contains(QStringLiteral("cells"))
-		    && rows[1].contains(QStringLiteral("pixels")))
-			printf("PASS: the content table's two rows are cells and pixels, "
-			       "in that order, read out of the page\n");
+		    && rows[1].contains(QStringLiteral("pixels"))
+		    && rows[2].contains(QStringLiteral("raster frames")))
+			printf("PASS: the content table's three rows are cells, pixels and "
+			       "raster frames, in that order, read out of the page\n");
 		else {
-			printf("FAIL: the content table's two rows are cells and pixels, "
-			       "in that order, read out of the page\n");
+			printf("FAIL: the content table's three rows are cells, pixels and "
+			       "raster frames, in that order, read out of the page\n");
 			++r;
 		}
 

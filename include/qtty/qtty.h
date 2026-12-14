@@ -19,4 +19,5 @@
 #include "drag.h"
 #include "delegate.h"
 #include "windows.h"
+#include "raster_widget.h"
 #include "version.h"

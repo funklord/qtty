@@ -916,6 +916,7 @@ INSTALLED_HEADERS = application.h \
 	                  overlay.h \
 	                  paint.h \
 	                  qtty.h \
+	                  raster_widget.h \
 	                  runtime.h \
 	                  testing.h \
 	                  tray.h \

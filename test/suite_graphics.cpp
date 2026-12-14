@@ -1,6 +1,8 @@
 // suite_graphics -- section 17.3: encoders, negotiation, halfblock composite, overlays.
 #include <qtty/qtty.h>
 #include "src/graphics/kitty_diacritics.h"
+#include "src/runtime/terminal_owner.h"
+#include <functional>
 #include <QtWidgets>
 #include <QTextBlock>
 #include <QTextFragment>
@@ -3304,6 +3306,195 @@ int suite_graphics() {
 		// thing -- itself. What remains uncovered is index 2 alone, one entry
 		// of 297, and a regeneration that moved it would move its neighbours
 		// into the seven.
+	}
+
+	// ---- RasterWidget: a painted picture on every terminal (8.803) ----
+	{
+		struct Terminal : Qtty::NullBackend {
+			Qtty::Capabilities caps;
+			Qtty::Capabilities capabilities() const override { return caps; }
+		};
+		struct Painted : Qtty::RasterWidget {
+			std::function<void(QPainter &, QSize)> paint;
+			void paintEvent(QPaintEvent *) override {
+				QPainter p(this);
+				if (paint) paint(p, size());
+			}
+		};
+		const QByteArray term = qgetenv("TERM");
+		const bool pictures = Qtty::pixel_surfaces();
+		// One widget filling a window `cols` by `rows`, painted by `how` and
+		// composed for a terminal of `depth` that shows no pictures.
+		const auto draw = [&](Qtty::Capabilities::ColorDepth depth, int cols, int rows,
+		                      std::function<void(QPainter &, QSize)> how,
+		                      Qtty::RasterWidget::Tier tier = Qtty::RasterWidget::Tier::Auto,
+		                      QVector<Qtty::CellImage> *placements = nullptr,
+		                      Qtty::RasterWidget::Tier *drawn = nullptr) {
+			Terminal t;
+			t.caps.color = depth;
+			Qtty::take_terminal(&t);
+			QWidget win;
+			win.setAttribute(Qt::WA_DontShowOnScreen);
+			auto *r = new Painted;
+			r->setParent(&win);
+			r->paint = how;
+			r->set_tier(tier);
+			r->setGeometry(0, 0, cw * cols, ch * rows);
+			win.resize(GridMetrics::cells(cols, rows));
+			win.show();
+			QCoreApplication::processEvents();
+			Qtty::CellBuffer buf(cols, rows);
+			QVector<Qtty::CellImage> local;
+			Qtty::render_once(win, buf, placements ? placements : &local);
+			if (drawn) *drawn = r->tier_drawn();
+			Qtty::release_terminal(&t);
+			return buf;
+		};
+		const auto halves = [](QColor top, QColor bottom) {
+			return [=](QPainter &p, QSize s) {
+				p.fillRect(QRect(0, 0, s.width(), s.height() / 2), top);
+				p.fillRect(QRect(0, s.height() / 2, s.width(),
+				                 s.height() - s.height() / 2), bottom);
+			};
+		};
+		const auto sides = [](QColor left, QColor right) {
+			return [=](QPainter &p, QSize s) {
+				p.fillRect(QRect(0, 0, s.width() / 2, s.height()), left);
+				p.fillRect(QRect(s.width() / 2, 0, s.width() - s.width() / 2,
+				                 s.height()), right);
+			};
+		};
+		using Tier = Qtty::RasterWidget::Tier;
+		Qtty::set_pixel_surfaces(false);
+		qputenv("TERM", "xterm-256color");
+
+		Tier drawn = Tier::Auto;
+		Qtty::CellBuffer b = draw(Qtty::Capabilities::Xterm256, 4, 1,
+		                          halves(Qt::red, Qt::blue), Tier::Auto, nullptr, &drawn);
+		const Qtty::Cell &hb = b.at(1, 0);
+		CHECK(drawn == Tier::Halfblock && hb.ch == QString(QChar(0x2580))
+		          && hb.fg == Qtty::Color::indexed(196)
+		          && hb.bg == Qtty::Color::indexed(21),
+		      "a raster widget on a 256-colour terminal with no pictures is"
+		      " upper half blocks, the top half's colour over the bottom's");
+
+		b = draw(Qtty::Capabilities::Ansi16, 1, 1, sides(Qt::red, Qt::green),
+		         Tier::Quadrant);
+		CHECK(b.at(0, 0).ch == QString(QChar(0x258C))
+		          && b.at(0, 0).fg == Qtty::Color::indexed(9)
+		          && b.at(0, 0).bg == Qtty::Color::indexed(10),
+		      "quadrants put a cell's two colours where they are: red left,"
+		      " green right is the left half block in red on green");
+
+		b = draw(Qtty::Capabilities::Mono, 2, 1, sides(Qt::white, Qt::black),
+		         Tier::Auto, nullptr, &drawn);
+		CHECK(drawn == Tier::Braille && b.at(0, 0).ch == QString(QChar(0x28FF))
+		          && b.at(1, 0).ch == QStringLiteral(" "),
+		      "with no colour it is braille in the terminal's ink: every dot"
+		      " where the picture is lit, none where it is dark");
+
+		qputenv("TERM", "linux");
+		b = draw(Qtty::Capabilities::Mono, 2, 1, sides(Qt::white, Qt::black),
+		         Tier::Auto, nullptr, &drawn);
+		CHECK(drawn == Tier::Shade && b.at(0, 0).ch == QString(QChar(0x2588)),
+		      "on the Linux console, whose font has no braille, it is shades");
+		b = draw(Qtty::Capabilities::Ansi16, 2, 1, sides(Qt::white, Qt::black),
+		         Tier::Quadrant, nullptr, &drawn);
+		CHECK(drawn == Tier::Halfblock,
+		      "and quadrants asked for there step down to half blocks");
+
+		qputenv("TERM", "vt100");
+		b = draw(Qtty::Capabilities::Mono, 2, 1, sides(Qt::white, Qt::black),
+		         Tier::Auto, nullptr, &drawn);
+		CHECK(drawn == Tier::Ascii && b.at(0, 0).ch == QStringLiteral("@")
+		          && b.at(1, 0).ch == QStringLiteral(" "),
+		      "a terminal with nothing past ASCII and no colour gets a"
+		      " brightness ramp");
+		b = draw(Qtty::Capabilities::Ansi16, 2, 1, sides(Qt::red, Qt::blue),
+		         Tier::Auto, nullptr, &drawn);
+		CHECK(drawn == Tier::Shade && b.at(0, 0).ch == QStringLiteral(" ")
+		          && b.at(0, 0).bg == Qtty::Color::indexed(9),
+		      "and one with colour gets coloured spaces, which are ASCII");
+		qputenv("TERM", "xterm-256color");
+
+		const auto grey = [](QPainter &p, QSize s) {
+			p.fillRect(QRect(QPoint(0, 0), s), QColor(0x60, 0x60, 0x60));
+		};
+		const auto kinds = [](const Qtty::CellBuffer &buf) {
+			QSet<QString> seen;
+			for (int y = 0; y < buf.rows(); ++y)
+				for (int x = 0; x < buf.cols(); ++x) {
+					const Qtty::Cell &c = buf.at(x, y);
+					seen.insert(c.ch + QString::number(c.fg.index())
+					            + QString::number(c.bg.index()));
+				}
+			return seen.size();
+		};
+		const int dithered = kinds(draw(Qtty::Capabilities::Ansi16, 8, 4, grey));
+		qputenv("QTTY_RASTER_DITHER", "none");
+		const int flat = kinds(draw(Qtty::Capabilities::Ansi16, 8, 4, grey));
+		qunsetenv("QTTY_RASTER_DITHER");
+		CHECK(dithered > 1 && flat == 1,
+		      "at 16 colours a grey no colour matches is dithered between two,"
+		      " and the user's QTTY_RASTER_DITHER=none leaves it flat");
+
+		qputenv("QTTY_RASTER_TIER", "ascii");
+		b = draw(Qtty::Capabilities::Xterm256, 2, 1, sides(Qt::white, Qt::black),
+		         Tier::Halfblock, nullptr, &drawn);
+		qunsetenv("QTTY_RASTER_TIER");
+		CHECK(drawn == Tier::Ascii,
+		      "the user's QTTY_RASTER_TIER wins over the tier the program set");
+
+		Qtty::set_pixel_surfaces(true);
+		QVector<Qtty::CellImage> placed;
+		draw(Qtty::Capabilities::TrueColor, 4, 2, halves(Qt::red, Qt::blue),
+		     Tier::Auto, &placed, &drawn);
+		CHECK(drawn == Tier::Picture && placed.size() == 1
+		          && placed[0].cell_rect == QRect(0, 0, 4, 2),
+		      "where the frame carries pictures it is one, over its cells");
+		qputenv("QTTY_RASTER_PIXELS", "64");
+		placed.clear();
+		draw(Qtty::Capabilities::TrueColor, 4, 2, halves(Qt::red, Qt::blue),
+		     Tier::Auto, &placed);
+		qunsetenv("QTTY_RASTER_PIXELS");
+		CHECK(placed.size() == 1
+		          && placed[0].pixmap.width() * placed[0].pixmap.height() <= 64
+		          && placed[0].drawn_px() == QSize(cw * 4, ch * 2),
+		      "QTTY_RASTER_PIXELS sends a smaller picture, drawn at the"
+		      " widget's size");
+		Qtty::set_pixel_surfaces(false);
+
+		{
+			// The frame cap: a second frame inside the interval shows the first.
+			Terminal t;
+			t.caps.color = Qtty::Capabilities::Xterm256;
+			Qtty::take_terminal(&t);
+			qputenv("QTTY_RASTER_FPS", "1");
+			QWidget win;
+			win.setAttribute(Qt::WA_DontShowOnScreen);
+			auto *r = new Painted;
+			r->setParent(&win);
+			r->paint = halves(Qt::red, Qt::red);
+			r->setGeometry(0, 0, cw * 2, ch);
+			win.resize(GridMetrics::cells(2, 1));
+			win.show();
+			QCoreApplication::processEvents();
+			Qtty::CellBuffer first(2, 1), second(2, 1);
+			Qtty::render_once(win, first);
+			r->paint = halves(Qt::blue, Qt::blue);
+			r->update();
+			Qtty::render_once(win, second);
+			qunsetenv("QTTY_RASTER_FPS");
+			CHECK(first.at(0, 0) == second.at(0, 0)
+			          && first.at(0, 0).bg == Qtty::Color::indexed(196),
+			      "under QTTY_RASTER_FPS a frame inside the interval shows the"
+			      " last one, and costs the link nothing");
+			Qtty::release_terminal(&t);
+		}
+
+		qputenv("TERM", term);
+		if (term.isNull()) qunsetenv("TERM");
+		Qtty::set_pixel_surfaces(pictures);
 	}
 
 	return fails;

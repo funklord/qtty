@@ -1,6 +1,7 @@
 // src/render/cell_paint.cpp -- CellPaintDevice / CellPaintEngine (section 5.4).
 #include "qtty/paint.h"
 #include "qtty/application.h"
+#include "qtty/raster_widget.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -418,6 +419,21 @@ public:
 					return true;               // consumed
 				}
 		}
+		// A raster widget is harvested as pixels on every terminal, and is
+		// itself what decides how a terminal with no pictures shows them
+		// (raster_widget.h). Its own render() comes back here: paint.
+		if (auto *raster = dynamic_cast<RasterWidget *>(o)) {
+			if (harvesting_) return false;
+			RasterWidget::Paint how;
+			how.cells = cells_of_rect(w->rect(), w, dev->origin);
+			const QRect vis = visible_rect(w);
+			how.visible = vis.isEmpty() ? QRect()
+			                            : cells_of_rect(vis, w, dev->origin);
+			how.harvest = [&](int max_pixels) { harvest(w, dev, max_pixels); };
+			how.render = [&] { return render_plain(w); };
+			raster->paint_terminal(dev, how);
+			return true;                           // consumed
+		}
 		if (auto *plot = s_pixel_surfaces
 		        ? nullptr : dynamic_cast<PixelSurface *>(o)) {
 			// Delivered here, as draw_lcd() delivers one and for its
@@ -580,7 +596,25 @@ private:
 		             qMax(1, qRound(double(grid_px.height()) * cell.height() / ch)));
 	}
 
-	bool harvest(QWidget *w, CellPaintDevice *dev) {
+	// The widget painted into an image of its own size, as harvest() paints
+	// one and with the same care for the paint attribute.
+	QImage render_plain(QWidget *w) {
+		QImage img(w->size().expandedTo(QSize(1, 1)),
+		           QImage::Format_ARGB32_Premultiplied);
+		img.fill(Qt::transparent);
+		harvesting_ = true;
+		const bool painting = w->testAttribute(Qt::WA_WState_InPaintEvent);
+		if (painting) w->setAttribute(Qt::WA_WState_InPaintEvent, false);
+		w->render(&img);
+		w->setAttribute(Qt::WA_WState_InPaintEvent, painting);
+		harvesting_ = false;
+		return img;
+	}
+
+	// `max_pixels`, where not 0, caps the picture's area: it is made smaller
+	// and the terminal scales it up, which is a slow link's trade
+	// (raster_widget.h's QTTY_RASTER_PIXELS).
+	bool harvest(QWidget *w, CellPaintDevice *dev, int max_pixels = 0) {
 		if (w->width() <= 0 || w->height() <= 0) return true;
 		// CLIPPED BY ITS ANCESTORS, which no tier below can do for it. The
 		// backend crops every placement to the GRID (section 16.3), and that
@@ -611,7 +645,12 @@ private:
 		// being what a surface did not give (8.800). The backend sends a
 		// picture drawn at the terminal's size as it came, told so by
 		// `drawn`.
-		const QSize at = terminal_pixels(w->size());
+		QSize at = terminal_pixels(w->size());
+		if (max_pixels > 0 && qint64(at.width()) * at.height() > max_pixels) {
+			const double f = std::sqrt(double(max_pixels)
+			                           / (double(at.width()) * at.height()));
+			at = QSize(qMax(1, int(at.width() * f)), qMax(1, int(at.height() * f)));
+		}
 		QImage img(at, QImage::Format_ARGB32_Premultiplied);
 		img.fill(Qt::transparent);
 		harvesting_ = true;

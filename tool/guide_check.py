@@ -82,7 +82,11 @@ def member_forms(n):
 	mode that reports no culprit. No heuristic is better than a cheap one
 	here, because the compiler is the authority either way.
 	"""
-	return ["using X = decltype(%s);" % n, "using X = decltype(&%s);" % n]
+	# And a third, for a member TYPE -- an enum nested in a class, as
+	# `Qtty::RasterWidget::Tier` is -- which neither decltype can name: a
+	# type is not an expression. An alias names it directly.
+	return ["using X = decltype(%s);" % n, "using X = decltype(&%s);" % n,
+	        "using X = %s;" % n]
 
 
 def compiles(cxx, flags, names, form=0):
@@ -146,13 +150,15 @@ def culprits(cxx, flags, names):
 	the number of compiles is bounded by 2 * len(names) in the worst case,
 	which is the case where every name is unreachable.
 
-	Both forms before condemning a single name: the batch probes with form 0,
-	and a member needing form 1 is reachable rather than missing.
+	Every form before condemning a single name: the batch probes with form
+	0, and a member needing another is reachable rather than missing.
 	"""
 	if compiles(cxx, flags, names, 0)[0]:
 		return []
 	if len(names) == 1:
-		return [] if compiles(cxx, flags, names, 1)[0] else list(names)
+		reached = any(compiles(cxx, flags, names, f)[0]
+		              for f in range(1, len(member_forms(names[0]))))
+		return [] if reached else list(names)
 	mid = len(names) // 2
 	return (culprits(cxx, flags, names[:mid])
 	        + culprits(cxx, flags, names[mid:]))
