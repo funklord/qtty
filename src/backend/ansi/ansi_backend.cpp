@@ -1407,6 +1407,10 @@ quint32 AnsiBackend::wire_id_for(const ImageEncodeKey &ek, bool *minted) {
 		if (minted) *minted = false;
 		return *it;
 	}
+	// Never 31 to 34, the ids caps_query() asks under: a picture's answer
+	// is then never one of the query's, however late it comes.
+	if (next_wire_id_ >= kFirstQueryId && next_wire_id_ <= kLastQueryId)
+		next_wire_id_ = kLastQueryId + 1;
 	const quint32 id = free_wire_ids_.isEmpty() ? next_wire_id_++
 	                                            : free_wire_ids_.takeLast();
 	wire_id_.insert(ek, id);
@@ -2066,7 +2070,7 @@ void AnsiBackend::expire_awaiting() {
 }
 
 bool AnsiBackend::take_picture_answer(const QByteArray &apc) {
-	if (awaiting_count_ == 0 || !apc.startsWith("\033_G")) return false;
+	if (!apc.startsWith("\033_G")) return false;
 	const int semi = apc.indexOf(';');
 	if (semi < 0) return false;
 	quint32 id = 0;
@@ -2074,10 +2078,18 @@ bool AnsiBackend::take_picture_answer(const QByteArray &apc) {
 	for (const QByteArray &item : apc.mid(3, semi - 3).split(','))
 		if (item.startsWith("i="))
 			id = item.mid(2).toUInt(&have_id);
-	if (!have_id || !awaiting_.contains(id)) return false;
-	if (--awaiting_[id] == 0) awaiting_.remove(id);
-	--awaiting_count_;
-	awaiting_since_ = clock_.elapsed();
+	// The query's own ids go to the capability parser; every other id is a
+	// picture's, answered or not.
+	if (!have_id || (id >= kFirstQueryId && id <= kLastQueryId)) return false;
+	if (awaiting_.contains(id)) {
+		if (--awaiting_[id] == 0) awaiting_.remove(id);
+		--awaiting_count_;
+		awaiting_since_ = clock_.elapsed();
+	} else {
+		qCDebug(lc_kitty_trace,
+		        "an answer for picture %u, which was not being waited on"
+		        " (taken as lost, or sent before a handover)", id);
+	}
 	answered_any_ = true;
 	int end = apc.indexOf('\033', semi);
 	if (end < 0) end = apc.size();

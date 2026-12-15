@@ -7820,7 +7820,7 @@ int suite_backend() {
 			qunsetenv("TMUX");
 			qputenv("QTTY_GRAPHICS", "kitty");
 			const int p_in = ::dup(0), p_out = ::dup(1);
-			QByteArray p1, p2, p3, p4;
+			QByteArray p1, p2, p3, p4, p_many;
 			bool owed = false, keyless = false;
 			{
 				const QByteArray pa = "\033_Gi=31;OK\033\\\033[?62;4;22c";
@@ -7874,6 +7874,29 @@ int suite_backend() {
 				answer(2);
 				p4 = next();
 				keyless = pb_rec.keys.isEmpty();
+				// Forty pictures on one frame, enough to reach the ids the
+				// query asks under: none is minted with one, so a late
+				// answer to a picture cannot read as the query's.
+				CellBuffer many(20, 6);
+				for (int k = 0; k < 40; ++k) {
+					QImage im(2, 2, QImage::Format_ARGB32);
+					im.fill(QColor(k * 6, 255 - k * 6, 0));
+					CellImage ck;
+					ck.cell_rect = QRect(k % 20, k / 20, 1, 1);
+					ck.pixmap = QPixmap::fromImage(im);
+					ck.key = quint64(ck.pixmap.cacheKey());
+					many.images.append(ck);
+				}
+				// Everything sent so far answered, so nothing is held.
+				for (int id = 1; id <= 8; ++id) answer(id);
+				while (::read(pm, drain, sizeof(drain)) > 0) { }
+				pb.forget_screen();
+				pb.present(many, QRegion());
+				for (int spin = 0; spin < 256; ++spin) {
+					const ssize_t n = ::read(pm, drain, sizeof(drain));
+					if (n <= 0) break;
+					p_many.append(drain, int(n));
+				}
 			}
 			fflush(stdout);
 			::dup2(p_out, 1);
@@ -7903,6 +7926,11 @@ int suite_backend() {
 			CHECK(p4.contains("a=T") && keyless,
 			      "and an answer lets the next frame send it, the answer"
 			      " reaching no key handler");
+			CHECK(p_many.contains(",i=44,") && !p_many.contains(",i=31,")
+			      && !p_many.contains(",i=32,") && !p_many.contains(",i=33,")
+			      && !p_many.contains(",i=34,"),
+			      "no picture is minted with an id the capability query asks"
+			      " under");
 			::close(p_in);
 			::close(p_out);
 			::close(pm);

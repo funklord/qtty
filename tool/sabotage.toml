@@ -10944,7 +10944,7 @@ check = "and once it answers, with two unanswered the next is held, the last pla
 [[sabotage]]
 name = "kitty pacing: an answer is never taken"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tif (awaiting_count_ == 0 || !apc.startsWith(\"\\033_G\")) return false;\n"
+find = "\tif (!apc.startsWith(\"\\033_G\")) return false;\n"
 into = "\treturn false;\n"
 count = 1
 check = "and once it answers, with two unanswered the next is held, the last placed again in its stead"
@@ -10964,3 +10964,11 @@ find = "\t{0x0231A, 0x0231B},"
 into = "\t{0x0231B, 0x0231B},"
 count = 1
 check = "a watch, an umbrella, a lightning bolt, a tick, a cross, a star, Tangut and Nushu are two cells, as a terminal draws them"
+
+[[sabotage]]
+name = "kitty pacing: a picture may be minted under a query id"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tif (next_wire_id_ >= kFirstQueryId && next_wire_id_ <= kLastQueryId)\n"
+into = "\tif (false && next_wire_id_ >= kFirstQueryId && next_wire_id_ <= kLastQueryId)\n"
+count = 1
+check = "no picture is minted with an id the capability query asks under"

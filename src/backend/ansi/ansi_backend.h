@@ -398,8 +398,11 @@ private:
 	// first round trip goes unpaced and a silent terminal is never held.
 	static constexpr int kMaxAwaiting = 2;
 	// Unanswered this long, they are taken as lost. A terminal that has
-	// never answered one is not waited for again.
-	static constexpr int kAnswerWaitMs = 2000;
+	// never answered one is not waited for again. Above 2 s because BeerSSH
+	// holds input, answers included, for up to 2 s behind a media `a=at`.
+	static constexpr int kAnswerWaitMs = 4000;
+	// The image ids caps_query() asks under; no picture is minted with one.
+	static constexpr quint32 kFirstQueryId = 31, kLastQueryId = 34;
 	QHash<quint32, int> awaiting_;
 	int awaiting_count_ = 0;
 	qint64 awaiting_since_ = 0;

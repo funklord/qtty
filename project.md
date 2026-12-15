@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2727 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2728 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64366,3 +64366,13 @@ them. Cross-checked against Python's `unicodedata` (also 15.1): no
 disagreement on any assigned code point. Regenerate it when the Unicode
 the terminals follow moves; the rest of `cluster_width()` -- zero width by
 category, flags, VS16 -- is unchanged.
+
+**Two corrections the same day, from BeerSSH's 20261215T0745Z.** Answers
+can wait up to 2 s behind its media `a=at` hold, which the 2 s "lost"
+bound would meet: it is 4 s. And a late answer to a picture taken as lost
+went on to the capability parser, where wire id 32's `i=32;OK` would read
+as the zlib answer; no picture is minted under 31 to 34 now, the ids the
+query asks under, and every other kitty answer is a picture's and is
+consumed, waited on or not. Its BeerSSH build after 8f7ce42 answers the
+frame-edit probe `i=34,r=1;OK` as kitty does; before it, `i=34;OK`, which
+qtty correctly does not take as frame edits.
