@@ -64452,3 +64452,13 @@ more taken only to a second ahead, the stamp inside the bracket, the
 close; and over the socket the token first, the open and the PCM with its
 sample position, none of it in the terminal stream. Not yet heard through
 BeerSSH itself: that is a run on a machine with its build and a speaker.
+
+**Heard as far as this machine can hear it** (2026-12-15): `example/raster`
+now hums while its square moves, through `qtty/audio.h`. Run inside the
+installed BeerSSH 1.02-012 under Xvfb, it opened a 48 kHz mono stream
+in-band and sent 408 PCM pieces in about eight seconds of running, real
+time, and BeerSSH's own log said `sound plays through alsa:default at
+48000 Hz`. The socket path needs an SSH connection, which `-e` has not.
+The first version of the example opened its stream while building the
+window, before `exec()` had a terminal, and so never had sound; the
+header and the guide now say to ask from inside the running program.

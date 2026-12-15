@@ -2578,6 +2578,11 @@ plays it where the person is (`<qtty/audio.h>`):
         Qtty::audio_sync_next_frame(s, frame_sample);    // this frame, at this sample
     }
 
+Ask from inside the running program -- a timer, a slot -- not while
+building the window: until `exec()` has taken the terminal nothing has
+answered, and `audio_available()` says no. `example/raster` opens its
+stream on the first tick that finds sound.
+
 `audio_write()` takes no more than about a second ahead of the stream's
 own clock, so a program that offers everything it has is paced by it;
 `audio_sync_next_frame()` holds the next frame until the terminal has

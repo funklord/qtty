@@ -24,7 +24,9 @@
 namespace Qtty {
 
 // Whether the terminal plays sound: it answered the media query with a PCM
-// format, and qtty is driving it.
+// format, and qtty is driving it -- so ask once exec() has taken the
+// terminal, from a timer or a slot, not while building the window before
+// it, when nothing has answered yet and the answer is always no.
 bool audio_available();
 
 // Opens a stream at `rate` frames a second with `channels` channels, and

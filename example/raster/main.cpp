@@ -7,9 +7,11 @@
 //   raster [--tui | --gui] [IMAGE]
 //
 // Arrows move the square -- held, as a game reads them. T steps through the
-// tiers, D through the dithers, Q or Escape quits. The line under the
-// picture says which tier the terminal got and whether its key releases
-// are real.
+// tiers, D through the dithers, S turns the sound off and on, Q or Escape
+// quits. The line under the picture says which tier the terminal got,
+// whether its key releases are real, and whether it plays sound: a low hum
+// while the square moves, sent to the terminal through qtty/audio.h where
+// the terminal plays it (BeerSSH does).
 #include <QtWidgets>
 #include <qtty/qtty.h>
 #include <unistd.h>
@@ -30,8 +32,15 @@ public:
 		step();
 	}
 
+	~Screen() override {
+		if (stream_) Qtty::audio_close(stream_);
+	}
+
 	QSize sizeHint() const override { return QSize(512, 480); }
 	const Qtty::KeyboardState &keys() const { return *keys_; }
+	bool has_sound() const { return stream_ != 0; }
+	bool sound_on() const { return sound_; }
+	void toggle_sound() { sound_ = !sound_; }
 
 protected:
 	void paintEvent(QPaintEvent *) override {
@@ -56,6 +65,8 @@ private:
 		x_ = qBound(0, x_, 256 - 24);
 		y_ = qBound(0, y_, 240 - 24);
 		++t_;
+		hum(keys_->is_down(Qt::Key_Left) || keys_->is_down(Qt::Key_Right)
+		    || keys_->is_down(Qt::Key_Up) || keys_->is_down(Qt::Key_Down));
 
 		QImage img(256, 240, QImage::Format_RGB32);
 		QPainter p(&img);
@@ -85,9 +96,39 @@ private:
 		update();
 	}
 
+	// One tick of sound, as an emulator's core hands its samples over: a
+	// square wave whose pitch follows the square's height while it moves,
+	// silence otherwise. Offered with whatever the last tick left, and
+	// audio_write() takes what it will -- about a second ahead at most.
+	void hum(bool moving) {
+		// Opened on the first tick that finds the terminal playing sound,
+		// not in the constructor: the window is built before exec() takes
+		// the terminal, and until then nothing has answered. Mono at 48 kHz;
+		// never on a desktop, where this program has no sound.
+		if (!asked_ && Qtty::audio_available()) {
+			asked_ = true;
+			stream_ = Qtty::audio_open(48000, 1);
+		}
+		if (!stream_) return;
+		const int frames = 48000 / 60;
+		const int period = 48000 / (90 + (240 - y_));
+		QByteArray tick(frames * 2, '\0');
+		qint16 *s = reinterpret_cast<qint16 *>(tick.data());
+		for (int i = 0; i < frames; ++i, ++phase_)
+			s[i] = qint16(moving && sound_ ? ((phase_ / (period / 2)) % 2 ? 2500 : -2500) : 0);
+		queue_ += tick;
+		queue_.remove(0, int(Qtty::audio_write(stream_, queue_)));
+		// A terminal that has stopped taking it: keep a second, not all.
+		if (queue_.size() > 48000 * 2) queue_.remove(0, queue_.size() - 48000 * 2);
+	}
+
 	QImage backdrop_, frame_;
 	Qtty::KeyboardState *keys_ = nullptr;
 	int x_ = 116, y_ = 150, t_ = 0;
+	int stream_ = 0;
+	bool asked_ = false, sound_ = true;
+	qint64 phase_ = 0;
+	QByteArray queue_;
 };
 
 const char *tier_name(Qtty::RasterWidget::Tier t) {
@@ -133,6 +174,11 @@ protected:
 			describe();
 			return true;
 		}
+		if (t == QStringLiteral("s")) {
+			screen_->toggle_sound();
+			describe();
+			return true;
+		}
 		if (t == QStringLiteral("d")) {
 			screen_->set_dither(Qtty::RasterWidget::Dither((int(screen_->dither()) + 1) % 4));
 			describe();
@@ -144,12 +190,14 @@ protected:
 private:
 	void describe() {
 		status_->setText(QStringLiteral("tier %1 (asked %2)  dither %3  releases %4"
-		                                "  -- arrows, T, D, Q")
+		                                "  sound %5  -- arrows, T, D, S, Q")
 		                     .arg(QLatin1String(tier_name(screen_->tier_drawn())),
 		                          QLatin1String(tier_name(screen_->tier())),
 		                          QLatin1String(dither_name(screen_->dither())),
 		                          QLatin1String(screen_->keys().releases_real()
-		                                            ? "real" : "made up")));
+		                                            ? "real" : "made up"),
+		                          QLatin1String(!screen_->has_sound() ? "none"
+		                                        : screen_->sound_on() ? "on" : "off")));
 	}
 
 	Screen *screen_ = nullptr;
