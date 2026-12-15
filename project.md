@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2719 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2724 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64305,3 +64305,42 @@ one copy per picture on the screen.
 Measured in kitty under Xvfb, 12 s of the raster example: 1.54 MB and 313
 whole uploads before, 248 KB after with 380 frames -- one upload and 379
 edits of about 45x17 pixels. A screenshot shows the picture whole.
+
+### 8.813 Pictures are paced by the terminal's answers (2026-12-15)
+
+**A picture sent faster than the link or the terminal's decoder can take it
+queues in the link**, and the screen falls seconds behind the program --
+BeerSSH's point in its 20261214T2330Z, where it answers a picture OK once
+it has decoded it (its 2ce07e0).
+
+**So on the kitty pixel tier, where the terminal answered the graphics
+query and not through tmux, pictures and frame edits go out without
+`q=2`**, and are counted by wire id until answered. Once the terminal has
+answered one, a frame that finds two unanswered holds its new pictures:
+the picture the last frame showed at those cells is placed again, a new
+one with no predecessor is not shown yet, and `deferred_ms()` says the
+screen is owed a frame, which the frame loop's idle tick presents. Held,
+never queued: the next frame carries the newest picture, so the delay
+stays at a frame or two however slow the link.
+
+**Three edges.** Nothing is held until a first answer, so a terminal that
+answers the query and never a picture is never held up; if one sends no
+answer to anything in 2 s, it is not asked again (an info entry says so).
+Answers missing for 2 s are taken as lost. An answer that is not OK means
+the terminal does not hold what qtty believes, so every upload is
+forgotten and the next frame sends each picture whole (a warning entry).
+
+**An answer is consumed before the capability parser sees it** -- and
+only one this backend is waiting on: `i=32;OK` for the 32nd picture read
+as the zlib answer would turn compression on for a terminal that refused
+it.
+
+**The first log entries in the tree**, under the categories
+`qtty.graphics.kitty` and `trace.qtty.graphics.kitty`, debug off by
+default, the trace one per frame (a picture held, an edit's rectangle).
+
+The check that drove it found a second fault on the way: a backend made
+after a Ctrl+Z elsewhere in the process started its own handover count at
+zero, so the first event-loop pass read the old handover as its own and
+forgot every upload and every cell it had just written. It now starts from
+the count as it stands.

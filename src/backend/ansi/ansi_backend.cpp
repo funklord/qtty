@@ -8,6 +8,7 @@
 #include "qtty/grid.h"
 #include "qtty/theme.h"
 #include <QSocketNotifier>
+#include <QLoggingCategory>
 #include <QTimer>
 #include <QClipboard>
 #include <QMimeData>
@@ -22,6 +23,12 @@
 #include <cstdio>
 #include <cstring>
 #include <utility>                               // std::as_const
+
+// What the kitty tier decides about pictures: debug for the decisions,
+// the trace category for the per-frame ones, off unless asked for by name
+// (QT_LOGGING_RULES="trace.qtty.graphics.kitty.debug=true").
+Q_LOGGING_CATEGORY(lc_kitty, "qtty.graphics.kitty", QtInfoMsg)
+Q_LOGGING_CATEGORY(lc_kitty_trace, "trace.qtty.graphics.kitty", QtInfoMsg)
 
 namespace Qtty {
 
@@ -183,8 +190,15 @@ static bool g_mok_wanted = false;
 static const char kMokOn[] = "\033[>4;2m";
 static const char kMokOff[] = "\033[>4m";
 
+static int handovers_so_far();
+
 AnsiBackend::AnsiBackend() {
 	clock_.start();
+	// Handovers before this backend existed are not its own: it drew on no
+	// screen then. Starting from zero, the first nudge after a Ctrl+Z
+	// earlier in the process read as a handover of this one, which forgot
+	// every upload and the cells it had just written.
+	seen_handovers_ = handovers_so_far();
 	plain_dots_ = qgetenv("TERM") == "linux";
 	winsize ws{};
 	// Both dimensions, which this asked about one of. A terminal that reports
@@ -455,6 +469,8 @@ static int s_winch_pipe[2] = {-1, -1};
 // compares against its own last-seen count instead, so each sees every
 // handover exactly once, which is how the resize beside it already behaves.
 static volatile sig_atomic_t s_handovers = 0;
+
+static int handovers_so_far() { return s_handovers; }
 
 extern "C" void qtty_winch_handler(int) {
 	if (s_winch_pipe[1] >= 0) {
@@ -1758,6 +1774,15 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 					                         QRect(QPoint(0, 0), ci.pixmap.size()),
 					                         QSize(), ci.drawn_px()));
 			QVector<KittySlot> placed;
+			// Paced by the answers: while kMaxAwaiting pictures are
+			// unanswered, new ones are held back this frame -- once the
+			// terminal has answered one, so a terminal that answers the
+			// query and never a picture is never held up waiting for it.
+			const bool pace = pacing();
+			if (pace) expire_awaiting();
+			const bool hold = pace && answered_any_
+			               && awaiting_count_ >= kMaxAwaiting;
+			pictures_owed_ = false;
 			for (const CellImage &ci : frame.images) {
 				const QImage img = ci.pixmap.toImage();
 				const CroppedPlacement cp =
@@ -1776,6 +1801,42 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				const ImageEncodeKey ek =
 				    image_key(ci.identity(), QRect(QPoint(0, 0), img.size()),
 				              QSize(), ci.drawn_px());
+				// The upload is always the WHOLE image, and the crop is
+				// applied at placement time through kitty's source rectangle.
+				// Uploading the cropped pixels instead would file them under
+				// the full image's cache key, and the next unclipped sighting
+				// would show the crop.
+				const bool whole = cp.source == QRect(QPoint(0, 0), img.size());
+				// In the terminal's pixels, both of them. What is stored is
+				// what the source rectangle indexes, so they convert together
+				// or the crop selects the wrong part.
+				const QRect src = whole ? QRect()
+				    : source_in(cp.source, img.size(),
+				                size_for_terminal(img.size(), ci.drawn_px()));
+				// Held: a picture the terminal does not hold yet waits for
+				// an answer. The one the last frame showed at these cells
+				// stays, placed again; a picture with no predecessor there
+				// is simply not shown yet.
+				if (hold && !wire_id_.contains(ek)) {
+					for (KittySlot &s : kitty_slots_) {
+						if (s.id == 0 || s.cells != ci.cell_rect
+						    || wire_id_.value(s.key) != s.id)
+							continue;
+						live_uploads.append(s.key);
+						out += kitty_place(s.id, ci.z, src);
+						placed.append(s);
+						s.id = 0;
+						break;
+					}
+					pictures_owed_ = true;
+					qCDebug(lc_kitty_trace,
+					        "picture at cells %d,%d %dx%d held back: %d sent"
+					        " and unanswered",
+					        ci.cell_rect.x(), ci.cell_rect.y(),
+					        ci.cell_rect.width(), ci.cell_rect.height(),
+					        awaiting_count_);
+					continue;
+				}
 				// A frame edit in place of an upload, where the terminal
 				// takes them and this picture replaces one that has gone
 				// from the same cells at the same stored size: a video
@@ -1805,7 +1866,13 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 						if (!changed.isEmpty())
 							edit_bytes = encode_kitty_frame_edit(
 							    s.id, sent.copy(changed), changed.topLeft(),
-							    caps_.kitty_zlib);
+							    caps_.kitty_zlib, pace);
+						qCDebug(lc_kitty_trace,
+						        "picture %u edited in place: %d,%d %dx%d of"
+						        " %dx%d changed", s.id, changed.x(),
+						        changed.y(), changed.width(),
+						        changed.height(), sent.width(),
+						        sent.height());
 						s.id = 0;              // taken; not twice
 						edited = true;
 						break;
@@ -1819,19 +1886,10 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 						sent = for_terminal(img, ci.drawn_px())
 						           .convertToFormat(QImage::Format_RGBA8888);
 					placed.append({ci.cell_rect, ek, id, sent});
+				} else if (pace) {
+					// Kept without pixels: a held frame needs only the id.
+					placed.append({ci.cell_rect, ek, id, QImage()});
 				}
-				// The upload is always the WHOLE image, and the crop is
-				// applied at placement time through kitty's source rectangle.
-				// Uploading the cropped pixels instead would file them under
-				// the full image's cache key, and the next unclipped sighting
-				// would show the crop.
-				const bool whole = cp.source == QRect(QPoint(0, 0), img.size());
-				// In the terminal's pixels, both of them. What is stored is
-				// what the source rectangle indexes, so they convert together
-				// or the crop selects the wrong part.
-				const QRect src = whole ? QRect()
-				    : source_in(cp.source, img.size(),
-				                size_for_terminal(img.size(), ci.drawn_px()));
 				// The placement's own z reaches the terminal, so kitty
 				// stacks these rather than this tier depending on the order
 				// the bytes happen to go out in. graphics.cpp emits `,z=`
@@ -1850,12 +1908,14 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				// drawn, which is worse than one that never had a z.
 				if (edited) {
 					out += edit_bytes;
+					if (pace && !edit_bytes.isEmpty()) note_awaiting(id);
 					out += kitty_place(id, ci.z, src);
 				} else if (minted) {
 					out += encode_kitty_image(
 					    id, sent.isNull() ? for_terminal(img, ci.drawn_px())
 					                      : sent,
-					    ci.z, caps_.kitty_zlib);
+					    ci.z, caps_.kitty_zlib, pace);
+					if (pace) note_awaiting(id);
 					if (!whole) out += kitty_place(id, ci.z, src);
 				} else {
 					out += kitty_place(id, ci.z, src);
@@ -1966,9 +2026,73 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 int AnsiBackend::deferred_ms() const {
 	const bool handles = mode_ == Capabilities::Kitty
 	                  || mode_ == Capabilities::KittyAlpha;
-	if (handles || mode_ < Capabilities::Sixel) return 0;
+	if (handles) return pictures_owed_ ? 1 : 0;
+	if (mode_ < Capabilities::Sixel) return 0;
 	if (use_placeholders(caps_, depth_)) return 0;
 	return settle_.pending_ms(clock_.elapsed());
+}
+
+bool AnsiBackend::pacing() const {
+	// Only where the terminal is known to answer -- it said OK to the
+	// graphics query -- and directly: through tmux a picture's answer has
+	// another program in the way.
+	return caps_.kitty && !pace_off_ && !inside_tmux();
+}
+
+void AnsiBackend::note_awaiting(quint32 id) {
+	if (awaiting_count_ == 0) awaiting_since_ = clock_.elapsed();
+	++awaiting_[id];
+	++awaiting_count_;
+}
+
+void AnsiBackend::expire_awaiting() {
+	if (awaiting_count_ == 0
+	    || clock_.elapsed() - awaiting_since_ < kAnswerWaitMs)
+		return;
+	if (!answered_any_) {
+		qCInfo(lc_kitty,
+		       "no answer to %d picture(s) in %d ms although the terminal"
+		       " answered the graphics query; sending pictures without"
+		       " waiting for answers from now on",
+		       awaiting_count_, kAnswerWaitMs);
+		pace_off_ = true;
+	} else {
+		qCDebug(lc_kitty,
+		        "%d picture(s) unanswered for %d ms, taken as lost; sending"
+		        " again", awaiting_count_, kAnswerWaitMs);
+	}
+	awaiting_.clear();
+	awaiting_count_ = 0;
+}
+
+bool AnsiBackend::take_picture_answer(const QByteArray &apc) {
+	if (awaiting_count_ == 0 || !apc.startsWith("\033_G")) return false;
+	const int semi = apc.indexOf(';');
+	if (semi < 0) return false;
+	quint32 id = 0;
+	bool have_id = false;
+	for (const QByteArray &item : apc.mid(3, semi - 3).split(','))
+		if (item.startsWith("i="))
+			id = item.mid(2).toUInt(&have_id);
+	if (!have_id || !awaiting_.contains(id)) return false;
+	if (--awaiting_[id] == 0) awaiting_.remove(id);
+	--awaiting_count_;
+	awaiting_since_ = clock_.elapsed();
+	answered_any_ = true;
+	int end = apc.indexOf('\033', semi);
+	if (end < 0) end = apc.size();
+	const QByteArray status = apc.mid(semi + 1, end - semi - 1);
+	if (status != "OK") {
+		// The terminal does not hold what this backend thinks it does, so
+		// every picture goes out whole again on the next frame.
+		qCWarning(lc_kitty,
+		          "the terminal answered picture %u with \"%s\"; forgetting"
+		          " every upload so the next frame sends them whole",
+		          id, status.left(120).constData());
+		forget_uploads();
+		pictures_owed_ = true;
+	}
+	return true;
 }
 
 // Free the terminal's copy of a picture nothing is showing any more.
@@ -3319,6 +3443,13 @@ bool AnsiBackend::decode_one() {
 			// published nowhere -- the ground's half-applied shape, one
 			// store along, and total rather than partial.
 			const QVector<QRgb> was_palette = caps_.palette16;
+			// A picture's answer, which is not a capability: an `i=32;OK`
+			// for the 32nd picture read as the zlib answer would switch
+			// compression on for a terminal that refused it.
+			if (take_picture_answer(pending_.left(n))) {
+				pending_.remove(0, n);
+				return true;
+			}
 			scan_caps(pending_.left(n), caps_);
 			pending_.remove(0, n);
 			bool colors_moved = false;

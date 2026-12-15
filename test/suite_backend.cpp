@@ -4549,6 +4549,7 @@ int suite_backend() {
 						      " placement");
 					}
 
+
 					// AND THE HANDOVER, which upload-once cannot survive on
 					// its own. kitty drops a transmitted image when the
 					// alternate screen goes: measured with a placement
@@ -7796,6 +7797,121 @@ int suite_backend() {
 			if (cw_term.isEmpty()) qunsetenv("TERM");
 			else qputenv("TERM", cw_term);
 			if (!cw_tmux.isEmpty()) qputenv("TMUX", cw_tmux);
+		}
+	}
+
+	// Pacing by the answers (8.813): a terminal that answered the graphics
+	// query answers each picture once it has it, so pictures go out without
+	// q=2, and while two are unanswered a new one is held -- the last one at
+	// those cells placed again -- rather than queued. A pty of its own, and
+	// one backend on it: the answer is read through the event loop, and a
+	// second live backend on the same descriptor would block reading it.
+	{
+		int pm = -1, ps = -1;
+		if (::openpty(&pm, &ps, nullptr, nullptr, nullptr) != 0) {
+			printf("FAIL: no pty for the pacing check\n");
+			++fails;
+		} else {
+			::fcntl(pm, F_SETFL, O_NONBLOCK);
+			const QByteArray p_term = qgetenv("TERM");
+			const QByteArray p_tmux = qgetenv("TMUX");
+			const QByteArray p_gfx = qgetenv("QTTY_GRAPHICS");
+			qputenv("TERM", "xterm-kitty");
+			qunsetenv("TMUX");
+			qputenv("QTTY_GRAPHICS", "kitty");
+			const int p_in = ::dup(0), p_out = ::dup(1);
+			QByteArray p1, p2, p3, p4;
+			bool owed = false, keyless = false;
+			{
+				const QByteArray pa = "\033_Gi=31;OK\033\\\033[?62;4;22c";
+				const ssize_t wp = ::write(pm, pa.constData(), pa.size());
+				(void)wp;
+				fflush(stdout);
+				::dup2(ps, 0);
+				::dup2(ps, 1);
+				AnsiBackend pb;
+				Recorder pb_rec;
+				pb.set_event_sink(&pb_rec);
+				char drain[8192];
+				CellBuffer pf(20, 6);
+				CellImage pi;
+				pi.cell_rect = QRect(0, 0, 4, 2);
+				int shade = 0;
+				const auto next = [&] {
+					QImage im(8, 8, QImage::Format_ARGB32);
+					im.fill(QColor(shade, 0, 0));
+					shade += 40;
+					pi.pixmap = QPixmap::fromImage(im);
+					pi.key = quint64(pi.pixmap.cacheKey());
+					pf.images = {pi};
+					while (::read(pm, drain, sizeof(drain)) > 0) { }
+					pb.present(pf, QRegion());
+					QByteArray got;
+					for (int spin = 0; spin < 64; ++spin) {
+						const ssize_t n = ::read(pm, drain, sizeof(drain));
+						if (n <= 0) break;
+						got.append(drain, int(n));
+					}
+					return got;
+				};
+				const auto answer = [&](int id) {
+					const QByteArray ok = "\033_Gi=" + QByteArray::number(id)
+					                    + ";OK\033\\";
+					const ssize_t wo = ::write(pm, ok.constData(), ok.size());
+					(void)wo;
+					for (int i = 0; i < 20; ++i)
+						QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+				};
+				// Nothing is held until the terminal has answered a picture,
+				// so the first is answered before the count matters.
+				p1 = next();
+				answer(1);
+				p2 = next();
+				const QByteArray p2b = next();
+				p3 = next();
+				p2.append(p2b);
+				owed = pb.deferred_ms() > 0;
+				answer(2);
+				p4 = next();
+				keyless = pb_rec.keys.isEmpty();
+			}
+			fflush(stdout);
+			::dup2(p_out, 1);
+			::dup2(p_in, 0);
+			CHECK(p1.contains("a=T,f=32,C=1") && !p1.contains("a=T,f=32,q=2"),
+			      "a picture to a terminal that answers goes out asking for"
+			      " its answer");
+			// The id the last upload went out under, read off the wire.
+			const int last_at = p2.lastIndexOf(",i=");
+			const QByteArray last_id = last_at < 0 ? QByteArray()
+			    : p2.mid(last_at + 3, p2.indexOf(',', last_at + 3) - last_at - 3);
+			printf("info: the last picture before the hold went out as i=%s\n",
+			       last_id.constData());
+
+			CHECK(p2.count("a=T") == 2 && !p3.contains("a=T") && !last_id.isEmpty()
+			      && p3.contains("a=p,q=2,C=1,i=" + last_id + ";"),
+			      "and once it answers, with two unanswered the next is"
+			      " held, the last placed again in its stead");
+			CHECK(owed, "and the screen is owed a frame while one is held");
+			// Earlier checks in this process stopped and continued a
+			// backend, which bumps a process-wide count; one made after
+			// that took the old handover for its own at the first event
+			// loop pass, and repainted and re-uploaded everything.
+			CHECK(!p2.startsWith("\033[H") && !p2.contains("i=1,"),
+			      "a backend made after a handover elsewhere in the process"
+			      " does not take it for its own");
+			CHECK(p4.contains("a=T") && keyless,
+			      "and an answer lets the next frame send it, the answer"
+			      " reaching no key handler");
+			::close(p_in);
+			::close(p_out);
+			::close(pm);
+			::close(ps);
+			if (p_term.isEmpty()) qunsetenv("TERM");
+			else qputenv("TERM", p_term);
+			if (!p_tmux.isEmpty()) qputenv("TMUX", p_tmux);
+			if (p_gfx.isEmpty()) qunsetenv("QTTY_GRAPHICS");
+			else qputenv("QTTY_GRAPHICS", p_gfx);
 		}
 	}
 

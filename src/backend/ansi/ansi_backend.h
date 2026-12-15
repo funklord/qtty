@@ -388,6 +388,32 @@ private:
 		QImage stored;
 	};
 	QVector<KittySlot> kitty_slots_;
+	// Pacing by the terminal's answers (8.813). Pictures and edits go out
+	// without q=2 where the terminal answered the graphics query, so it
+	// answers each once it has decoded it; while kMaxAwaiting are
+	// unanswered a frame's new pictures are held -- the last one at those
+	// cells stays -- rather than queued, and the link and the terminal's
+	// decoder set the rate. Counted by wire id, as the answers name them.
+	// Held only once the terminal has answered a picture at all, so the
+	// first round trip goes unpaced and a silent terminal is never held.
+	static constexpr int kMaxAwaiting = 2;
+	// Unanswered this long, they are taken as lost. A terminal that has
+	// never answered one is not waited for again.
+	static constexpr int kAnswerWaitMs = 2000;
+	QHash<quint32, int> awaiting_;
+	int awaiting_count_ = 0;
+	qint64 awaiting_since_ = 0;
+	bool answered_any_ = false;
+	bool pace_off_ = false;
+	// A frame held a picture back, so the screen is owed one: deferred_ms()
+	// says so, and the frame loop's idle tick presents again.
+	bool pictures_owed_ = false;
+	bool pacing() const;
+	void note_awaiting(quint32 id);
+	void expire_awaiting();
+	// An answer to a picture this backend is waiting on, consumed; false
+	// for anything else, which goes on to the capability parser.
+	bool take_picture_answer(const QByteArray &apc);
 	// Everything half-decoded, dropped together because a handover makes
 	// all of it unfinishable at once: the remainder of a sequence and the
 	// close of a paste are both bytes the shell had the terminal for. One

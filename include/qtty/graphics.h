@@ -28,8 +28,10 @@ QByteArray encode_sixel(const QImage &img);
 // (positive = above text, the alpha-over-text path). zlib: send the pixels
 // zlib-compressed (o=z), for a terminal that said it inflates them -- a flat
 // picture is a fortieth of its raw size, which over ssh is the frame rate.
+// answered: leave out q=2, so the terminal answers `i=<id>;OK` once it
+// has the picture -- what a sender paces itself by.
 QByteArray encode_kitty_image(quint32 id, const QImage &img, int z = 0,
-                              bool zlib = false);
+                              bool zlib = false, bool answered = false);
 // Re-display an already-transmitted image at the cursor (upload-once, section 5.7).
 // Place an already-uploaded image. `source`, when non-empty, selects a
 // rectangle of it in IMAGE PIXELS -- kitty's a=p understands x/y/w/h, so a
@@ -53,7 +55,7 @@ QByteArray kitty_delete_all();
 // in the stored image. A picture that changes a little each frame -- an
 // emulator's screen, a plot's cursor -- then costs what changed, not itself.
 QByteArray encode_kitty_frame_edit(quint32 id, const QImage &part, QPoint at,
-                                   bool zlib = false);
+                                   bool zlib = false, bool answered = false);
 // The smallest rectangle holding every pixel in which `a` and `b` differ;
 // empty when they are the same. Both the same size; anything else is the
 // whole of `b`.

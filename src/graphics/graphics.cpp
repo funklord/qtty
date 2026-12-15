@@ -279,10 +279,11 @@ static QByteArray kitty_pixels(const QImage &img, bool zlib, QByteArray &ctrl) {
 	return qCompress(raw, 6).mid(4).toBase64();
 }
 
-QByteArray encode_kitty_image(quint32 id, const QImage &src, int z, bool zlib) {
+QByteArray encode_kitty_image(quint32 id, const QImage &src, int z, bool zlib,
+                              bool answered) {
 	const QImage img = src.convertToFormat(QImage::Format_RGBA8888);
-	QByteArray ctrl = "a=T,f=32,q=2,C=1"
-	    ",i=" + QByteArray::number(id)
+	QByteArray ctrl = QByteArray(answered ? "a=T,f=32,C=1" : "a=T,f=32,q=2,C=1")
+	    + ",i=" + QByteArray::number(id)
 	    + ",s=" + QByteArray::number(img.width())
 	    + ",v=" + QByteArray::number(img.height());
 	if (z) ctrl += ",z=" + QByteArray::number(z);
@@ -291,10 +292,10 @@ QByteArray encode_kitty_image(quint32 id, const QImage &src, int z, bool zlib) {
 }
 
 QByteArray encode_kitty_frame_edit(quint32 id, const QImage &part, QPoint at,
-                                   bool zlib) {
+                                   bool zlib, bool answered) {
 	const QImage img = part.convertToFormat(QImage::Format_RGBA8888);
-	QByteArray ctrl = "a=f,r=1,X=1,f=32,q=2"
-	    ",i=" + QByteArray::number(id)
+	QByteArray ctrl = QByteArray(answered ? "a=f,r=1,X=1,f=32" : "a=f,r=1,X=1,f=32,q=2")
+	    + ",i=" + QByteArray::number(id)
 	    + ",x=" + QByteArray::number(at.x())
 	    + ",y=" + QByteArray::number(at.y())
 	    + ",s=" + QByteArray::number(img.width())

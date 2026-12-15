@@ -167,7 +167,7 @@ qtty asks about first it does without when the answer is no.
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
 | Sixel images (DCS q) | VT340 | **yes** -- libsixel; not in Android build (BSSH_NO_SIXEL) | **detects** -- DA1 attribute 4, else TERM guess when silent |
-| kitty graphics protocol (APC G) | kitty | **partial** -- direct base64, zlib (o=z), store and place (a=t, a=p, p=, C=1, x y w h), every d= but image numbers, answers as q= asks, animation frames (a=f, a=a, a=c, d=f) played and bounded; no file/shm | **detects** -- APC G query i=31 (and zlib i=32) before use; frame edits (a=f, r=1, X=1) where an edit of a stored pixel, i=34, answers OK: a picture replacing the one before it at the same place and size goes out as the rectangle that changed |
+| kitty graphics protocol (APC G) | kitty | **partial** -- direct base64, zlib (o=z), store and place (a=t, a=p, p=, C=1, x y w h), every d= but image numbers, answers as q= asks, animation frames (a=f, a=a, a=c, d=f) played and bounded; no file/shm | **detects** -- APC G query i=31 (and zlib i=32) before use; frame edits (a=f, r=1, X=1) where an edit of a stored pixel, i=34, answers OK: a picture replacing the one before it at the same place and size goes out as the rectangle that changed; paced by the OK answers, at most two unanswered, new pictures held rather than queued |
 | kitty graphics query (a=q) | kitty | **yes** -- loads the pixel; OK where a transmit would draw, else EINVAL | **uses** -- i=31 raw and i=32 compressed, answered OK or not |
 | kitty graphics zlib payloads (o=z) | kitty | **yes** -- inflated under the largest image's size | **detects** -- sent compressed only where the i=32 query answered OK and i=33, a payload that will not inflate, did not |
 | kitty Unicode placeholders (U+10EEEE) | kitty | **yes** -- virtual placements (U=1), id in the foreground colour, placement id in the underline colour, row, column and top byte from kitty's diacritics, bare cells following the one before; ids below 2^31 | **detects** -- only inside tmux, with kitty and truecolour proven |
@@ -288,9 +288,12 @@ bracket each update in `?2026`.
   `i=34,r=1;OK` and the broken-zlib control is refused. Measured in kitty:
   the raster example's 12 s went from 1.54 MB to 248 KB, every frame after
   the first an edit of about 45x17 pixels.
-- **Pace by the answers**: next. Transmissions and edits lose `q=2`; at most
-  two go unanswered, and a frame that would be a third is dropped, never
-  queued; text frames carry on meanwhile.
+- **Pace by the answers**: built. Transmissions and edits lose `q=2` where
+  the terminal answered the query; once it has answered a picture, a frame
+  that finds two unanswered holds its new pictures -- the last one at those
+  cells placed again -- and the next frame carries the newest. Text frames
+  carry on meanwhile. Unanswered for 2 s is lost; a terminal that answers
+  no picture in 2 s is not asked again.
 - **EL, ECH, REP, scroll regions**: after the pacing.
 - **The clock**: agreed as written. qtty asks `a=q` in its batched query,
   fenced by DA1, and gives an application a small sender -- open a stream,
