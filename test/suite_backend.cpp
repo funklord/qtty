@@ -4903,6 +4903,38 @@ int suite_backend() {
 						      "a picture whose pixels are not whole cells of the"
 						      " terminal is stretched over the cells it was laid"
 						      " out in, and one whose pixels are is sent as it was");
+
+						// And on sixel, which has no extent: the picture itself
+						// is scaled to its cells, 10x19 here.
+						const QByteArray had_gfx = qgetenv("QTTY_GRAPHICS");
+						qputenv("QTTY_GRAPHICS", "sixel");
+						fflush(stdout);
+						::dup2(slave, 1);
+						{
+							QByteArray yes = answer;
+							yes.replace("\033[?2026;1$y", "\033[?2026;0$y");
+							const ssize_t w6 = ::write(master, yes.constData(),
+							                           yes.size());
+							(void)w6;
+						}
+						AnsiBackend sx;
+						Recorder sx_rec;
+						sx.set_event_sink(&sx_rec);
+						while (::read(master, drain, sizeof(drain)) > 0) { }
+						CellBuffer s4(20, 8);
+						s4.images = {odd};
+						sx.present(s4, QRegion());
+						QByteArray sout;
+						while ((n = ::read(master, drain, sizeof(drain))) > 0)
+							sout.append(drain, int(n));
+						fflush(stdout);
+						::dup2(keep_out, 1);
+						if (had_gfx.isEmpty()) qunsetenv("QTTY_GRAPHICS");
+						else qputenv("QTTY_GRAPHICS", had_gfx);
+						CHECK(sx.capabilities().graphics == Capabilities::Sixel
+						      && sout.contains("\"1;1;10;19"),
+						      "and a sixel picture that is not whole cells is scaled"
+						      " to the cells it was laid out in");
 					}
 
 					// The wide-cluster model reaching the WIRE. suite_cells

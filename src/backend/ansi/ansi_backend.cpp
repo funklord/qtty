@@ -35,6 +35,7 @@
 namespace {
 Q_LOGGING_CATEGORY(lc_kitty, "qtty.graphics.kitty", QtInfoMsg)
 Q_LOGGING_CATEGORY(lc_kitty_trace, "trace.qtty.graphics.kitty", QtInfoMsg)
+Q_LOGGING_CATEGORY(lc_sixel_trace, "trace.qtty.graphics.sixel", QtInfoMsg)
 // Sound to the terminal: the socket, the streams, what was refused.
 Q_LOGGING_CATEGORY(lc_audio, "qtty.audio", QtInfoMsg)
 Q_LOGGING_CATEGORY(lc_audio_trace, "trace.qtty.audio", QtInfoMsg)
@@ -2040,11 +2041,29 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				    image_key(ci.identity(), cp.source, cp.cells.size(),
 				              ci.drawn_px());
 				auto sx = image_bytes_.find(ek);
-				if (sx == image_bytes_.end())
-					sx = image_bytes_.insert(
-					    ek, encode_sixel(for_terminal(
-					        img.copy(cp.source),
-					        drawn_part(cp.source, img.size(), ci.drawn_px()))));
+				if (sx == image_bytes_.end()) {
+					QImage six = for_terminal(
+					    img.copy(cp.source),
+					    drawn_part(cp.source, img.size(), ci.drawn_px()));
+					// Exactly the cells it was laid out in, where the
+					// terminal's cell is known: sixel draws a picture at its
+					// own pixel size and has no extent to stretch it by, so
+					// one that is not whole cells -- a 100x76 sticker on a
+					// 7x14 cell -- runs over the row below (8.819).
+					const QSize fit(cp.cells.width() * caps_.cell_px.width(),
+					                cp.cells.height() * caps_.cell_px.height());
+					if (caps_.cell_px.isValid() && !fit.isEmpty()
+					    && six.size() != fit) {
+						qCDebug(lc_sixel_trace,
+						        "sixel picture of %dx%d px scaled to its %dx%d"
+						        " cells, %dx%d px", six.width(), six.height(),
+						        cp.cells.width(), cp.cells.height(),
+						        fit.width(), fit.height());
+						six = six.scaled(fit, Qt::IgnoreAspectRatio,
+						                 Qt::SmoothTransformation);
+					}
+					sx = image_bytes_.insert(ek, encode_sixel(six));
+				}
 				live_images.insert(ek);
 				out += *sx;
 			}

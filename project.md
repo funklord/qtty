@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2755 checks, 0 failures (2026-12-15). **The duration is 8.54 seconds of user time, taken
+2756 checks, 0 failures (2026-12-15). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64565,3 +64565,8 @@ and every one the suite had, goes out byte for byte as before. Where the
 terminal's cell is unknown nothing changes: the picture is at qtty's own
 size, as it always was. `trace.qtty.graphics.kitty` says when one is
 stretched.
+
+**Sixel the same way, by scaling**: it has no extent to name, so a
+picture that is not whole cells of a known terminal cell is scaled to
+exactly its cells before it is encoded. `trace.qtty.graphics.sixel` says
+when.

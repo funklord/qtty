@@ -11116,3 +11116,11 @@ find = "\t\t\t\t    && shown_px != QSize(cp.cells.width() * caps_.cell_px.width(
 into = "\t\t\t\t    && QSize() != QSize(cp.cells.width() * caps_.cell_px.width(),\n"
 count = 1
 check = "a picture whose pixels are not whole cells of the terminal is stretched over the cells it was laid out in, and one whose pixels are is sent as it was"
+
+[[sabotage]]
+name = "sixel: a picture that is not whole cells is sent at its own pixel size"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\t\t\t    && six.size() != fit) {\n"
+into = "\t\t\t\t\t    && false) {\n"
+count = 1
+check = "and a sixel picture that is not whole cells is scaled to the cells it was laid out in"
