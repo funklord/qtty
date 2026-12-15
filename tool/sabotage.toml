@@ -6594,8 +6594,8 @@ check = "and so does every attribute, which a byte count cannot see"
 # should not have does.
 name = "a damage run is addressed to the wrong row"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t\t\tout += \"\\033[\" + QByteArray::number(y + 1) + \";\"\n\t\t\t\t     + QByteArray::number(from + 1) + \"H\";"
-into = "\t\t\t\tout += \"\\033[\" + QByteArray::number(y + 2) + \";\"\n\t\t\t\t     + QByteArray::number(from + 1) + \"H\";"
+find = "\t\t\tout += \"\\033[\" + QByteArray::number(r.y + 1) + \";\"\n\t\t\t     + QByteArray::number(r.from + 1) + \"H\";"
+into = "\t\t\tout += \"\\033[\" + QByteArray::number(r.y + 2) + \";\"\n\t\t\t     + QByteArray::number(r.from + 1) + \"H\";"
 count = 1
 check = "and a frame sent with only its damage region, applied over"
 
@@ -10884,3 +10884,19 @@ find = "\t\twant.setLetterSpacing(QFont::AbsoluteSpacing, base.letterSpacing());
 into = "\t\twant.setLetterSpacing(QFont::AbsoluteSpacing, 0);\n"
 count = 1
 check = "a 6x13 cell, reached with letter spacing, is measured with it, and every widget carries the spacing"
+
+[[sabotage]]
+name = "cell diff: what the terminal shows is never consulted"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tconst bool trust_shown = shown_ && !positional_pixels\n"
+into = "\tconst bool trust_shown = false && shown_ && !positional_pixels\n"
+count = 1
+check = "a frame writes the one cell that changed, not the screen"
+
+[[sabotage]]
+name = "cell diff: redraw does not make the backend forget the screen"
+file = "src/runtime/compositor.cpp"
+find = "\tbackend_->forget_screen();\n"
+into = ""
+count = 1
+check = "while Qtty::redraw() writes the whole window again with no handover to prompt it, which is the only recourse a corrupted screen has"

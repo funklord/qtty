@@ -1,5 +1,6 @@
 #include "ansi_backend.h"
 #include "key_codes.h"
+#include <algorithm>
 #include <cstdlib>
 #include "../../runtime/terminal_owner.h"
 #include "../../control_chars.h"
@@ -1596,7 +1597,19 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				out += c.ch.toUtf8();
 		}
 	};
-	if (damage.isEmpty()) {
+	// Against what the terminal already shows, where that is known: then
+	// the cells that differ from it are the whole of what has to go out,
+	// and the damage region -- which marks every cell under a picture that
+	// changed, though on kitty those are the same blanks each time -- is
+	// not needed. An empty `write` is then a frame with no text to send,
+	// not "everything" as an empty damage region is.
+	const bool positional_pixels = pixel_placements && !handles;
+	const bool trust_shown = shown_ && !positional_pixels
+	                      && shown_handovers_ == handovers_
+	                      && shown_->cols() == composed.cols()
+	                      && shown_->rows() == composed.rows();
+	const QRegion write = trust_shown ? composed.diff(*shown_) : damage;
+	if (!trust_shown && damage.isEmpty()) {
 		out += "\033[H";
 		for (int y = 0; y < composed.rows(); ++y) {
 			emit_run(y, 0, composed.cols());
@@ -1618,7 +1631,14 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 		// line above guarantees. Only the FIRST run of a frame starts from an
 		// unknown state, and `cur` is unprimed there because present() made
 		// it so.
-		for (const QRect &r : damage) {
+		//
+		// Row by row, and runs on one row closer than kGap cells apart are
+		// written as one: a cursor address costs six to nine bytes, so
+		// rewriting a short gap of unchanged cells is cheaper than jumping it.
+		const int kGap = 4;
+		struct Run { int y, from, to; };
+		QVector<Run> runs;
+		for (const QRect &r : write) {
 			const int y0 = qMax(0, r.top());
 			const int y1 = qMin(composed.rows() - 1, r.bottom());
 			const int to = qMin(composed.cols(), r.right() + 1);
@@ -1630,11 +1650,27 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				// WRONG rather than merely partial.
 				int from = qMax(0, r.left());
 				while (from > 0 && composed.at(from, y).width == 0) --from;
-				out += "\033[" + QByteArray::number(y + 1) + ";"
-				     + QByteArray::number(from + 1) + "H";
-				emit_run(y, from, to);
-				reset_sgr(out, cur);
+				if (from >= to) continue;
+				runs.append({y, from, to});
 			}
+		}
+		std::sort(runs.begin(), runs.end(), [](const Run &a, const Run &b) {
+			return a.y != b.y ? a.y < b.y : a.from < b.from;
+		});
+		QVector<Run> merged;
+		for (const Run &r : runs) {
+			if (!merged.isEmpty() && merged.last().y == r.y
+			    && r.from <= merged.last().to + kGap) {
+				merged.last().to = qMax(merged.last().to, r.to);
+				continue;
+			}
+			merged.append(r);
+		}
+		for (const Run &r : merged) {
+			out += "\033[" + QByteArray::number(r.y + 1) + ";"
+			     + QByteArray::number(r.from + 1) + "H";
+			emit_run(r.y, r.from, r.to);
+			reset_sgr(out, cur);
 		}
 	}
 	// And after the last row, which had no terminator to carry one. Measured
@@ -1849,6 +1885,15 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 	// updated and the image arriving separately.
 	if (sync) out += "\033[?2026l";
 	write_out(out);
+	// Remembered only where nothing but the cells can change them. A sixel
+	// or iTerm2 picture is painted INTO the cells, so after one the next
+	// frame cannot tell from the cells which of them still hold pixels.
+	if (positional_pixels) {
+		shown_.reset();
+	} else {
+		shown_ = std::move(composed);
+		shown_handovers_ = handovers_;
+	}
 }
 
 // What the settle policy still owes the screen, for a scheduler that would
@@ -1973,6 +2018,9 @@ QImage AnsiBackend::for_terminal(const QImage &img, const QSize &drawn) const {
 }
 
 void AnsiBackend::present_pixels(const QImage &frame, const QRegion &damage) {
+	// The screen becomes one picture, so nothing is known about its cells
+	// any more: the next present() writes all of them.
+	shown_.reset();
 	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
 	// A SUPERSET of the damage is always safe -- repainting more than
 	// changed is slow, repainting less is wrong -- so the bounding rectangle

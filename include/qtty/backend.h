@@ -258,6 +258,14 @@ public:
 	// for NullBackend and for any test double.
 	virtual int handovers() const { return 0; }
 
+	// Forget what is on the terminal, so the next present() writes every
+	// cell whatever damage it is handed. For a screen corrupted by something
+	// this library did not write -- Qtty::redraw() calls it -- since a
+	// backend that writes only what differs from what it last wrote would
+	// otherwise find nothing to repair. Not pure, by bell()'s argument: a
+	// backend that remembers nothing has nothing to forget.
+	virtual void forget_screen() {}
+
 	// Does this backend still owe the screen something about the frame it was
 	// last handed, and in how many milliseconds? Zero means it does not.
 	//

@@ -4620,6 +4620,47 @@ int suite_backend() {
 					      && nosyout.startsWith("\033[H"),
 					      "and gets no bracket at all, rather than a claim over bare frames");
 
+					// A frame writes only what differs from the last one it
+					// wrote, even when handed an empty region, which means
+					// "everything". The compositor marks every cell under a
+					// changed picture as damage, and on kitty those are the
+					// same blanks each time: BeerSSH measured 31 rows of
+					// spaces per frame of example/raster.
+					{
+						CellBuffer d1(20, 4);
+						for (int x = 0; x < 20; ++x) d1.at(x, 1).ch = QStringLiteral("a");
+						CellBuffer d2 = d1;
+						d2.at(7, 2).ch = QStringLiteral("Z");
+						fflush(stdout);
+						::dup2(slave, 1);
+						nosy.present(d1, QRegion());
+						while (::read(master, drain, sizeof(drain)) > 0) { }
+						nosy.present(d2, QRegion());
+						QByteArray dout;
+						ssize_t n;
+						while ((n = ::read(master, drain, sizeof(drain))) > 0)
+							dout.append(drain, int(n));
+						fflush(stdout);
+						::dup2(keep_out, 1);
+						// The address, then the glyph after whatever SGR
+						// the backend opens a frame with.
+						const int at = dout.indexOf("\033[3;8H");
+						CHECK(at >= 0 && dout.indexOf('Z', at) > at
+						      && !dout.contains("aaaa")
+						      && !dout.contains("\033[H"),
+						      "a frame writes the one cell that changed, not the screen");
+						fflush(stdout);
+						::dup2(slave, 1);
+						nosy.present(d2, QRegion(0, 1, 20, 3));
+						QByteArray same;
+						while ((n = ::read(master, drain, sizeof(drain))) > 0)
+							same.append(drain, int(n));
+						fflush(stdout);
+						::dup2(keep_out, 1);
+						CHECK(!same.contains("aaaa") && !same.contains("Z"),
+						      "and damage over cells that did not change writes none of them");
+					}
+
 					// The wide-cluster model reaching the WIRE. suite_cells
 					// asserts 48 things about clusters and widths -- the
 					// parse half is the most thoroughly tested code in this

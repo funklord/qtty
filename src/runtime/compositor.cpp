@@ -1931,6 +1931,7 @@ void FrameScheduler::redraw() {
 	live_overlay_ids_ = 0;
 	prev_.reset();
 	prev_overlays_.clear();
+	backend_->forget_screen();
 	render_now();
 }
 

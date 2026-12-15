@@ -38,7 +38,7 @@ qtty asks about first it does without when the answer is no.
 |---|---|---|---|
 | C0 controls: BEL BS HT LF VT FF CR SO SI | ECMA-48 / VT100 | **yes** -- BEL raises bell; SO/SI shift G1/G0 | **partial** -- emits CR LF between rows and BEL for the bell only |
 | Cursor movement: CUU CUD CUF CUB CUP HVP CHA VPA VPR HPA HPR CNL CPL | ECMA-48 | **yes** -- all listed handled by libvterm | **partial** -- CUP only (CSI row;col H); no relative moves |
-| Erase and edit: ED EL ECH ICH DCH IL DL | ECMA-48 | **yes** | **no** -- repaints every cell; no ED/EL/ICH/DCH/IL/DL |
+| Erase and edit: ED EL ECH ICH DCH IL DL | ECMA-48 | **yes** | **no** -- writes only the cells that differ from what it last wrote, each run addressed with CUP; no ED/EL/ICH/DCH/IL/DL |
 | Scroll: SU SD, IND NEL RI | ECMA-48 / VT100 | **yes** -- ESC D/E/M hoisted to C1 IND/NEL/RI | **no** -- no SU/SD/IND/RI; scrolling is a repaint |
 | REP (repeat last graphic character) | ECMA-48 | **yes** -- ignored with nothing to repeat (vterm-patch/0019) | **no** -- not emitted; identical cells written out |
 | DECSTBM top and bottom margins | VT100 | **yes** -- invalid region ignored as xterm (patch 0022) | **no** -- no scroll regions set |
@@ -61,11 +61,11 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| Bold, faint, italic, underline, blink, inverse, conceal, strike | ECMA-48 | **partial** -- blink drawn steady; conceal drawn blank, copied as text | **partial** -- 1 2 3 4 5 7 9; no conceal (8) |
+| Bold, faint, italic, underline, blink, inverse, conceal, strike | ECMA-48 | **yes** -- blink half a second lit, half dark; conceal drawn blank, copied as text | **partial** -- 1 2 3 4 5 7 9; no conceal (8) |
 | Double underline (SGR 21 / 4:2) | ECMA-48 / kitty | **yes** -- two lines | **no** -- not emitted |
 | Curly, dotted, dashed underline (SGR 4:3 4:4 4:5) | kitty / vte | **yes** -- curly, dotted, dashed, each drawn as itself | **no** -- plain SGR 4 only |
 | Underline colour (SGR 58 / 59) | kitty / vte | **yes** -- 58 in 38's forms; 59 back to the text's | **no** -- no SGR 58/59 |
-| Overline (SGR 53 / 55) | ECMA-48 | **no** -- SGR 53/55 unhandled | **no** -- no SGR 53 |
+| Overline (SGR 53 / 55) | ECMA-48 | **yes** -- drawn along the cell's top; in DECRQSS (vterm-patch/0031) | **no** -- no SGR 53 |
 | 16 colours, bright 90-97 / 100-107 | aixterm | **yes** | **uses** -- 30-37/40-47 and aixterm 90-97/100-107; no bold-as-bright |
 | 256 colours (38;5 / 48;5) | xterm | **yes** | **uses** -- 38;5 / 48;5 when depth is 256 |
 | 24-bit colour, semicolon and colon forms (38;2 / 38:2::) | ITU T.416 / xterm | **yes** -- 38;2, 38:2:r:g:b and ITU 38:2:id:r:g:b | **detects** -- XTGETTCAP RGB/Tc, then env; semicolon form only |
@@ -96,15 +96,15 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| X10 mouse (?9) | xterm | **no** -- ?9 not recognised | **no** -- legacy CSI M reports not decoded |
+| X10 mouse (?9) | xterm | **yes** -- presses only, no modifiers (vterm-patch/0033) | **no** -- legacy CSI M reports not decoded |
 | Normal tracking (?1000) | xterm | **yes** -- gated by sgr-mouse feature | **no** -- uses 1002 instead |
 | Button-event tracking (?1002) | xterm | **yes** -- drag motion forwarded by view | **uses** -- set unconditionally on entry |
 | Any-event tracking (?1003) | xterm | **yes** | **no** -- bare motion deliberately not requested |
 | UTF-8 coordinates (?1005) | xterm | **yes** | **no** -- not used |
 | SGR encoding (?1006) | xterm | **yes** | **uses** -- SGR decoding; DECRQM asked, but ?1006h sent regardless |
 | urxvt encoding (?1015) | urxvt | **yes** -- urxvt +32 fixed (vterm-patch/0025) | **no** -- not used |
-| SGR pixel coordinates (?1016) | xterm | **no** -- SGR pixel mode not recognised | **no** -- cell coordinates only |
-| Alternate scroll: wheel as arrow keys on the alternate screen (?1007) | xterm | **partial** -- always on (3 arrows/notch); ?1007 itself not recognised | **no** -- ?1007 not used; wheel comes via SGR mouse |
+| SGR pixel coordinates (?1016) | xterm | **yes** -- pixels from the grid's top left; a move within a cell reported (vterm-patch/0033) | **no** -- cell coordinates only |
+| Alternate scroll: wheel as arrow keys on the alternate screen (?1007) | xterm | **yes** -- set by default (3 arrows a notch), DECRQM answered, reset by a program or RIS sets it back | **no** -- ?1007 not used; wheel comes via SGR mouse |
 
 ### Keyboard
 
@@ -133,7 +133,7 @@ qtty asks about first it does without when the answer is no.
 |---|---|---|---|
 | DA1 primary device attributes (CSI c) | VT100 | **yes** -- ?1;2;4c with sixel, else libvterm's ?1;2c | **uses** -- sent as reply fence; attribute 4 taken as sixel |
 | DA2 secondary device attributes (CSI > c) | VT220 | **yes** -- answers >0;100;0c | **no** -- not sent |
-| DA3 tertiary device attributes (CSI = c) | VT420 | **no** -- CSI = c unanswered | **no** -- not sent |
+| DA3 tertiary device attributes (CSI = c) | VT420 | **yes** -- unit ID answered as zeros, as xterm | **no** -- not sent |
 | DSR status (CSI 5 n) and CPR cursor position (CSI 6 n), DECXCPR (CSI ? 6 n) | VT100 | **yes** -- DECXCPR omits page parameter | **no** -- no CSI 5n/6n |
 | DECRQM mode query, ANSI and DEC (CSI ? Ps $ p) | VT300 | **yes** -- ANSI form added by vterm-patch/0024; off features say 0 | **uses** -- asks ?1006 ?1004 ?2004 ?2026; DECRPM parsed |
 | DECRQSS setting query (DCS $ q) | VT300 | **yes** -- SGR, DECSTBM, DECSLRM, DECSCUSR, DECSCA only | **no** -- not sent |
@@ -157,9 +157,9 @@ qtty asks about first it does without when the answer is no.
 | OSC 52 clipboard write | xterm | **yes** -- off by default, per-host preset; 64 KB cap | **uses** -- OSC 52 c or p, size-capped |
 | OSC 52 clipboard read | xterm | **no** -- deliberately answered with silence | **no** -- deliberately not queried |
 | OSC 133 prompt and command marks | FinalTerm | **partial** -- A/B mark prompts, jumped to; C/D exit status unused | **no** -- no OSC 133 |
-| Desktop notifications: OSC 9, OSC 777, OSC 99 | iTerm2 / urxvt / kitty | **partial** -- 9 and 777 notify, when not looked at; no 99 | **no** -- no OSC 9/777/99 |
-| OSC 9;4 progress bar | ConEmu / Windows Terminal | **no** -- OSC 9;4 not handled | **no** -- no OSC 9;4 |
-| OSC 22 mouse pointer shape | xterm / kitty | **no** -- OSC 22 not handled | **no** -- no OSC 22 |
+| Desktop notifications: OSC 9, OSC 777, OSC 99 | iTerm2 / urxvt / kitty | **partial** -- all three notify, when not looked at; 99's title and body in pieces and base64, not its actions, icons or p=? query | **no** -- no OSC 9/777/99 |
+| OSC 9;4 progress bar | ConEmu / Windows Terminal | **yes** -- in front of the tab's and the window's title: 45%, failed, busy, paused | **no** -- no OSC 9;4 |
+| OSC 22 mouse pointer shape | xterm / kitty | **yes** -- CSS and X11 names, kitty's push, pop and ? query; unknown names refused | **no** -- no OSC 22 |
 | OSC 66 text sizing | kitty | **no** -- OSC 66 not handled | **no** -- no OSC 66 |
 
 ### Graphics
@@ -167,17 +167,17 @@ qtty asks about first it does without when the answer is no.
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
 | Sixel images (DCS q) | VT340 | **yes** -- libsixel; not in Android build (BSSH_NO_SIXEL) | **detects** -- DA1 attribute 4, else TERM guess when silent |
-| kitty graphics protocol (APC G) | kitty | **partial** -- direct base64, zlib (o=z); no a=p, file/shm, animation | **detects** -- APC G query i=31 (and zlib i=32) before use |
+| kitty graphics protocol (APC G) | kitty | **partial** -- direct base64, zlib (o=z), store and place (a=t, a=p, p=, C=1, x y w h), every d= but image numbers, answers as q= asks, animation frames (a=f, a=a, a=c, d=f) played and bounded; no file/shm | **detects** -- APC G query i=31 (and zlib i=32) before use |
 | kitty graphics query (a=q) | kitty | **yes** -- loads the pixel; OK where a transmit would draw, else EINVAL | **uses** -- i=31 raw and i=32 compressed, answered OK or not |
 | kitty graphics zlib payloads (o=z) | kitty | **yes** -- inflated under the largest image's size | **detects** -- sent compressed only where the i=32 query answered OK and i=33, a payload that will not inflate, did not |
-| kitty Unicode placeholders (U+10EEEE) | kitty | **no** -- U+10EEEE not handled | **detects** -- only inside tmux, with kitty and truecolour proven |
+| kitty Unicode placeholders (U+10EEEE) | kitty | **yes** -- virtual placements (U=1), id in the foreground colour, placement id in the underline colour, row, column and top byte from kitty's diacritics, bare cells following the one before; ids below 2^31 | **detects** -- only inside tmux, with kitty and truecolour proven |
 | iTerm2 inline images (OSC 1337 File=) | iTerm2 | **yes** -- File= inline, width/height in cells | **partial** -- only via TERM_PROGRAM/QTTY_GRAPHICS when nothing answers |
 
 ### Width
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| Character width from a current Unicode version | Unicode / wcwidth | **partial** -- wide table ~Unicode 12-13, combining table Unicode 5.0 | **partial** -- own compact East Asian Wide table, not full Unicode |
+| Character width from a current Unicode version | Unicode / wcwidth | **yes** -- combining and wide tables from Unicode 15.1 (vterm-patch/0032) | **partial** -- own compact East Asian Wide table, not full Unicode |
 | East Asian ambiguous-width handling | UAX 11 | **no** -- always narrow; CJK variant compiled out, no option | **no** -- ambiguous characters taken as narrow |
 | Emoji presentation (VS16) as two cells | UTS 51 | **partial** -- VS16 widens only with mode 2027 set | **uses** -- VS16 and flag pairs counted as two cells |
 
@@ -185,14 +185,14 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| DECDHL / DECDWL double height and width lines | VT100 | **no** -- half-width row layout only; drawn at normal size | **no** -- not emitted |
+| DECDHL / DECDWL double height and width lines | VT100 | **partial** -- drawn double, the cursor with them; a kept shell's repaint and a reflow draw them at normal size | **no** -- not emitted |
 
 ### Rectangles
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
 | DECSCA, DECSED, DECSEL selective erase | VT220 | **yes** | **no** -- not emitted |
-| DECFRA DECERA DECCRA DECCARA rectangle edits | VT420 | **no** -- DECFRA/DECERA/DECCRA/DECCARA unhandled | **no** -- not emitted |
+| DECFRA DECERA DECCRA DECCARA rectangle edits | VT420 | **partial** -- DECFRA, DECERA, DECSERA and DECCRA (vterm-patch/0034); not DECCARA or DECRARA | **no** -- not emitted |
 
 ### Text
 
@@ -206,3 +206,75 @@ qtty asks about first it does without when the answer is no.
 |---|---|---|---|
 | Own terminfo entry / TERM value | ncurses | **no** -- TERM=xterm-256color, settable per host; ships that entry for local shells | **n/a** -- terminal identity; qtty reads TERM only as fallback |
 
+
+## Proposed: video and audio between qtty and BeerSSH
+
+Status: proposed by BeerSSH 2026-12-14, on the holder's direction ("extend
+kitty; audio on its own SSH channel, multiplexed in-band where only one
+stream exists"). Nothing here is settled until both trees have said so in
+this section. Each part says which tree builds it.
+
+**Video is kitty's graphics protocol, the standard parts first.** No new
+picture format:
+
+- **Store once, place often.** `a=t` stores an image under `i`; `a=p`
+  shows it; the same `i` and `p` replaces the earlier placement in one
+  step. `a=d,d=a` (lower case) removes placements and keeps the data, so
+  an unchanged frame is a re-place, never a re-send.
+- **Send only what changed.** `a=f,r=1,x=X,y=Y,s=W,v=H,X=1` writes a
+  rectangle into frame 1, the one shown, in place; inside a `?2026`
+  bracket nothing shows until the bracket closes, so one image is a
+  double buffer without a second frame to keep. A moving sprite on a
+  still background is a few hundred bytes, not a screen. (`a=f` without
+  `r` adds a frame each time, and `a=a,c=N` shows frame N: right for an
+  animation played by the terminal, unbounded for a video.)
+- **Pace by the answers.** Without `q`, the terminal answers each
+  transmission `OK` once it has decoded it. The sender keeps at most two
+  frames unanswered and drops, rather than queues, the frames it cannot
+  send. The link and the terminal's decoder then set the frame rate, and
+  latency stays one or two frames however slow either is.
+- **One frame, one bracket.** Each frame inside `?2026h` ... `?2026l`, so
+  a terminal never paints half of one.
+
+**The extension: a clock.** Kitty frames carry no time. A new APC,
+`ESC _ media ; <key=value,...> [; payload] ESC \`, answered only by a
+terminal that implements it (qtty asks, fenced by DA1, as for kitty):
+
+| Command | Meaning |
+|---|---|
+| `a=q` | Query. Reply `ESC _ media;a=q;v=1,pcm=s16le,rates=8000-192000,ch=1:2[,socket=...] ESC \`; `v=1` alone where the terminal plays no sound (its pictures then never wait). |
+| `a=open,s=S,rate=R,ch=C,fmt=s16le` | Open audio stream S, 1 to 255. Its sample count is the media clock. |
+| `a=pcm,s=S;<base64>` | In-band audio for S, at most 4096 bytes of base64 a piece. The terminal holds at most 2 s of a stream ahead of the ear and drops what comes past that: the sender paces itself. |
+| `a=close,s=S` | End stream S; what is buffered still plays. |
+| `a=at,s=S,t=T` | Inside a `?2026` bracket, before its `?2026l`: the frame is shown when stream S has been heard up to sample T, and nothing after the `?2026l` is processed until then. Already heard, unknown, or more than 2 s off: shown at once; held, never longer than 2 s. |
+
+BeerSSH has the table above since 2026-12-15 (its `media` terminal
+feature, on by default): the sound is mixed and played through snurra's
+output, and a terminal replaying a kept shell's history plays none of
+it again. The socket below too, since the same day.
+
+**Audio goes outside the terminal stream where it can.** Its own SSH
+channel can be shaped and buffered apart from the screen, and a large
+frame cannot hold up the sound behind it. BeerSSH, as the SSH client,
+asks the server with the shell for a remote forward of a loopback port
+(port 0, the server picks; libssh has no Unix-socket forward) and names
+it in the `a=q` reply with a one-time token:
+`socket=tcp:127.0.0.1:PORT,token=HEX`. No `AcceptEnv` is needed, and
+another user on the server who finds the port cannot play into the
+terminal without the token, which only the terminal's own program sees. On the socket, the
+same commands as above, binary: a 12-byte header (`u8 type`, `u8 stream`,
+`u16 reserved`, `u32 length`, `u32 sample position`) and the payload,
+with the token as the first message. Where no forward exists (the server
+refuses it, or the stream passes through tmux, mosh or a serial line),
+audio is sent in-band in small pieces between the video's pieces, and the
+sender keeps about 100 ms of audio ahead of the picture.
+
+**Sending efficiently, which is qtty's half.** Pictures as above. Text as
+any good TUI library does: write only cells that changed, move with
+relative and short forms (CUF, CHA, CR), clear with EL and ECH, repeat
+with REP, scroll with a region and SU/SD rather than a repaint, and
+bracket each update in `?2026`.
+
+Who builds what: BeerSSH the kitty parts above (store, place, frames,
+replies), the `media` APC with playback, and the forward; qtty the
+sending side and the query.

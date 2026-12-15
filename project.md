@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2711 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2713 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64245,3 +64245,35 @@ alternate screen, after delete-all, under rewritten cells, inside
 synchronised output -- all drew there. No build of BeerSSH with 0be6034
 exists on this machine, so whether its current tree draws the example is
 asked of BeerSSH with the reproduction (its inbox, 2026-12-14).
+
+BeerSSH answered (its 20261214T2330Z): 0be6034 refuses `i=33`, and with it
+the example draws in the right colours. The blank screen whenever nothing
+moved was BeerSSH's too -- it dropped the data on `d=a` and did not know
+`a=p` -- fixed in its 2ce07e0.
+
+### 8.811 A frame writes what differs from what the terminal shows (2026-12-15)
+
+**BeerSSH measured the raster example rewriting all 31 rows under its
+picture with spaces, about 3.3 KB a frame, where only the status line
+changed** (its 20261214T2330Z). The compositor marks every cell under a
+picture that changed as damage, which is right for the tiers that draw a
+picture IN the cells -- half blocks, placeholders, and sixel or iTerm2,
+whose pixels go only when the cells are written again -- and on kitty
+meant the same blanks every frame. An empty damage region, which means
+everything, cost a whole screen for a one-cell edit.
+
+**So the backend keeps the cells it last wrote** (`AnsiBackend::shown_`)
+and writes only the cells that differ from them, whatever region it is
+handed. Runs on a row closer than four cells are written as one, a cursor
+address costing six to nine bytes. It is forgotten -- and the next frame
+writes everything -- on the first frame, a handover, a size change, after
+a sixel or iTerm2 frame (whose pixels the cells cannot see), after a frame
+of whole-screen pixels, and on `Qtty::redraw()`, through a new
+`ITerminalBackend::forget_screen()`: a screen corrupted by a stranger's
+write is exactly the case where what was written is not what is shown.
+Not pure, by `bell()`'s argument.
+
+The budget suite characterised the old cost ("a one-cell change costs a
+whole frame when the caller names no damage"); it now asserts the edit
+costs one run either way, and measures the damage-region case on a fresh
+backend, the first having already shown the edit.

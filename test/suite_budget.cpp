@@ -327,7 +327,7 @@ int suite_budget() {
 			printf("SKIP: no temporary directory, so a full "
 			       "frame's size against its cells is untested\n");
 			printf("SKIP: no temporary directory, so a one-cell "
-			       "change costing a whole frame is untested\n");
+			       "change with no damage named is untested\n");
 		} else {
 			const QByteArray whole =
 			    tmp.filePath(QStringLiteral("full.bin")).toUtf8();
@@ -357,13 +357,23 @@ int suite_budget() {
 				if (f2 >= 0) ::dup2(f2, 1);
 				wire.present(one_changed, QRegion());
 				fflush(stdout);
-				// The same edit again, this time SAYING what changed, which
-				// is what the frame loop does. Same backend, same two
-				// frames, one argument different.
+				fflush(stdout);
+			}
+			// The same edit again on a FRESH backend, after one full frame,
+			// this time SAYING what changed, which is what the frame loop
+			// does. Fresh because `wire` already shows the edit and would
+			// rightly write nothing for it.
+			if (f1 >= 0) {
+				const int f0 = ::open("/dev/null", O_WRONLY);
+				if (f0 >= 0) ::dup2(f0, 1);
+				AnsiBackend told;
+				told.present(after, QRegion());
+				fflush(stdout);
+				if (f0 >= 0) ::close(f0);
 				f3 = ::open(limited.constData(),
 				            O_WRONLY | O_CREAT | O_TRUNC, 0600);
 				if (f3 >= 0) ::dup2(f3, 1);
-				wire.present(one_changed, one_changed.diff(after));
+				told.present(one_changed, one_changed.diff(after));
 				fflush(stdout);
 			}
 			::dup2(saved, 1);
@@ -389,9 +399,8 @@ int suite_budget() {
 			CHECK(damaged > 0 && damaged < 1000,
 			      "a one-cell change with its damage region costs one addressed"
 			      " run, not a screen");
-			CHECK(damaged * 10 < typed,
-			      "and an order of magnitude less than the same edit without"
-			      " one");
+			CHECK(damaged * 10 < full,
+			      "and an order of magnitude less than the whole screen");
 			// SMALL is not RIGHT, and the two checks above only measure
 			// small. A run that addressed the wrong row, or emitted the
 			// wrong glyph, weighs the same. The edit is 'X' at cell (7,3),
@@ -542,10 +551,15 @@ int suite_budget() {
 			// cursor address, an SGR, a cluster and a reset come to under
 			// fifty. So this says what it means -- the wire carries orders of
 			// magnitude more than the damage does.
-			CHECK(typed > 1000 && typed > full / 2
+			//
+			// The other side, which this once characterised the opposite
+			// way: with no damage named, a one-cell change cost a whole
+			// frame. The backend now writes what differs from what it last
+			// wrote (8.811), so the empty region costs what the edit costs.
+			CHECK(typed > 0 && typed < 1000
 			      && one_changed.diff_cells(after) == 1,
-			      "and a one-cell change costs a whole frame when the caller"
-			      " names no damage");
+			      "and a one-cell change costs one run even when the caller"
+			      " names no damage, the backend knowing what it wrote");
 		}
 	}
 

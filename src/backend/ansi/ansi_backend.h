@@ -16,6 +16,8 @@
 #include <QRect>
 #include <QColor>
 #include <QVector>
+#include <optional>
+#include "qtty/cell.h"
 #include "../../qt_compat.h"
 
 class QTimer;
@@ -187,6 +189,7 @@ public:
 	void suspend() override;
 	void resume() override;
 	int handovers() const override { return handovers_; }
+	void forget_screen() override { shown_.reset(); }
 	// What the settle policy still owes the screen -- see the definition,
 	// which mirrors present()'s own tier guards rather than restating them.
 	int deferred_ms() const override;
@@ -435,6 +438,17 @@ private:
 	// Whether the last frame put any kitty placements on the screen, so that
 	// the frame which stops carrying a picture is the one that clears it.
 	bool kitty_placed_ = false;
+	// The cells this backend last wrote, as the terminal holds them, and the
+	// handover count they were written under. A frame writes only the cells
+	// that differ from these, whatever damage it was handed: a damage region
+	// says what the APPLICATION changed, and a picture changing marks every
+	// cell under it although on kitty those cells are the same blanks each
+	// time -- measured by BeerSSH as 31 rows of spaces rewritten per frame
+	// of example/raster. Empty when nothing is known: the first frame, after
+	// a handover, and after a sixel or iTerm2 frame, whose pixels sit in the
+	// cells and are taken away only by writing those cells again.
+	std::optional<CellBuffer> shown_;
+	int shown_handovers_ = 0;
 
 	bool raw_ok_ = false;
 	bool tty_out_ = false;               // stdout is a terminal
