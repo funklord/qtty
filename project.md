@@ -64278,6 +64278,10 @@ whole frame when the caller names no damage"); it now asserts the edit
 costs one run either way, and measures the damage-region case on a fresh
 backend, the first having already shown the edit.
 
+A frame written by its damage rather than against the screen says why at
+`trace.qtty.terminal` (first frame or redraw, sixel or iTerm2 pixels, a
+handover, a size change), off unless asked for by name.
+
 ### 8.812 A picture that replaces the one before it goes out as what changed (2026-12-15)
 
 **Every frame of a moving picture was a whole upload**: the raster example

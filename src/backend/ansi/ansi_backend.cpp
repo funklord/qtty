@@ -38,8 +38,10 @@ Q_LOGGING_CATEGORY(lc_kitty_trace, "trace.qtty.graphics.kitty", QtInfoMsg)
 // Sound to the terminal: the socket, the streams, what was refused.
 Q_LOGGING_CATEGORY(lc_audio, "qtty.audio", QtInfoMsg)
 Q_LOGGING_CATEGORY(lc_audio_trace, "trace.qtty.audio", QtInfoMsg)
-// What the terminal refused, or this backend could not set up.
+// What the terminal refused, or this backend could not set up; and, per
+// frame, how a frame was written.
 Q_LOGGING_CATEGORY(lc_terminal, "qtty.terminal", QtInfoMsg)
+Q_LOGGING_CATEGORY(lc_terminal_trace, "trace.qtty.terminal", QtInfoMsg)
 }
 
 namespace Qtty {
@@ -1671,6 +1673,15 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 	                      && shown_->cols() == composed.cols()
 	                      && shown_->rows() == composed.rows();
 	const QRegion write = trust_shown ? composed.diff(*shown_) : damage;
+	if (!trust_shown)
+		qCDebug(lc_terminal_trace,
+		        "frame of %dx%d written by its damage, not against the screen:"
+		        " %s", composed.cols(), composed.rows(),
+		        !shown_ ? "nothing known of the screen (first frame, redraw, or"
+		                  " after pixels)"
+		        : positional_pixels ? "a sixel or iTerm2 frame"
+		        : shown_handovers_ != handovers_ ? "the terminal was handed over"
+		        : "its size changed");
 	if (!trust_shown && damage.isEmpty()) {
 		out += "\033[H";
 		for (int y = 0; y < composed.rows(); ++y) {
