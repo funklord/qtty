@@ -1,5 +1,6 @@
 // suite_graphics -- section 17.3: encoders, negotiation, halfblock composite, overlays.
 #include <qtty/qtty.h>
+#include "logged.h"
 #include "src/graphics/kitty_diacritics.h"
 #include "src/runtime/terminal_owner.h"
 #include <functional>
@@ -1829,7 +1830,7 @@ int suite_graphics() {
 				qInstallMessageHandler(prev_h);
 				printf("info: an empty overlay rect said: %s\n",
 				       qPrintable(g_said));
-				CHECK(g_said.contains(QStringLiteral("empty"))
+				CHECK_LOGGED(g_said.contains(QStringLiteral("empty"))
 				      && g_said.contains(QStringLiteral("5")),
 				      "and says the rectangle is empty, naming where it was "
 				      "put, since drawing nothing looks exactly like never "

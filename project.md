@@ -64462,3 +64462,29 @@ time, and BeerSSH's own log said `sound plays through alsa:default at
 The first version of the example opened its stream while building the
 window, before `exec()` had a terminal, and so never had sound; the
 header and the guide now say to ask from inside the running program.
+
+### 8.817 One switch compiles every log entry out, and that build is tested (2026-12-15)
+
+**The rule of 2026-12-15 (working-practice.md, *Log as you write*):
+whatever a tree logs with, one build switch removes every entry, so
+logging's cost can be profiled against a build without it -- and the
+switch is tested.** Here it is `NO_LOG=1`: it defines `QT_NO_DEBUG_OUTPUT`,
+`QT_NO_INFO_OUTPUT` and `QT_NO_WARNING_OUTPUT` for the library and the
+suite, which removes `qDebug`/`qCDebug`, `qInfo`/`qCInfo` and
+`qWarning`/`qCWarning` with their arguments. Nothing here logs at
+critical, which Qt has no switch for. `make test-nolog`, an arm, builds
+the library and the suite that way in `build-nolog` and runs it.
+
+**Its first run failed fourteen checks, every one reading a warning qtty
+gives**: the deferral of messages while the terminal is held (the cap, the
+order, the exit), the offscreen size-hint notice, a style sheet's font, an
+empty overlay, a class claiming both interfaces, a cell or a paste
+refused. Those now go through `CHECK_LOGGED` (test/logged.h), which says
+SKIP in that build and is `CHECK` otherwise; the one that also asserts
+behaviour -- a font refused by a late `set_font()`, the grid keeping what
+it had -- keeps that half and skips only the words.
+
+**The 22 existing `qWarning` sites are not yet in categories.** They are
+messages to the application's author, and moving them under `qtty.*`
+categories is the next step; the two categories this run added for the
+kitty tier and for sound are where they would go.

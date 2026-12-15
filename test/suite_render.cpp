@@ -1,5 +1,6 @@
 // suite_render -- Gate-1 regression as a snapshot (section 9).
 #include <qtty/qtty.h>
+#include "logged.h"
 #include <QtWidgets>
 #include <QDirIterator>
 #include <QTemporaryDir>
@@ -2595,7 +2596,11 @@ int suite_render(bool record) {
 		// NAMED IN THE MESSAGE, because a warning that does not say which
 		// class it is about leaves an author grepping their own tree for a
 		// contract they did not know they had broken.
-		if (told)
+		if (!kLogged)
+			printf("SKIP: built with NO_LOG, nothing is logged: and says so,"
+			       " naming the class, rather than taking the pixel path in"
+			       " silence\n");
+		else if (told)
 			printf("PASS: and says so, naming the class, rather than taking"
 			       " the pixel path in silence\n");
 		else {

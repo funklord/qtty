@@ -60,10 +60,11 @@
 # BUILD FLAGS
 #   DEBUG=1      -- a debug build (-Og), instead of the -Os release default
 #   SANITIZE=1   -- address and undefined-behaviour sanitizers
+#   NO_LOG=1     -- every log entry compiled out, to profile against
 #   BUILD_DIR=x  -- where the build lands (default `build`)
 #   CXX=x QMAKE=x -- toolchain override
 #
-#   DEBUG and SANITIZE are deliberately NOT given `?=` defaults: they are
+#   DEBUG, SANITIZE and NO_LOG are deliberately NOT given `?=` defaults: they are
 #   tested with ifdef, and `DEBUG ?= 0` would make them permanently set.
 #   Everything else is `?=` so that the command line and the environment win.
 # =============================================================================
@@ -94,7 +95,7 @@ DESTDIR ?=
 # that can pass or fail is here.
 ARMS = test-screen test-pty test-tray test-negotiate sabotage test-consume \
        test-overlay-z test-compilers test-versions test-platforms \
-       test-sanitize fuzz fuzz-input test-valgrind
+       test-sanitize fuzz fuzz-input test-valgrind test-nolog
 
 SOURCES = $(wildcard src/*.cpp src/*/*.cpp src/*/*/*.cpp)
 # src/*.h too: an internal header at the top of src/ was invisible to this
@@ -137,6 +138,14 @@ ifdef DEBUG
     QMAKE_CONFIG = CONFIG+=debug CONFIG-=release
 else
     QMAKE_CONFIG = CONFIG+=release CONFIG-=debug
+endif
+# Every log entry out of the program, arguments, strings and calls: the
+# build a profile of logging's cost is measured against (project.md 8.817).
+# qCritical is not among them -- nothing here logs at it, and Qt has no
+# switch that removes it.
+ifdef NO_LOG
+    QMAKE_CONFIG += DEFINES+=QT_NO_DEBUG_OUTPUT DEFINES+=QT_NO_INFO_OUTPUT \
+                    DEFINES+=QT_NO_WARNING_OUTPUT DEFINES+=QTTY_NO_LOG
 endif
 ifdef SANITIZE
     QMAKE_CONFIG += QMAKE_CXXFLAGS+=-fsanitize=address,undefined \
@@ -794,6 +803,7 @@ test-platforms: tests-build
 # than necessary.
 SAN_BUILD_DIR ?= build-san
 DBG_BUILD_DIR ?= build-dbg
+NOLOG_BUILD_DIR ?= build-nolog
 
 # The soak, which section 0c carried as prose for seven weeks because the
 # program that produced it was never kept. It is minutes long and prints a
@@ -806,6 +816,14 @@ test-sanitize:
 	@QTTY_TEST_TIMEOUT=900 ASAN_OPTIONS=detect_leaks=1 \
 		$(MAKE) test BUILD_DIR=$(SAN_BUILD_DIR) SANITIZE=1
 	@./tool/arm-receipt pass test-sanitize
+
+# The library and the suite with every log entry compiled out (NO_LOG=1),
+# which has to build and pass or the day somebody profiles it is the day it
+# is found not to (the rule of 2026-12-15). A check that reads a warning
+# says SKIP there rather than failing.
+test-nolog:
+	@$(MAKE) test BUILD_DIR=$(NOLOG_BUILD_DIR) NO_LOG=1
+	@./tool/arm-receipt pass test-nolog
 
 # THE ONE PARSER OF BYTES SOMEBODY ELSE CHOSE, fuzzed. scan_caps() reads
 # whatever the terminal answered, and a terminal may answer anything;

@@ -1,6 +1,7 @@
 // suite_runtime -- L6 (section 5.6): the backend seam, the font provisioning
 // check (section 5.3, risk R3), and GridGuard (section 5.3, section 9).
 #include <qtty/qtty.h>
+#include "logged.h"
 #include "src/qt_compat.h"
 #include "src/cell_geometry.h"
 #include <qtty/null_backend.h>
@@ -1205,7 +1206,7 @@ int suite_runtime() {
 			QCoreApplication::processEvents();
 			qInstallMessageHandler(prev);
 			printf("info: the guard said '%s'\n", qPrintable(g_said.trimmed()));
-			CHECK(g_said.contains(QStringLiteral("OffGridPlot"))
+			CHECK_LOGGED(g_said.contains(QStringLiteral("OffGridPlot"))
 			          && !g_said.contains(QStringLiteral("QWidget '")),
 			      "and names the widget's own class rather than the nearest one"
 			      " that declared Q_OBJECT, which is what an author has to"

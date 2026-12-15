@@ -167,7 +167,9 @@ library, and none of the gates.
 
 `make` drives qmake into `BUILD_DIR` (default `build/`), so a build never
 writes into the source tree. `DEBUG=1` gives `-Og`; the default is `-Os`.
-`SANITIZE=1` adds ASan/UBSan. Running qmake by hand in a directory of your
+`SANITIZE=1` adds ASan/UBSan. `NO_LOG=1` compiles every log entry out, the
+build logging's cost is measured against (`make test-nolog` builds and
+tests it). Running qmake by hand in a directory of your
 own still works, and is what the Makefile does:
 
     mkdir build && cd build && qmake6 ../qtty.pro && make -j
@@ -198,7 +200,9 @@ to work on both. Qt 6 delivers the event normally. project.md 8.630.
 The example runs with `make run`, or directly as
 `build/example/chat/chat --tui`. `build/example/raster/raster --tui` is the
 second: an emulator-like screen in a `RasterWidget`, steered by the arrow
-keys through `KeyboardState`, with T to step through the picture tiers.
+keys through `KeyboardState`, with T to step through the picture tiers and
+a hum while the square moves, played by a terminal that plays sound
+(`qtty/audio.h`; BeerSSH does).
 
 ## Using it from another project
 

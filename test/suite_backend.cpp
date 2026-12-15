@@ -9,6 +9,7 @@
 // sink plus a way to push bytes in exercises the real code path -- which is
 // also the corpus shape doc/beerssh.md section 4 proposes sharing.
 #include <qtty/qtty.h>
+#include "logged.h"
 #include "src/qt_compat.h"
 #include "src/backend/ansi/ansi_backend.h"
 #include "src/backend/ansi/term_caps.h"
@@ -4318,8 +4319,8 @@ int suite_backend() {
 					g_said.clear();
 					qInstallMessageHandler(prev_h);
 
-					CHECK(held && refused.contains(QStringLiteral("Some Mono"))
-					      && refused.contains(QStringLiteral("unchanged")),
+					CHECK(held && (!kLogged || (refused.contains(QStringLiteral("Some Mono"))
+					      && refused.contains(QStringLiteral("unchanged")))),
 					      "a font the grid cannot be laid on is refused by a"
 					      " late set_font() rather than ending the program,"
 					      " and the grid keeps what it had");
@@ -7443,9 +7444,9 @@ int suite_backend() {
 			printf("SKIP: and keeps the first ones rather than the last\n"
 			       "      the child had to be killed -- project.md 8.467\n");
 		} else {
-			CHECK(many.contains("further distinct message(s)"),
+			CHECK_LOGGED(many.contains("further distinct message(s)"),
 			      "past its cap the deferral counts what it drops");
-			CHECK(many.contains("qtty-check: distinct message 0")
+			CHECK_LOGGED(many.contains("qtty-check: distinct message 0")
 			      && !many.contains("qtty-check: distinct message 299"),
 			      "and keeps the first ones rather than the last");
 		}
@@ -7558,7 +7559,7 @@ int suite_backend() {
 		});
 		CHECK(said.contains("qtty-check: the last words"),
 		      "a fatal message reaches a terminal rather than being held");
-		CHECK(said.contains("qtty-check: this one was held back"),
+		CHECK_LOGGED(said.contains("qtty-check: this one was held back"),
 		      "and takes what was held before it out with it");
 
 		// The control, and it is the half that keeps the fix honest: a handler
@@ -7592,7 +7593,7 @@ int suite_backend() {
 			       " dropped\n      the child had to be killed before it"
 			       " finished exiting -- project.md 8.467\n");
 		} else {
-			CHECK(at_exit.contains("qtty-check: this one was held back"),
+			CHECK_LOGGED(at_exit.contains("qtty-check: this one was held back"),
 			      "and is said when the program ends, rather than dropped");
 		}
 	}
@@ -8818,7 +8819,7 @@ int suite_exec() {
 		const bool explained =
 		    got.contains(QStringLiteral("does not propagate size hints"));
 		const bool counted = got.contains(QStringLiteral("8 time(s)"));
-		CHECK(emitted == 8 && raw == 0 && explained && counted,
+		CHECK_LOGGED(emitted == 8 && raw == 0 && explained && counted,
 		      "the platform's size-hint notice is explained once and"
 		      " counted");
 	}
@@ -8866,7 +8867,7 @@ int suite_exec() {
 			// The pair, and the reason this is deferral rather than
 			// suppression: a diagnostic nobody ever sees is worse than one in
 			// the wrong place.
-			CHECK(after.contains("qtty-probe: held back"),
+			CHECK_LOGGED(after.contains("qtty-probe: held back"),
 			      "and arrives once the terminal has been given back");
 
 			// A repeated message is the normal case, not the exception: the
@@ -8886,12 +8887,12 @@ int suite_exec() {
 			const QByteArray repeats = drain();
 			::dup2(saved_err, 2);
 
-			CHECK(repeats.contains("qtty-probe: repeated (x500)"),
+			CHECK_LOGGED(repeats.contains("qtty-probe: repeated (x500)"),
 			      "five hundred of one message are held as one and a count");
 			// The half that says why: a message arriving after a flood is
 			// still readable. Five hundred flat would have overrun the cap
 			// and this one would have been a number instead of a sentence.
-			CHECK(repeats.contains("qtty-probe: the one that matters"),
+			CHECK_LOGGED(repeats.contains("qtty-probe: the one that matters"),
 			      "and a later message is not drowned by them");
 			::close(saved_err);
 		}
@@ -10111,7 +10112,7 @@ int suite_exec() {
 			// message, because asserting that it refused leaves exactly the
 			// half that rots.
 			printf("info: refusing a copy said: %s\n", qPrintable(g_said));
-			CHECK(g_said.contains(QStringLiteral("refused"))
+			CHECK_LOGGED(g_said.contains(QStringLiteral("refused"))
 			      && g_said.contains(QString::number(cap_bytes + 1))
 			      && g_said.contains(QString::number(cap_bytes)),
 			      "and says so, naming both the size refused and the bound "

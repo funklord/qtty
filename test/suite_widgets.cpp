@@ -1,6 +1,7 @@
 // suite_widgets -- section 17.2 Channel A coverage: targeted asserts per widget plus
 // the widgets_gallery snapshot.
 #include <qtty/qtty.h>
+#include "logged.h"
 #include <qtty/delegate.h>
 #include "src/core/bidi.h"
 #include "src/runtime/terminal_owner.h"
@@ -3736,7 +3737,7 @@ int suite_widgets() {
 			qInstallMessageHandler(prev);
 			printf("info: a sheet's 11px said %d thing(s): %s\n",
 			       int(small.size()), qPrintable(small.join(QLatin1Char('|'))));
-			CHECK(small.size() == 1 && quiet.isEmpty()
+			CHECK_LOGGED(small.size() == 1 && quiet.isEmpty()
 			      && small.first().contains(QStringLiteral("small_print"))
 			      && small.first().contains(QStringLiteral("11px")),
 			      "a style sheet's own font is warned of, once, by name and "

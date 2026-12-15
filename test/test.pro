@@ -38,7 +38,7 @@ HEADERS += $$QTTY_ROOT/example/chat/chat.h
 # beside a source that includes it by accident: three suites do, and a
 # second copy would be a second chance for two gates to disagree about
 # what a row is.
-HEADERS += page_table.h
+HEADERS += page_table.h logged.h
 
 SOURCES += main.cpp \
            suite_cells.cpp \
