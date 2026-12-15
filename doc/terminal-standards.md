@@ -177,7 +177,7 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| Character width from a current Unicode version | Unicode / wcwidth | **yes** -- combining and wide tables from Unicode 15.1 (vterm-patch/0032) | **partial** -- own compact East Asian Wide table, not full Unicode |
+| Character width from a current Unicode version | Unicode / wcwidth | **yes** -- combining and wide tables from Unicode 15.1 (vterm-patch/0032) | **uses** -- East Asian Width W and F from Unicode 15.1, generated from EastAsianWidth.txt; zero width by category |
 | East Asian ambiguous-width handling | UAX 11 | **no** -- always narrow; CJK variant compiled out, no option | **no** -- ambiguous characters taken as narrow |
 | Emoji presentation (VS16) as two cells | UTS 51 | **partial** -- VS16 widens only with mode 2027 set | **uses** -- VS16 and flag pairs counted as two cells |
 

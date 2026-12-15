@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2724 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2727 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64344,3 +64344,25 @@ after a Ctrl+Z elsewhere in the process started its own handover count at
 zero, so the first event-loop pass read the old handover as its own and
 forgot every upload and every cell it had just written. It now starts from
 the count as it stands.
+
+### 8.814 Character widths come from Unicode's table, 15.1 (2026-12-15)
+
+**BeerSSH's note (its 20261215T0640Z): its combining and wide tables are
+Unicode 15.1 now, and qtty's own compact table may count a newer emoji as
+one cell where BeerSSH and glibc count two.** Measured over every assigned
+code point against `EastAsianWidth-15.1.0.txt`: the hand-kept list drew
+8226 narrow that are W or F -- U+231A WATCH, U+2614, U+26A1, U+2705,
+U+274C, U+2B50 and their kind below U+1F000, the whole of Tangut, Nushu
+and the kana supplements -- and 767 wide that are not: the ambiguous
+circled numbers from U+3248, and the narrow pictographs inside
+U+1F300..1FAFF, which it took as one emoji range. Each is every column
+after it on its row one off.
+
+**So the table is generated**: `tool/gen_wide_table.py` reads
+`EastAsianWidth.txt` (Debian's unicode-data, `/usr/share/unicode/`), keeps
+W and F, merges them into 120 ranges, and writes `src/core/wide_table.h`
+with the version it read; `is_wide_codepoint()` is a binary search over
+them. Cross-checked against Python's `unicodedata` (also 15.1): no
+disagreement on any assigned code point. Regenerate it when the Unicode
+the terminals follow moves; the rest of `cluster_width()` -- zero width by
+category, flags, VS16 -- is unchanged.

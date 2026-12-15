@@ -2,52 +2,36 @@
 #include "qtty/cell.h"
 #include "../control_chars.h"
 #include "bidi.h"
+#include "wide_table.h"
 #include <QHash>
 #include <QStringList>
 #include <algorithm>
+#include <iterator>
 #include <QTextBoundaryFinder>
 
 namespace Qtty {
 
 // ---- cluster width ---------------------------------------------------------
+// East Asian Width W and F, which is what a terminal draws in two columns:
+// generated from Unicode's own table (tool/gen_wide_table.py), not kept by
+// hand. The hand-kept list this replaced was "deliberately compact" and
+// wrong both ways against Unicode 15.1 -- measured over assigned code
+// points: 8226 drawn narrow that a terminal draws wide (U+231A WATCH,
+// U+2614, U+26A1, U+2705, U+274C, U+2B50, the whole of Tangut and Nushu),
+// and 767 drawn wide that are not (the circled numbers at U+3248, the
+// narrow pictographs among U+1F300..1FAFF). Either way every column after
+// the character on its row was one off. BeerSSH's tables are 15.1 too
+// (its vterm-patch/0032), and so is glibc's here.
 static bool is_wide_codepoint(char32_t u) {
-	// East Asian Wide/Fullwidth + common emoji blocks. Deliberately compact;
-	// refined against terminals empirically (section 5.2).
-	return (u >= 0x1100  && u <= 0x115F)   // Hangul Jamo
-	    || (u >= 0x2E80  && u <= 0x303E)   // CJK Radicals..CJK Symbols
-	    || (u >= 0x3041  && u <= 0x33FF)   // Kana..CJK Compat
-	    || (u >= 0x3400  && u <= 0x4DBF)
-	    || (u >= 0x4E00  && u <= 0x9FFF)   // CJK Unified
-	    || (u >= 0xA000  && u <= 0xA4CF)   // Yi
-	    || (u >= 0xAC00  && u <= 0xD7A3)   // Hangul Syllables
-	    || (u >= 0xF900  && u <= 0xFAFF)
-	    || (u >= 0xFE30  && u <= 0xFE4F)
-	    || (u >= 0xFF00  && u <= 0xFF60)   // Fullwidth forms
-	    || (u >= 0xFFE0  && u <= 0xFFE6)
-	    // THE WIDE EMOJI BELOW 0x1F300, which the single range under this
-	    // one missed. Every code point here is East Asian Width W, so a
-	    // terminal advances two columns for it and this library advanced
-	    // one -- and a width disagreement is not a narrow glyph, it is
-	    // every column after it on the row being wrong.
-	    //
-	    // Measured before they were added: U+1F004 the mahjong tile,
-	    // U+1F0CF the joker, U+1F18E, U+1F191..1F19A the squared
-	    // letters, and the squared-CJK blocks from U+1F200 all answered
-	    // 1. Taken from EastAsianWidth.txt rather than from a guess at
-	    // what looks like an emoji: 1F000..1F003 and 1F005..1F02B are
-	    // narrow in the same block, so a range over the whole block
-	    // would be wrong in the other direction.
-	    || u == 0x1F004                    // mahjong red dragon
-	    || u == 0x1F0CF                    // playing card black joker
-	    || u == 0x1F18E                    // negative squared AB
-	    || (u >= 0x1F191 && u <= 0x1F19A)  // squared CL..VS
-	    || (u >= 0x1F200 && u <= 0x1F202)
-	    || (u >= 0x1F210 && u <= 0x1F23B)
-	    || (u >= 0x1F240 && u <= 0x1F248)
-	    || (u >= 0x1F250 && u <= 0x1F251)
-	    || (u >= 0x1F260 && u <= 0x1F265)
-	    || (u >= 0x1F300 && u <= 0x1FAFF)  // emoji blocks
-	    || (u >= 0x20000 && u <= 0x3FFFD); // CJK Ext B+
+	if (u < 0x1100) return false;
+	const WideRange *lo = std::begin(kWideRanges), *hi = std::end(kWideRanges);
+	while (lo < hi) {
+		const WideRange *mid = lo + (hi - lo) / 2;
+		if (u < mid->lo) hi = mid;
+		else if (u > mid->hi) lo = mid + 1;
+		else return true;
+	}
+	return false;
 }
 
 

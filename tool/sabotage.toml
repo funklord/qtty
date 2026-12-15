@@ -801,9 +801,9 @@ check = "half of a multi-byte Alt character produces nothing yet"
 
 [[sabotage]]
 name = "a Hangul syllable is one column short of the wide table"
-file = "src/core/cell_buffer.cpp"
-find = "\t    || (u >= 0xAC00  && u <= 0xD7A3)   // Hangul Syllables"
-into = "\t    || (u >= 0xAC01  && u <= 0xD7A3)   // Hangul Syllables"
+file = "src/core/wide_table.h"
+find = "\t{0x0AC00, 0x0D7A3},"
+into = "\t{0x0AC01, 0x0D7A3},"
 count = 1
 check = "one character from each of the thirteen wide ranges is two cells"
 
@@ -5307,9 +5307,9 @@ check = "a terminal that loses focus withholds the mark"
 # terminal advances two columns for them and this library advanced
 # one, putting every column after them on the row a place out. 8.298.
 name = "the wide emoji below the emoji range are measured narrow"
-file = "src/core/cell_buffer.cpp"
-find = "\t    || u == 0x1F004                    // mahjong red dragon"
-into = "\t    || (false && u == 0x1F004)         // mahjong red dragon"
+file = "src/core/wide_table.h"
+find = "\t{0x1F004, 0x1F004},"
+into = "\t{0x1F005, 0x1F005},"
 count = 1
 check = "the wide emoji below the emoji range are two cells"
 
@@ -5328,9 +5328,9 @@ check = "a flag is one cluster and two cells"
 # width table names, which is the other direction of the same error:
 # 1F003 and 1F005 are narrow and would be reserved two columns. 8.298.
 name = "the mahjong block is treated as wide throughout"
-file = "src/core/cell_buffer.cpp"
-find = "\t    || u == 0x1F004                    // mahjong red dragon"
-into = "\t    || (u >= 0x1F000 && u <= 0x1F02B)  // mahjong red dragon"
+file = "src/core/wide_table.h"
+find = "\t{0x1F004, 0x1F004},"
+into = "\t{0x1F000, 0x1F02B},"
 count = 1
 check = "their narrow neighbours in the same block are one"
 
@@ -6787,9 +6787,9 @@ check = "diff_cells counts one"
 # The CJK Unified range gone from the width table, which is the block most
 # text in the languages this matters for actually sits in.
 name = "the cells width table forgets CJK Unified"
-file = "src/core/cell_buffer.cpp"
-find = "\t    || (u >= 0x4E00  && u <= 0x9FFF)   // CJK Unified"
-into = "\t    || (false)                         // CJK Unified"
+file = "src/core/wide_table.h"
+find = "\t{0x04E00, 0x0A48C},"
+into = "\t{0x0A000, 0x0A48C},"
 count = 1
 check = "CJK is wide"
 
@@ -6799,9 +6799,9 @@ check = "CJK is wide"
 # between neighbouring ranges rather than between the table being present
 # and absent.
 name = "the cells width table forgets Kana"
-file = "src/core/cell_buffer.cpp"
-find = "\t    || (u >= 0x3041  && u <= 0x33FF)   // Kana..CJK Compat"
-into = "\t    || (false)                         // Kana..CJK Compat"
+file = "src/core/wide_table.h"
+find = "\t{0x03041, 0x03096},"
+into = "\t{0x03097, 0x03097},"
 count = 1
 check = "hiragana is wide"
 
@@ -10956,3 +10956,11 @@ find = "\tseen_handovers_ = handovers_so_far();\n"
 into = ""
 count = 1
 check = "a backend made after a handover elsewhere in the process does not take it for its own"
+
+[[sabotage]]
+name = "the wide table misses the watch, the umbrella and Tangut"
+file = "src/core/wide_table.h"
+find = "\t{0x0231A, 0x0231B},"
+into = "\t{0x0231B, 0x0231B},"
+count = 1
+check = "a watch, an umbrella, a lightning bolt, a tick, a cross, a star, Tangut and Nushu are two cells, as a terminal draws them"

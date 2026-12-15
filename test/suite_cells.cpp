@@ -1,6 +1,7 @@
 // suite_cells -- L2: clusters, wide cells, continuation rules, region diff (section 5.2).
 #include <qtty/qtty.h>
 #include "src/cell_geometry.h"
+#include "src/core/wide_table.h"
 #include <cstdio>
 #include <iterator>
 #include <functional>
@@ -251,6 +252,21 @@ int suite_cells() {
 		      "while their narrow neighbours in the same block are one, "
 		      "which is why this is a list from the table and not a range "
 		      "over what looks like an emoji");
+		// The table is Unicode's own now (8.814), and these are what the
+		// hand-kept list got wrong: wide below U+1F000 and outside the CJK
+		// blocks, and narrow inside the range it took as all emoji.
+		CHECK(cp(0x231A) == 2 && cp(0x2614) == 2 && cp(0x26A1) == 2
+		      && cp(0x2705) == 2 && cp(0x274C) == 2 && cp(0x2B50) == 2
+		      && cp(0x17000) == 2 && cp(0x1B170) == 2,
+		      "a watch, an umbrella, a lightning bolt, a tick, a cross, a"
+		      " star, Tangut and Nushu are two cells, as a terminal draws"
+		      " them");
+		CHECK(cp(0x3248) == 1 && cp(0x1F321) == 1 && cp(0x1F3F8) == 2
+		      && cp(0x1F6E0) == 1,
+		      "while the circled numbers and the narrow pictographs among"
+		      " the emoji blocks are one");
+		CHECK(QByteArray(kWideTableUnicode) == "15.1.0",
+		      "and the table says which Unicode it follows");
 	}
 
 	// A CELL IS ONE COLUMN AND ITS CONTENTS WERE NOT BOUNDED BY THAT.

@@ -31,6 +31,7 @@ HEADERS += \
     qt_compat.h \
     standard_icons.h \
     core/bidi.h \
+    core/wide_table.h \
     backend/ansi/ansi_backend.h \
     backend/ansi/term_caps.h \
     backend/ansi/scroll_settle.h \
