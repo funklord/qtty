@@ -374,6 +374,20 @@ private:
 	quint32 wire_id_for(const ImageEncodeKey &ek, bool *minted);
 	// Everything uploaded forgotten at once, the ids returned to the pool.
 	void forget_uploads();
+	// What each kitty placement of the last frame showed, where frame edits
+	// are on (TermCaps::kitty_frames): the cells it covered, the identity it
+	// was uploaded under, its wire id, and the pixels the terminal holds for
+	// it. A picture minted at the same cells and the same stored size,
+	// whose predecessor this frame no longer shows, takes over that id and
+	// goes out as the rectangle that changed. Only the last frame's, so it
+	// holds one copy per picture on the screen and no more.
+	struct KittySlot {
+		QRect cells;
+		ImageEncodeKey key;
+		quint32 id = 0;
+		QImage stored;
+	};
+	QVector<KittySlot> kitty_slots_;
 	// Everything half-decoded, dropped together because a handover makes
 	// all of it unfinishable at once: the remainder of a sequence and the
 	// close of a paste are both bytes the shell had the terminal for. One

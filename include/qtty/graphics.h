@@ -47,6 +47,17 @@ QByteArray encode_kitty_tile(quint32 id, quint32 placement, const QImage &img,
                              bool zlib = false);
 
 QByteArray kitty_delete_all();
+// Overwrite a rectangle of an image the terminal already holds, in place:
+// kitty's frame edit (a=f) into frame 1, the one shown (r=1), replacing
+// rather than blending (X=1). `part` is the new pixels, `at` where they go
+// in the stored image. A picture that changes a little each frame -- an
+// emulator's screen, a plot's cursor -- then costs what changed, not itself.
+QByteArray encode_kitty_frame_edit(quint32 id, const QImage &part, QPoint at,
+                                   bool zlib = false);
+// The smallest rectangle holding every pixel in which `a` and `b` differ;
+// empty when they are the same. Both the same size; anything else is the
+// whole of `b`.
+QRect changed_rect(const QImage &a, const QImage &b);
 
 // The tiles a damage region touches, in cells, aligned to a fixed grid and
 // clipped to the screen.

@@ -2236,6 +2236,16 @@ int suite_backend() {
 		      "an OK to the broken-zlib control voids the OK to i=32");
 		CHECK(caps_query().contains("i=33,s=1,v=1,a=q,t=d,f=24,o=z;AAAA\033"),
 		      "and the batched query asks the control with data that is not zlib");
+		// Frame edits: kitty answers an edit of frame 1 `i=34,r=1;OK`.
+		CHECK(caps_of("\033_Gi=34,r=1;OK\033\\").kitty_frames
+		      && !caps_of("\033_Gi=34;OK\033\\").kitty_frames
+		      && !caps_of("\033_Gi=34,r=1;OK\033\\\033_Gi=33;OK\033\\")
+		              .kitty_frames,
+		      "a frame edit is believed from its own answer, and not where"
+		      " the broken-zlib control was answered OK");
+		CHECK(caps_query().contains("i=34,r=1,s=1,v=1,a=f,")
+		      && caps_query().indexOf("a=d,d=I,i=34") > caps_query().indexOf("a=f,"),
+		      "and the batched query edits a stored pixel, then frees it");
 		CHECK(caps_of("\033[>4;0m").modify_other_keys
 		          && !caps_of("\033[4;2m").modify_other_keys
 		          && caps_query().indexOf("\033[?4m") >= 0
@@ -4481,6 +4491,63 @@ int suite_backend() {
 					::dup2(keep_out, 1);
 					CHECK(kmoved.contains("\033_G"),
 					      "a moved kitty placement is NOT degraded, having a handle");
+
+					// Frame edits (8.812): on a terminal that answered the
+					// edit query, a picture replacing the one before it at
+					// the same cells and size goes out as the rectangle that
+					// changed, under the old id, and one whose pixels are the
+					// same goes out as nothing but its placement. BeerSSH
+					// measured the whole 900x558 picture of example/raster
+					// sent for every frame that moved.
+					{
+						fflush(stdout);
+						::dup2(slave, 1);
+						const QByteArray fa = "\033_Gi=31;OK\033\\"
+						                      "\033_Gi=34,r=1;OK\033\\"
+						                      "\033[?62;4;22c";
+						const ssize_t wf = ::write(master, fa.constData(), fa.size());
+						(void)wf;
+						AnsiBackend fe;
+						Recorder fe_rec;
+						fe.set_event_sink(&fe_rec);
+						CellBuffer ef(20, 6);
+						CellImage ei;
+						ei.cell_rect = QRect(0, 0, 4, 2);
+						QImage pic(8, 8, QImage::Format_ARGB32);
+						pic.fill(QColor(0, 0, 255));
+						const auto send = [&](const QImage &im) {
+							ei.pixmap = QPixmap::fromImage(im);
+							ei.key = quint64(ei.pixmap.cacheKey());
+							ef.images = {ei};
+							while (::read(master, drain, sizeof(drain)) > 0) { }
+							fe.present(ef, QRegion());
+							QByteArray got;
+							ssize_t n;
+							while ((n = ::read(master, drain, sizeof(drain))) > 0)
+								got.append(drain, int(n));
+							return got;
+						};
+						const QByteArray first = send(pic);
+						QImage dot = pic;
+						dot.setPixelColor(0, 0, QColor(255, 255, 0));
+						const QByteArray second = send(dot);
+						const QByteArray third = send(dot.copy());
+						fflush(stdout);
+						::dup2(keep_out, 1);
+						CHECK(first.contains("a=T") && !first.contains("a=f"),
+						      "a first picture is uploaded whole");
+						CHECK(second.contains("a=f,r=1,X=1") && !second.contains("a=T")
+						      && second.contains("a=p"),
+						      "and the picture that replaces it at the same place goes"
+						      " out as a frame edit, then placed");
+						CHECK(!second.contains(",s=8,v=8"),
+						      "and the edit is the rectangle that changed, not the"
+						      " picture");
+						CHECK(!third.contains("a=f") && !third.contains("a=T")
+						      && third.contains("a=p"),
+						      "and the same pixels under a new identity send only the"
+						      " placement");
+					}
 
 					// AND THE HANDOVER, which upload-once cannot survive on
 					// its own. kitty drops a transmitted image when the

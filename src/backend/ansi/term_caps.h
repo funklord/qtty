@@ -46,6 +46,12 @@ struct TermCaps {
 	// kitty images and not inflate them, and one that refused a compressed
 	// first query would lose the protocol altogether.
 	bool kitty_zlib = false;
+	// And the frame edit (a=f into frame 1, the one shown), asked by storing
+	// a one-pixel image as i=34 and editing it: kitty answers the edit
+	// `i=34,r=1;OK`. Believed only where i=33 was refused, by the argument
+	// kitty_zlib makes. With it, a picture that replaces the one before it
+	// at the same place and size goes out as the rectangle that changed.
+	bool kitty_frames = false;
 	bool sixel = false;         // listed attribute 4 in its device attributes
 	bool truecolor = false;     // XTGETTCAP confirmed RGB or Tc
 	bool bg_known = false;

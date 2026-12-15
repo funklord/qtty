@@ -290,6 +290,42 @@ QByteArray encode_kitty_image(quint32 id, const QImage &src, int z, bool zlib) {
 	return kitty_chunks(ctrl, payload);
 }
 
+QByteArray encode_kitty_frame_edit(quint32 id, const QImage &part, QPoint at,
+                                   bool zlib) {
+	const QImage img = part.convertToFormat(QImage::Format_RGBA8888);
+	QByteArray ctrl = "a=f,r=1,X=1,f=32,q=2"
+	    ",i=" + QByteArray::number(id)
+	    + ",x=" + QByteArray::number(at.x())
+	    + ",y=" + QByteArray::number(at.y())
+	    + ",s=" + QByteArray::number(img.width())
+	    + ",v=" + QByteArray::number(img.height());
+	const QByteArray payload = kitty_pixels(img, zlib, ctrl);
+	return kitty_chunks(ctrl, payload);
+}
+
+QRect changed_rect(const QImage &a0, const QImage &b0) {
+	if (a0.size() != b0.size() || a0.isNull())
+		return QRect(QPoint(0, 0), b0.size());
+	const QImage a = a0.convertToFormat(QImage::Format_RGBA8888);
+	const QImage b = b0.convertToFormat(QImage::Format_RGBA8888);
+	int x0 = a.width(), x1 = -1, y0 = a.height(), y1 = -1;
+	for (int y = 0; y < a.height(); ++y) {
+		const quint32 *pa = reinterpret_cast<const quint32 *>(a.constScanLine(y));
+		const quint32 *pb = reinterpret_cast<const quint32 *>(b.constScanLine(y));
+		int l = 0;
+		while (l < a.width() && pa[l] == pb[l]) ++l;
+		if (l == a.width()) continue;
+		int r = a.width() - 1;
+		while (pa[r] == pb[r]) --r;
+		x0 = qMin(x0, l);
+		x1 = qMax(x1, r);
+		if (y0 > y) y0 = y;
+		y1 = y;
+	}
+	if (x1 < 0) return QRect();
+	return QRect(QPoint(x0, y0), QPoint(x1, y1));
+}
+
 QByteArray kitty_place(quint32 id, int z, const QRect &source) {
 	QByteArray ctrl = "a=p,q=2,C=1,i=" + QByteArray::number(id);
 	// x/y/w/h select a rectangle of the stored image. Emitted only when the

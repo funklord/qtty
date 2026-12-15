@@ -41,8 +41,9 @@ int hex_digit(char c) {
 // An OK to the kitty query with image id `id`. BY ID, now that two queries
 // are asked -- 31 plain and 32 compressed -- and the answer to one says
 // nothing about the other. The id is a whole key in the control data, so
-// i=31 does not match i=310.
-bool find_kitty(const QByteArray &b, int id) {
+// i=31 does not match i=310. `also`, when given, is a second key the reply
+// must carry: the frame edit's answer is `i=34,r=1;OK`.
+bool find_kitty(const QByteArray &b, int id, const char *also = nullptr) {
 	const QByteArray key = "i=" + QByteArray::number(id);
 	for (int i = 0; i + 3 < b.size(); ++i) {
 		if (uchar(b[i]) != 0x1b || b[i + 1] != '_' || b[i + 2] != 'G') continue;
@@ -51,7 +52,8 @@ bool find_kitty(const QByteArray &b, int id) {
 		if (!(j + 2 < b.size() && b[j] == ';' && b[j + 1] == 'O' && b[j + 2] == 'K'))
 			continue;
 		const QList<QByteArray> items = b.mid(i + 3, j - i - 3).split(',');
-		if (items.contains(key)) return true;
+		if (items.contains(key) && (!also || items.contains(also)))
+			return true;
 	}
 	return false;
 }
@@ -432,6 +434,13 @@ QByteArray caps_query(bool tmux_answers) {
 	    // no compressed picture, and so got a blank screen in place of
 	    // every frame. An OK here makes the OK to i=32 worthless.
 	    "\033_Gi=33,s=1,v=1,a=q,t=d,f=24,o=z;AAAA\033\\"
+	    // The frame edit (TermCaps::kitty_frames): store one pixel as i=34,
+	    // its own answer silenced (q=1 keeps errors), edit it in place, and
+	    // free it. Kitty answers the edit `i=34,r=1;OK`, and an edit of an
+	    // image it does not hold ENOENT -- measured 2026-12-15.
+	    "\033_Gi=34,s=1,v=1,a=t,t=d,f=24,q=1;AAAA\033\\"
+	    "\033_Gi=34,r=1,s=1,v=1,a=f,t=d,f=24,X=1;AAAA\033\\"
+	    "\033_Ga=d,d=I,i=34,q=2\033\\"
 	    // Direct colour, asked rather than inherited.
 	    "\033P+q524742;5463\033\\"
 	    // The ground pair and the sizes, from their own functions for the
@@ -524,6 +533,8 @@ void scan_caps(const QByteArray &buf, TermCaps &out) {
 	scan_modkeys(buf, out);
 	if (find_kitty(buf, 31)) out.kitty = true;
 	if (find_kitty(buf, 32) && !find_kitty(buf, 33)) out.kitty_zlib = true;
+	if (find_kitty(buf, 34, "r=1") && !find_kitty(buf, 33))
+		out.kitty_frames = true;
 	scan_kbd(buf, out);
 	scan_tcap(buf, out);
 	scan_osc_color(buf, QByteArrayLiteral("\033]11;rgb:"), out.bg_known, out.bg);

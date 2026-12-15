@@ -3278,8 +3278,8 @@ check = "and the later placement wins when z agrees with the order"
 # written -- while no placement ever states one. 8.235.
 name = "kitty placements all go out at depth zero"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()), ci.z,\n\t\t\t\t\t    caps_.kitty_zlib);\n\t\t\t\t\tif (!whole) out += kitty_place(id, ci.z, src);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, ci.z, src);"
-into = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()), 0,\n\t\t\t\t\t    caps_.kitty_zlib);\n\t\t\t\t\tif (!whole) out += kitty_place(id, 0, src);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, 0, src);"
+find = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    ci.z, caps_.kitty_zlib);\n\t\t\t\t\tif (!whole) out += kitty_place(id, ci.z, src);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, ci.z, src);"
+into = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    0, caps_.kitty_zlib);\n\t\t\t\t\tif (!whole) out += kitty_place(id, 0, src);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, 0, src);"
 count = 1
 check = "each kitty placement states its own z on the wire"
 
@@ -3292,8 +3292,8 @@ check = "each kitty placement states its own z on the wire"
 # z, which is why the check that catches this counts them. 8.235.
 name = "a kitty upload displays before it is told its depth"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()), ci.z,\n"
-into = "\t\t\t\t\tout += encode_kitty_image(\n\t\t\t\t\t    id, for_terminal(img, ci.drawn_px()), 0,\n"
+find = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    ci.z, caps_.kitty_zlib);\n"
+into = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    0, caps_.kitty_zlib);\n"
 count = 1
 check = "on the upload that displays it and on the re-place"
 
@@ -10650,7 +10650,7 @@ check = "kitty compressed: o=z, and the bare zlib stream inflates to every pixel
 [[sabotage]]
 name = "kitty zlib: any OK answers every query"
 file = "src/backend/ansi/term_caps.cpp"
-find = "\t\tif (items.contains(key)) return true;"
+find = "\t\tif (items.contains(key) && (!also || items.contains(also)))\n\t\t\treturn true;"
 into = "\t\treturn true;"
 count = 1
 check = "an id is a whole key: i=310 is not i=31"
@@ -10900,3 +10900,27 @@ find = "\tbackend_->forget_screen();\n"
 into = ""
 count = 1
 check = "while Qtty::redraw() writes the whole window again with no handover to prompt it, which is the only recourse a corrupted screen has"
+
+[[sabotage]]
+name = "kitty frames: an edit is believed without its r=1"
+file = "src/backend/ansi/term_caps.cpp"
+find = "\tif (find_kitty(buf, 34, \"r=1\") && !find_kitty(buf, 33))\n"
+into = "\tif (find_kitty(buf, 34) && !find_kitty(buf, 33))\n"
+count = 1
+check = "a frame edit is believed from its own answer, and not where the broken-zlib control was answered OK"
+
+[[sabotage]]
+name = "kitty frames: a replacing picture is always uploaded whole"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\t\tif (caps_.kitty_frames && !wire_id_.contains(ek)) {\n"
+into = "\t\t\t\tif (false && caps_.kitty_frames && !wire_id_.contains(ek)) {\n"
+count = 1
+check = "and the picture that replaces it at the same place goes out as a frame edit, then placed"
+
+[[sabotage]]
+name = "kitty frames: the edit is the whole picture"
+file = "src/graphics/graphics.cpp"
+find = "\tif (x1 < 0) return QRect();\n\treturn QRect(QPoint(x0, y0), QPoint(x1, y1));\n"
+into = "\tif (x1 < 0) return QRect();\n\treturn QRect(QPoint(0, 0), b0.size());\n"
+count = 1
+check = "and the edit is the rectangle that changed, not the picture"

@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2713 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2719 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64277,3 +64277,31 @@ The budget suite characterised the old cost ("a one-cell change costs a
 whole frame when the caller names no damage"); it now asserts the edit
 costs one run either way, and measures the damage-region case on a fresh
 backend, the first having already shown the edit.
+
+### 8.812 A picture that replaces the one before it goes out as what changed (2026-12-15)
+
+**Every frame of a moving picture was a whole upload**: the raster example
+on kitty sent its 900x558 screen, about 12.5 KB compressed, each time a
+sprite moved (BeerSSH's measurement), and ids cycled 1..17 with the old
+ones freed by `d=I`. Kitty's frame edit, `a=f,r=1,X=1,x,y,s,v`, writes a
+rectangle into frame 1 -- the one shown -- in place.
+
+**Asked, not assumed** (`TermCaps::kitty_frames`): the batched query stores
+one pixel as `i=34` with its own answer silenced (`q=1`), edits it, and
+frees it. Kitty answers the edit `i=34,r=1;OK`, and an edit of an image it
+does not hold `ENOENT` -- measured 2026-12-15. The OK must carry `r=1`, and
+counts only where the broken-zlib control `i=33` (8.810) was refused, since
+a terminal that says OK to anything says it to this.
+
+**The rule, in the kitty tier of present()**: a picture about to be minted
+-- an identity the terminal does not hold -- that covers the same cells as
+a picture of the last frame which this frame no longer shows, at the same
+stored size, takes over that picture's wire id. What goes out is
+`changed_rect()` of the two, through `encode_kitty_frame_edit()`, then the
+placement; when no pixel differs, only the placement. Each placement's
+stored pixels are kept for one frame only (`kitty_slots_`), so the cost is
+one copy per picture on the screen.
+
+Measured in kitty under Xvfb, 12 s of the raster example: 1.54 MB and 313
+whole uploads before, 248 KB after with 380 frames -- one upload and 379
+edits of about 45x17 pixels. A screenshot shows the picture whole.

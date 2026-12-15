@@ -1421,6 +1421,7 @@ void AnsiBackend::forget_uploads() {
 	for (const quint32 id : std::as_const(wire_id_)) free_wire_ids_.append(id);
 	wire_id_.clear();
 	upload_order_.clear();
+	kitty_slots_.clear();
 }
 
 // A braille cell for the Linux console, whose fonts hold 512 glyphs and no
@@ -1748,6 +1749,15 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 			if (!frame.images.isEmpty() || kitty_placed_)
 				out += kitty_delete_all();
 			kitty_placed_ = !frame.images.isEmpty();
+			// The identities this frame shows, so a slot is taken over only
+			// from a picture that has gone, never from one shown twice.
+			QSet<ImageEncodeKey> showing;
+			if (caps_.kitty_frames)
+				for (const CellImage &ci : frame.images)
+					showing.insert(image_key(ci.identity(),
+					                         QRect(QPoint(0, 0), ci.pixmap.size()),
+					                         QSize(), ci.drawn_px()));
+			QVector<KittySlot> placed;
 			for (const CellImage &ci : frame.images) {
 				const QImage img = ci.pixmap.toImage();
 				const CroppedPlacement cp =
@@ -1766,9 +1776,50 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				const ImageEncodeKey ek =
 				    image_key(ci.identity(), QRect(QPoint(0, 0), img.size()),
 				              QSize(), ci.drawn_px());
+				// A frame edit in place of an upload, where the terminal
+				// takes them and this picture replaces one that has gone
+				// from the same cells at the same stored size: a video
+				// frame, an emulator's screen, a plot redrawn. The id moves
+				// to the new identity, and what goes out is the rectangle
+				// in which the two differ -- nothing at all when they do
+				// not. BeerSSH measured the raster example sending its
+				// whole 900x558 picture, 12.5 KB compressed, for every
+				// frame that moved.
+				QImage sent;
+				QByteArray edit_bytes;
+				bool edited = false;
+				if (caps_.kitty_frames && !wire_id_.contains(ek)) {
+					sent = for_terminal(img, ci.drawn_px())
+					           .convertToFormat(QImage::Format_RGBA8888);
+					for (KittySlot &s : kitty_slots_) {
+						if (s.id == 0 || s.cells != ci.cell_rect
+						    || showing.contains(s.key)
+						    || s.stored.size() != sent.size()
+						    || wire_id_.value(s.key) != s.id)
+							continue;
+						wire_id_.remove(s.key);
+						wire_id_.insert(ek, s.id);
+						const int at = upload_order_.indexOf(s.key);
+						if (at >= 0) upload_order_[at] = ek;
+						const QRect changed = changed_rect(s.stored, sent);
+						if (!changed.isEmpty())
+							edit_bytes = encode_kitty_frame_edit(
+							    s.id, sent.copy(changed), changed.topLeft(),
+							    caps_.kitty_zlib);
+						s.id = 0;              // taken; not twice
+						edited = true;
+						break;
+					}
+				}
 				bool minted = false;
 				const quint32 id = wire_id_for(ek, &minted);
 				live_uploads.append(ek);
+				if (caps_.kitty_frames) {
+					if (sent.isNull())
+						sent = for_terminal(img, ci.drawn_px())
+						           .convertToFormat(QImage::Format_RGBA8888);
+					placed.append({ci.cell_rect, ek, id, sent});
+				}
 				// The upload is always the WHOLE image, and the crop is
 				// applied at placement time through kitty's source rectangle.
 				// Uploading the cropped pixels instead would file them under
@@ -1797,15 +1848,20 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				// every re-place of it afterwards carried the right value:
 				// a placement that changes depth the second time it is
 				// drawn, which is worse than one that never had a z.
-				if (minted) {
+				if (edited) {
+					out += edit_bytes;
+					out += kitty_place(id, ci.z, src);
+				} else if (minted) {
 					out += encode_kitty_image(
-					    id, for_terminal(img, ci.drawn_px()), ci.z,
-					    caps_.kitty_zlib);
+					    id, sent.isNull() ? for_terminal(img, ci.drawn_px())
+					                      : sent,
+					    ci.z, caps_.kitty_zlib);
 					if (!whole) out += kitty_place(id, ci.z, src);
 				} else {
 					out += kitty_place(id, ci.z, src);
 				}
 			}
+			kitty_slots_ = std::move(placed);
 		} else if (mode_ == Capabilities::Sixel) {
 			for (const CellImage &ci : frame.images) {
 				const QImage img = ci.pixmap.toImage();
