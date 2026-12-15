@@ -30,11 +30,17 @@
 // What the kitty tier decides about pictures: debug for the decisions,
 // the trace category for the per-frame ones, off unless asked for by name
 // (QT_LOGGING_RULES="trace.qtty.graphics.kitty.debug=true").
+// In an anonymous namespace, each of them: Q_LOGGING_CATEGORY defines a
+// function, which would otherwise reach the linker under an unprefixed name.
+namespace {
 Q_LOGGING_CATEGORY(lc_kitty, "qtty.graphics.kitty", QtInfoMsg)
 Q_LOGGING_CATEGORY(lc_kitty_trace, "trace.qtty.graphics.kitty", QtInfoMsg)
 // Sound to the terminal: the socket, the streams, what was refused.
 Q_LOGGING_CATEGORY(lc_audio, "qtty.audio", QtInfoMsg)
 Q_LOGGING_CATEGORY(lc_audio_trace, "trace.qtty.audio", QtInfoMsg)
+// What the terminal refused, or this backend could not set up.
+Q_LOGGING_CATEGORY(lc_terminal, "qtty.terminal", QtInfoMsg)
+}
 
 namespace Qtty {
 
@@ -1073,7 +1079,7 @@ void AnsiBackend::resume() {
 		const int rf = fcntl(s_winch_pipe[0], F_SETFL, O_NONBLOCK);
 		const int wf = fcntl(s_winch_pipe[1], F_SETFL, O_NONBLOCK);
 		if (rf < 0 || wf < 0) {
-			qWarning("qtty: the SIGWINCH pipe cannot be made non-blocking, so "
+			qCWarning(lc_terminal, "qtty: the SIGWINCH pipe cannot be made non-blocking, so "
 			         "terminal resizes will not be noticed; draining it on the "
 			         "GUI thread would hang the application instead");
 			::close(s_winch_pipe[0]);
@@ -3455,7 +3461,7 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 			// them when it gives it back, so this reaches the user instead
 			// of landing in the middle of a frame.
 			if (paste_refused_) {
-				qWarning("qtty: a paste over the %d byte limit was refused"
+				qCWarning(lc_terminal, "qtty: a paste over the %d byte limit was refused"
 				         " -- nothing was delivered", kPasteMaxBytes);
 				paste_refused_ = false;
 				paste_.clear();
@@ -4025,7 +4031,7 @@ bool AnsiBackend::write_clipboard(const QString &text, Selection sel) {
 		// qtty owns the terminal and flushes them when it gives it back, so
 		// this arrives where the user can read it instead of landing in the
 		// middle of a frame.
-		qWarning("qtty: clipboard copy of %lld bytes refused, over the %d byte"
+		qCWarning(lc_terminal, "qtty: clipboard copy of %lld bytes refused, over the %d byte"
 		         " limit -- nothing was written",
 		         static_cast<long long>(utf8.size()), kClipboardMaxBytes);
 		return false;

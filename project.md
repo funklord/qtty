@@ -64484,7 +64484,14 @@ SKIP in that build and is `CHECK` otherwise; the one that also asserts
 behaviour -- a font refused by a late `set_font()`, the grid keeping what
 it had -- keeps that half and skips only the words.
 
-**The 22 existing `qWarning` sites are not yet in categories.** They are
-messages to the application's author, and moving them under `qtty.*`
-categories is the next step; the two categories this run added for the
-kitty tier and for sound are where they would go.
+**And every warning qtty gives is in a category now**, one per
+subsystem, so a reader filters by name: `qtty.terminal` (the backend: a
+paste or a copy refused, the SIGWINCH pipe), `qtty.application` (a style
+sheet's font, a substituted font, a font that is not a cell),
+`qtty.grid`, `qtty.render`, `qtty.theme`, `qtty.graphics.overlay`, beside
+`qtty.graphics.kitty` and `qtty.audio` and their `trace.` twins. Fourteen
+`qWarning` calls became `qCWarning`, their words unchanged. Each category
+is in an anonymous namespace: `Q_LOGGING_CATEGORY` defines a function,
+which would otherwise reach the linker under an unprefixed name -- the two
+this run first added did. The `fprintf(stderr)` lines in application.cpp
+are the deferral's own output, the sink, and stay.

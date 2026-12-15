@@ -1,6 +1,12 @@
 // src/core/theme.cpp -- the role tables, quantisation and SGR emission (section 6).
 #include "qtty/theme.h"
+#include <QLoggingCategory>
 #include "../qt_compat.h"
+
+// Colours the theme resolves that a terminal will not show legibly.
+namespace {
+Q_LOGGING_CATEGORY(lc_theme, "qtty.theme", QtInfoMsg)
+}
 
 namespace Qtty {
 
@@ -358,7 +364,7 @@ int contrast_violations(const CellBuffer &frame, Capabilities::ColorDepth depth,
 			++violations;
 #ifndef QT_NO_DEBUG
 			if (violations <= 8)
-				qWarning("qtty: cell (%d,%d) %s is below the section 6 contrast "
+				qCWarning(lc_theme, "qtty: cell (%d,%d) %s is below the section 6 contrast "
 				         "minimum: luminance delta %d, wanted %d",
 				         x, y, qPrintable(c.ch),
 				         qAbs(fg.luminance(true) - bg.luminance(false)), min_delta);

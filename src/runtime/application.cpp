@@ -1,6 +1,7 @@
 // src/runtime/application.cpp -- L6 entry points (section 5.6), wired to the real
 // section 5 architecture: AnsiBackend -> InputRouter -> Compositor -> FrameScheduler.
 #include "qtty/application.h"
+#include <QLoggingCategory>
 #include "qtty/audio.h"
 #include "../render/root_paint.h"
 #include "terminal_owner.h"
@@ -20,6 +21,11 @@
 #include "../qt_compat.h"
 #include <cstdlib>
 #include <unistd.h>
+
+// What setup() and the frame loop find wrong with the application they were handed.
+namespace {
+Q_LOGGING_CATEGORY(lc_application, "qtty.application", QtInfoMsg)
+}
 
 namespace Qtty {
 
@@ -442,7 +448,7 @@ private:
 		said_.append(font);
 		const QString name = w->objectName().isEmpty()
 		    ? QString() : QStringLiteral(" '%1'").arg(w->objectName());
-		qWarning("qtty: a style sheet gives %s%s the font %s, and a terminal"
+		qCWarning(lc_application, "qtty: a style sheet gives %s%s the font %s, and a terminal"
 		         " has one size of character. Text is laid out for the sheet's"
 		         " font, so words can be cut off or wrap in the wrong place;"
 		         " set it only where Qtty::is_tui_active() is false.",
@@ -856,12 +862,12 @@ void setup(QApplication &app) {
 	// not wrong. Both sentences arrive now that a fatal message flushes what
 	// was held.
 	if (const QString subst = grid_font_substitution(f); !subst.isEmpty())
-		qWarning("qtty: %s", qPrintable(subst));
+		qCWarning(lc_application, "qtty: %s", qPrintable(subst));
 	// Said before the refusal below for the same reason the substitution is:
 	// a font that is about to be refused should not also be reported for its
 	// leading, and a font that is merely odd should say so while it still can.
 	if (const QString lead = grid_font_leading(f); !lead.isEmpty())
-		qWarning("qtty: %s", qPrintable(lead));
+		qCWarning(lc_application, "qtty: %s", qPrintable(lead));
 	// AND THE LEVERS, because this is the fatal a deployment actually
 	// meets and it was mute about recovery. The comment on apply_font_now()
 	// says the substitution and leading warnings "are startup advice about
@@ -1143,7 +1149,7 @@ bool fit_grid_to_cell(QSize cell) {
 
 static bool install_grid_font(const QFont &f) {
 	if (const QString problem = grid_font_problem(f); !problem.isEmpty()) {
-		qWarning("qtty: the grid needs a font with integral metrics, so"
+		qCWarning(lc_application, "qtty: the grid needs a font with integral metrics, so"
 		         " \"%s\" was not taken: %s -- the grid is unchanged",
 		         qPrintable(f.family()), qPrintable(problem));
 		return false;
@@ -1156,7 +1162,7 @@ static bool install_grid_font(const QFont &f) {
 	// that must not take the program down, so it declines instead.
 	const int cw = fm.horizontalAdvance(QStringLiteral("M")), ch = fm.height();
 	if (cw <= 0 || ch <= 0) {
-		qWarning("qtty: \"%s\" measures %dx%d, which is not a cell -- the"
+		qCWarning(lc_application, "qtty: \"%s\" measures %dx%d, which is not a cell -- the"
 		         " grid is unchanged", qPrintable(f.family()), cw, ch);
 		return false;
 	}

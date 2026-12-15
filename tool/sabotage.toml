@@ -899,16 +899,16 @@ check = "each of the six values QTTY_GRAPHICS accepts"
 [[sabotage]]
 name = "the empty-overlay warning stops saying empty"
 file = "src/graphics/overlay.cpp"
-find = "\t\tqWarning(\"qtty: overlay rect %gx%g at (%g,%g) is empty, so nothing \""
-into = "\t\tqWarning(\"qtty: overlay rect %gx%g at (%g,%g) is fine, so nothing \""
+find = "\t\tqCWarning(lc_overlay, \"qtty: overlay rect %gx%g at (%g,%g) is empty, so nothing \""
+into = "\t\tqCWarning(lc_overlay, \"qtty: overlay rect %gx%g at (%g,%g) is fine, so nothing \""
 count = 1
 check = "and says the rectangle is empty, naming where it was put"
 
 [[sabotage]]
 name = "the clipboard refusal stops saying it refused"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\tqWarning(\"qtty: clipboard copy of %lld bytes refused, over the %d byte\""
-into = "\t\tqWarning(\"qtty: clipboard copy of %lld bytes declined, over the %d byte\""
+find = "\t\tqCWarning(lc_terminal, \"qtty: clipboard copy of %lld bytes refused, over the %d byte\""
+into = "\t\tqCWarning(lc_terminal, \"qtty: clipboard copy of %lld bytes declined, over the %d byte\""
 count = 1
 check = "and says so, naming both the size refused and the bound it broke"
 
@@ -8672,8 +8672,8 @@ check = "and a control behind an ordinary base is dropped from the cluster, the 
 # paint.h described and 8.584 ended.
 name = "a widget claiming both interfaces is taken in silence"
 file = "src/render/cell_paint.cpp"
-find = "\t\t\t\t\tqWarning(\"qtty: %s implements both PixelSurface\""
-into = "\t\t\t\t\tif (false) qWarning(\"qtty: %s implements both PixelSurface\""
+find = "\t\t\t\t\tqCWarning(lc_render, \"qtty: %s implements both PixelSurface\""
+into = "\t\t\t\t\tif (false) qCWarning(lc_render, \"qtty: %s implements both PixelSurface\""
 count = 1
 check = "and says so, naming the class, rather than taking the pixel path in silence"
 

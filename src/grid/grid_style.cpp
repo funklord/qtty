@@ -1,5 +1,6 @@
 // src/grid/grid_style.cpp -- GridMetrics, GridStyle, focus ownership (sections 5.3-5.5).
 #include "qtty/grid.h"
+#include <QLoggingCategory>
 #include "qtty/delegate.h"
 #include "qtty/paint.h"
 #include "qtty/runtime.h"          // keyboard_conventions(), for the tip below
@@ -53,6 +54,11 @@
 // For polish(), which takes Qt's size grip out of a status bar.
 #include <QStatusBar>
 #include <QTableView>
+
+// A font, a cell or a geometry the grid refused.
+namespace {
+Q_LOGGING_CATEGORY(lc_grid, "qtty.grid", QtInfoMsg)
+}
 
 namespace Qtty {
 
@@ -513,7 +519,7 @@ int GridMetrics::ch() { return s_ch; }
 // given back rather than onto a frame.
 void GridMetrics::set(int cw, int ch) {
 	if (cw <= 0 || ch <= 0) {
-		qWarning("qtty: a cell of %dx%d was refused -- a cell is a positive"
+		qCWarning(lc_grid, "qtty: a cell of %dx%d was refused -- a cell is a positive"
 		         " number of pixels, so %dx%d is kept", cw, ch, s_cw, s_ch);
 		return;
 	}
@@ -997,7 +1003,7 @@ QString add_font_file(const QString &path) {
 	// answer -1 and look like a bad file, which is a different fault with
 	// a different remedy -- so it is separated rather than folded in.
 	if (!qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
-		qWarning("qtty: add_font_file(%s) needs a QGuiApplication, so no "
+		qCWarning(lc_grid, "qtty: add_font_file(%s) needs a QGuiApplication, so no "
 		         "font was registered", qPrintable(path));
 		return QString();
 	}
@@ -1434,7 +1440,7 @@ bool GridGuard::eventFilter(QObject *obj, QEvent *event) {
 				// slots or properties and so often declares none, at which
 				// point this warning said `QWidget` about every one of
 				// them. See type_name.h. 8.585.
-				qWarning("qtty: %s '%s' geometry %dx%d+%d+%d is off the "
+				qCWarning(lc_grid, "qtty: %s '%s' geometry %dx%d+%d+%d is off the "
 				         "%dx%d grid",
 				         qPrintable(dynamic_type_name(w)),
 				         qPrintable(w->objectName()),

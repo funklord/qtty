@@ -1,5 +1,6 @@
 // src/render/cell_paint.cpp -- CellPaintDevice / CellPaintEngine (section 5.4).
 #include "qtty/paint.h"
+#include <QLoggingCategory>
 #include "qtty/application.h"
 #include "qtty/raster_widget.h"
 #include "root_paint.h"
@@ -27,6 +28,11 @@
 #include <QLineEdit>
 #include <QAction>
 #include <QPaintEngine>
+
+// A widget painted in a way the cell renderer cannot honour.
+namespace {
+Q_LOGGING_CATEGORY(lc_render, "qtty.render", QtInfoMsg)
+}
 
 namespace Qtty {
 
@@ -483,7 +489,7 @@ public:
 				const QByteArray key = dynamic_type_key(o);
 				if (!told.contains(key)) {
 					told.insert(key);
-					qWarning("qtty: %s implements both PixelSurface"
+					qCWarning(lc_render, "qtty: %s implements both PixelSurface"
 					         " and ICellPainted; the pixel path wins, so"
 					         " paint_cells() is never called",
 					         qPrintable(dynamic_type_name(o)));

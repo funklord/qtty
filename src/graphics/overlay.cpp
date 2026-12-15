@@ -1,9 +1,15 @@
 // src/graphics/overlay.cpp -- Overlay registry + GUI twin (section 5.7).
 #include "qtty/overlay.h"
+#include <QLoggingCategory>
 #include "qtty/grid.h"
 #include "qtty/application.h"
 #include <QtWidgets>
 #include <algorithm>
+
+// What an overlay was asked to do and could not.
+namespace {
+Q_LOGGING_CATEGORY(lc_overlay, "qtty.graphics.overlay", QtInfoMsg)
+}
 
 namespace Qtty {
 
@@ -55,7 +61,7 @@ void Overlay::set_rect(const QRectF &cell_rect) {
 	rect_ = cell_rect;
 	whole_ = cell_rect == QRectF();
 	if (!whole_ && cell_rect.isEmpty())
-		qWarning("qtty: overlay rect %gx%g at (%g,%g) is empty, so nothing "
+		qCWarning(lc_overlay, "qtty: overlay rect %gx%g at (%g,%g) is empty, so nothing "
 		         "will be drawn", cell_rect.width(), cell_rect.height(),
 		         cell_rect.x(), cell_rect.y());
 	sync_gui_twin();
