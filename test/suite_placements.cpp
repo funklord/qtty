@@ -22,8 +22,10 @@ class PixWidget : public QWidget {
 public:
 	QPixmap pm;
 	QPoint cell_pos{3, 2};
+	QRect clip_px;                               // a painter clip, when set
 	void paintEvent(QPaintEvent *) override {
 		QPainter p(this);
+		if (clip_px.isValid()) p.setClipRect(clip_px);
 		p.drawPixmap(cell_pos.x() * GridMetrics::cw(), cell_pos.y() * GridMetrics::ch(), pm);
 	}
 };
@@ -58,6 +60,54 @@ int suite_placements() {
 	CHECK(!pl2.isEmpty() && pl2[0].cell_rect.topLeft() == QPoint(3, 0),
 	      "placement tracks the new anchor (scroll)");
 	CHECK(!pl2.isEmpty() && pl2[0].key == key_before, "same image -> same key (upload-once)");
+
+	// A picture partly outside its painter's clip carries the clip, so the
+	// graphics tiers show only the part inside it; one wholly inside carries
+	// none. Without it a sticker in a list scrolled half out of view was
+	// drawn over the input line below the list (8.819).
+	{
+		PixWidget cl;
+		cl.pm = sticker;
+		cl.clip_px = QRect(0, 0, 40 * cw, 4 * ch);      // rows 0..3
+		cl.setAttribute(Qt::WA_DontShowOnScreen);
+		cl.resize(GridMetrics::cells(40, 12));
+		cl.show();
+		QCoreApplication::processEvents();
+		Qtty::CellBuffer cb(40, 12);
+		QVector<Qtty::CellImage> cp;
+		Qtty::render_once(cl, cb, &cp);
+		CHECK(cp.size() == 1 && cp[0].cell_rect == QRect(3, 2, 10, 4)
+		      && cp[0].has_clip && cp[0].clip == QRect(0, 0, 40, 4),
+		      "a picture partly outside its painter's clip carries the clip");
+		cl.clip_px = QRect(0, 0, 40 * cw, 8 * ch);
+		QVector<Qtty::CellImage> cp2;
+		Qtty::render_once(cl, cb, &cp2);
+		CHECK(cp2.size() == 1 && !cp2[0].has_clip,
+		      "and one wholly inside it carries none");
+
+		// The chat example's shape: the delegate paints into a viewport
+		// that ends above the widget below it, and the clip is the
+		// viewport's, not one the application set.
+		QWidget outer;
+		outer.setAttribute(Qt::WA_DontShowOnScreen);
+		outer.resize(GridMetrics::cells(40, 12));
+		QWidget *port = new QWidget(&outer);
+		port->setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(40, 8)));
+		PixWidget *in = new PixWidget;
+		in->setParent(port);
+		in->pm = sticker;
+		in->cell_pos = QPoint(3, 0);
+		in->setGeometry(QRect(QPoint(0, 6 * ch), GridMetrics::cells(40, 6)));
+		outer.show();
+		QCoreApplication::processEvents();
+		Qtty::CellBuffer ob(40, 12);
+		QVector<Qtty::CellImage> op;
+		Qtty::render_once(outer, ob, &op);
+		CHECK(op.size() == 1 && op[0].cell_rect == QRect(3, 6, 10, 4)
+		      && op[0].has_clip && op[0].clip.bottom() == 7,
+		      "and a picture scrolled half out of a viewport is clipped at"
+		      " the viewport's edge, not the screen's");
+	}
 
 	PixWidget tiny;
 	tiny.pm = QPixmap(cw, ch);

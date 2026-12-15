@@ -3278,8 +3278,8 @@ check = "and the later placement wins when z agrees with the order"
 # written -- while no placement ever states one. 8.235.
 name = "kitty placements all go out at depth zero"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    ci.z, caps_.kitty_zlib, pace);\n\t\t\t\t\tif (pace) note_awaiting(id);\n\t\t\t\t\tif (!whole) out += kitty_place(id, ci.z, src);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, ci.z, src);"
-into = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    0, caps_.kitty_zlib, pace);\n\t\t\t\t\tif (pace) note_awaiting(id);\n\t\t\t\t\tif (!whole) out += kitty_place(id, 0, src);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, 0, src);"
+find = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    ci.z, caps_.kitty_zlib, pace, whole ? span : QSize());\n\t\t\t\t\tif (pace) note_awaiting(id);\n\t\t\t\t\tif (!whole) out += kitty_place(id, ci.z, src, span);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, ci.z, src, span);"
+into = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    0, caps_.kitty_zlib, pace, whole ? span : QSize());\n\t\t\t\t\tif (pace) note_awaiting(id);\n\t\t\t\t\tif (!whole) out += kitty_place(id, 0, src, span);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, 0, src, span);"
 count = 1
 check = "each kitty placement states its own z on the wire"
 
@@ -3292,8 +3292,8 @@ check = "each kitty placement states its own z on the wire"
 # z, which is why the check that catches this counts them. 8.235.
 name = "a kitty upload displays before it is told its depth"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    ci.z, caps_.kitty_zlib, pace);\n"
-into = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    0, caps_.kitty_zlib, pace);\n"
+find = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    ci.z, caps_.kitty_zlib, pace, whole ? span : QSize());\n"
+into = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    0, caps_.kitty_zlib, pace, whole ? span : QSize());\n"
 count = 1
 check = "on the upload that displays it and on the re-place"
 
@@ -11084,3 +11084,35 @@ find = "\t    \"\\033P+q524742;5463\\033\\\\\"\n\t    // Whether the terminal re
 into = "\t    \"\\033P+q524742;5463;726570\\033\\\\\"\n"
 count = 1
 check = "and rep is asked in a request of its own, so a terminal without it keeps direct colour"
+
+[[sabotage]]
+name = "drawPixmap: a picture partly outside its painter's clip drops the clip"
+file = "src/render/cell_paint.cpp"
+find = "\tif (clipped) {\n\t\ttiled.has_clip = true;\n"
+into = "\tif (false) {\n\t\ttiled.has_clip = true;\n"
+count = 1
+check = "and a picture scrolled half out of a viewport is clipped at the viewport's edge, not the screen's"
+
+[[sabotage]]
+name = "drawPixmap: a picture wholly inside its clip carries it all the same"
+file = "src/render/cell_paint.cpp"
+find = "\tconst bool clipped = clip && !clip->contains(c);\n"
+into = "\tconst bool clipped = clip.has_value();\n"
+count = 1
+check = "and one wholly inside it carries none"
+
+[[sabotage]]
+name = "kitty span: a picture that is not whole cells is drawn at its own pixel size"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\t\t    ? cp.cells.size() : QSize();\n"
+into = "\t\t\t\t    ? QSize() : QSize();\n"
+count = 1
+check = "a picture whose pixels are not whole cells of the terminal is stretched over the cells it was laid out in, and one whose pixels are is sent as it was"
+
+[[sabotage]]
+name = "kitty span: every picture carries c= and r=, whole cells or not"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\t\t    && shown_px != QSize(cp.cells.width() * caps_.cell_px.width(),\n"
+into = "\t\t\t\t    && QSize() != QSize(cp.cells.width() * caps_.cell_px.width(),\n"
+count = 1
+check = "a picture whose pixels are not whole cells of the terminal is stretched over the cells it was laid out in, and one whose pixels are is sent as it was"

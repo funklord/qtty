@@ -279,14 +279,22 @@ static QByteArray kitty_pixels(const QImage &img, bool zlib, QByteArray &ctrl) {
 	return qCompress(raw, 6).mid(4).toBase64();
 }
 
+// c= and r=, or nothing: the extent in cells a picture is stretched over.
+static QByteArray kitty_span(const QSize &cells) {
+	if (!cells.isValid() || cells.isEmpty()) return QByteArray();
+	return ",c=" + QByteArray::number(cells.width())
+	     + ",r=" + QByteArray::number(cells.height());
+}
+
 QByteArray encode_kitty_image(quint32 id, const QImage &src, int z, bool zlib,
-                              bool answered) {
+                              bool answered, const QSize &cells) {
 	const QImage img = src.convertToFormat(QImage::Format_RGBA8888);
 	QByteArray ctrl = QByteArray(answered ? "a=T,f=32,C=1" : "a=T,f=32,q=2,C=1")
 	    + ",i=" + QByteArray::number(id)
 	    + ",s=" + QByteArray::number(img.width())
 	    + ",v=" + QByteArray::number(img.height());
 	if (z) ctrl += ",z=" + QByteArray::number(z);
+	ctrl += kitty_span(cells);
 	const QByteArray payload = kitty_pixels(img, zlib, ctrl);
 	return kitty_chunks(ctrl, payload);
 }
@@ -327,7 +335,8 @@ QRect changed_rect(const QImage &a0, const QImage &b0) {
 	return QRect(QPoint(x0, y0), QPoint(x1, y1));
 }
 
-QByteArray kitty_place(quint32 id, int z, const QRect &source) {
+QByteArray kitty_place(quint32 id, int z, const QRect &source,
+                       const QSize &cells) {
 	QByteArray ctrl = "a=p,q=2,C=1,i=" + QByteArray::number(id);
 	// x/y/w/h select a rectangle of the stored image. Emitted only when the
 	// placement is actually cropped, so an ordinary re-place stays the ~30
@@ -338,6 +347,7 @@ QByteArray kitty_place(quint32 id, int z, const QRect &source) {
 		      + ",w=" + QByteArray::number(source.width())
 		      + ",h=" + QByteArray::number(source.height());
 	if (z) ctrl += ",z=" + QByteArray::number(z);
+	ctrl += kitty_span(cells);
 	return "\033_G" + ctrl + ";\033\\";
 }
 

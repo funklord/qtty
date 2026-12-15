@@ -32,6 +32,7 @@
 // A widget painted in a way the cell renderer cannot honour.
 namespace {
 Q_LOGGING_CATEGORY(lc_render, "qtty.render", QtInfoMsg)
+Q_LOGGING_CATEGORY(lc_render_trace, "trace.qtty.render", QtInfoMsg)
 }
 
 namespace Qtty {
@@ -1500,11 +1501,16 @@ void CellPaintEngine::drawPixmap(const QRectF &r, const QPixmap &whole,
 	QRect c = to_cells(r);
 	if (!c.isValid()) return;
 	// Wholly outside the clip is nothing to draw. A partly-clipped placement
-	// is left whole: the graphics tier crops every placement to the viewport
-	// already (crop_placement), and cropping twice by different rules is how
-	// the two answers part company.
+	// is left whole and CARRIES the clip, which the graphics tiers apply
+	// (crop_placement, compose_halfblocks, the placeholders) -- the surface
+	// path's rule, 8.502. This said the tiers crop every placement "to the
+	// viewport already", and they crop only to the screen: a picture in a
+	// list scrolled half out of its viewport was drawn over the widget below
+	// it. Measured 2026-12-15 in BeerSSH with the chat example, a sticker
+	// over the input line and the status line.
 	const std::optional<QRect> clip = clip_cells();
 	if (clip && !clip->intersects(c)) return;
+	const bool clipped = clip && !clip->contains(c);
 	// EVERY image is a placement, whatever its size. This gated on "two cells
 	// or more in each direction" and substituted a glyph for anything smaller
 	// -- section 8.6's "a picture is here" -- and the threshold was a guess at
@@ -1553,6 +1559,14 @@ void CellPaintEngine::drawPixmap(const QRectF &r, const QPixmap &whole,
 	tiled.cell_rect = c;
 	tiled.pixmap = pm;
 	tiled.drawn = xf_.mapRect(r).size().toSize().expandedTo(QSize(1, 1));
+	if (clipped) {
+		tiled.has_clip = true;
+		tiled.clip = *clip;
+		qCDebug(lc_render_trace,
+		        "a picture at cells %d,%d %dx%d is shown only inside its"
+		        " painter's clip, cells %d,%d %dx%d", c.x(), c.y(), c.width(),
+		        c.height(), clip->x(), clip->y(), clip->width(), clip->height());
+	}
 	dev_->placements.append(tiled);
 }
 

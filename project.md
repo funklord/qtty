@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2751 checks, 0 failures (2026-12-15). **The duration is 8.54 seconds of user time, taken
+2755 checks, 0 failures (2026-12-15). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64525,3 +64525,43 @@ row. The suite's mirror of the wire learns `b`.
 untested from here, carried two seconds of 440 Hz to BeerSSH over a
 throwaway sshd as 2.000 s at the level sent, no gap -- and in-band the
 same.
+
+### 8.819 A picture is clipped by its painter, not only by the screen (2026-12-15)
+
+**Found by looking**: the chat example in BeerSSH on the holder's
+desktop drew its last sticker over the input line and the status line
+below the message list. BeerSSH was right -- it answered a 7x14 cell
+and a 700x448 text area, and drew what it was sent. qtty sent the
+sticker clipped only to the screen: every placement went out whole or
+cropped at row 32, never at the list's viewport.
+
+`CellPaintEngine::drawPixmap()` dropped a picture wholly outside the
+painter's clip and left one partly outside it whole, and its comment
+said the graphics tiers "crop every placement to the viewport already".
+They crop to what the placement carries, and this one carried no clip:
+`crop_placement()` intersects with the grid and, only where `has_clip`
+is set, with `clip`. The surface path (8.502) had always set both; this
+one never did, so every picture an item view, a scroll area or a
+painter's own `setClipRect` drew -- and every `drawTiledPixmap`, which
+ends here -- could spill over whatever is next to it.
+
+Now a picture partly outside the painter's clip carries it, whole
+image and whole rectangle beside it as 8.502 has them, and one wholly
+inside carries none, so the common case keeps its uploads and its bytes.
+`trace.qtty.render` says when a picture is clipped.
+
+**And a picture is stretched over its cells where its pixels are not
+whole cells of the terminal.** With the clip carried, the sticker still
+reached the input line: kitty and BeerSSH draw a picture at its own pixel
+size when a placement names no extent, and a 100x76 sticker on a 7x14
+cell is 5.4 rows where qtty laid it out in 5 -- and cropped it at 15.2
+pixels a row, the image stretched over its cells, where the terminal
+drew 14. The two models disagreed. Now `kitty_place()` and
+`encode_kitty_image()` carry `c=` and `r=` (both terminals stretch the
+picture over exactly that many cells; BeerSSH's graphics.cpp reads them
+as the footprint) wherever the pixels shown are not the cells times the
+terminal's cell -- so a picture made in whole cells, the common case
+and every one the suite had, goes out byte for byte as before. Where the
+terminal's cell is unknown nothing changes: the picture is at qtty's own
+size, as it always was. `trace.qtty.graphics.kitty` says when one is
+stretched.

@@ -4865,6 +4865,44 @@ int suite_backend() {
 						      && rb.at(11, 3).ch == QString::fromUtf8("\xe2\x94\x80")
 						      && rb.at(12, 3).ch == QStringLiteral("x"),
 						      "and the screen the bytes make is the frame");
+
+						// A picture whose pixels are not a whole number of the
+						// terminal's cells is stretched over the cells it was
+						// laid out in, c= and r=; one that is goes out as it
+						// was (8.819). The terminal's cell here is 10x19. One cell each:
+						// nothing reads the pty while present() writes, so a picture
+						// past its buffer would block the write and the suite.
+						QSize grid_cell(GridMetrics::cw(), GridMetrics::ch());
+						CellBuffer p4(20, 8);
+						CellImage odd;
+						QImage odd_px(grid_cell.width(),
+						              grid_cell.height() - 5,
+						              QImage::Format_RGBA8888);
+						odd_px.fill(qRgba(200, 30, 30, 255));
+						odd.pixmap = QPixmap::fromImage(odd_px);
+						odd.key = 0x5ca1ab1e;
+						odd.cell_rect = QRect(1, 1, 1, 1);
+						CellImage even = odd;
+						QImage even_px(grid_cell.width(),
+						               grid_cell.height(),
+						               QImage::Format_RGBA8888);
+						even_px.fill(qRgba(30, 30, 200, 255));
+						even.pixmap = QPixmap::fromImage(even_px);
+						even.key = 0x5ca1ab1f;
+						even.cell_rect = QRect(10, 1, 1, 1);
+						p4.images = {odd, even};
+						fflush(stdout);
+						::dup2(slave, 1);
+						rp.present(p4, QRegion());
+						QByteArray pout;
+						while ((n = ::read(master, drain, sizeof(drain))) > 0)
+							pout.append(drain, int(n));
+						fflush(stdout);
+						::dup2(keep_out, 1);
+						CHECK(pout.count(",c=1,r=1") == 1,
+						      "a picture whose pixels are not whole cells of the"
+						      " terminal is stretched over the cells it was laid"
+						      " out in, and one whose pixels are is sent as it was");
 					}
 
 					// The wide-cluster model reaching the WIRE. suite_cells

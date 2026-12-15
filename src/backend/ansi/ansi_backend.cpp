@@ -1892,6 +1892,28 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				const QRect src = whole ? QRect()
 				    : source_in(cp.source, img.size(),
 				                size_for_terminal(img.size(), ci.drawn_px()));
+				// The cells it is drawn over, on the wire only where the
+				// terminal would not land on them by itself: kitty and
+				// BeerSSH draw a picture at its own pixel size, and one whose
+				// pixels are not a whole number of the terminal's cells --
+				// a 100x76 sticker on a 7x14 cell -- runs into the row below
+				// the ones qtty laid it out in, over the widget there, clip
+				// or no clip. Where the cell is unknown the picture stays at
+				// its own size, as it always has.
+				const QSize shown_px = whole
+				    ? size_for_terminal(img.size(), ci.drawn_px())
+				    : src.size();
+				const QSize span =
+				    caps_.cell_px.isValid()
+				    && shown_px != QSize(cp.cells.width() * caps_.cell_px.width(),
+				                         cp.cells.height() * caps_.cell_px.height())
+				    ? cp.cells.size() : QSize();
+				if (span.isValid())
+					qCDebug(lc_kitty_trace,
+					        "picture of %dx%d px stretched over %dx%d cells"
+					        " of %dx%d px", shown_px.width(),
+					        shown_px.height(), span.width(), span.height(),
+					        caps_.cell_px.width(), caps_.cell_px.height());
 				// Held: a picture the terminal does not hold yet waits for
 				// an answer. The one the last frame showed at these cells
 				// stays, placed again; a picture with no predecessor there
@@ -1902,7 +1924,7 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 						    || wire_id_.value(s.key) != s.id)
 							continue;
 						live_uploads.append(s.key);
-						out += kitty_place(s.id, ci.z, src);
+						out += kitty_place(s.id, ci.z, src, span);
 						placed.append(s);
 						s.id = 0;
 						break;
@@ -1988,16 +2010,16 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				if (edited) {
 					out += edit_bytes;
 					if (pace && !edit_bytes.isEmpty()) note_awaiting(id);
-					out += kitty_place(id, ci.z, src);
+					out += kitty_place(id, ci.z, src, span);
 				} else if (minted) {
 					out += encode_kitty_image(
 					    id, sent.isNull() ? for_terminal(img, ci.drawn_px())
 					                      : sent,
-					    ci.z, caps_.kitty_zlib, pace);
+					    ci.z, caps_.kitty_zlib, pace, whole ? span : QSize());
 					if (pace) note_awaiting(id);
-					if (!whole) out += kitty_place(id, ci.z, src);
+					if (!whole) out += kitty_place(id, ci.z, src, span);
 				} else {
-					out += kitty_place(id, ci.z, src);
+					out += kitty_place(id, ci.z, src, span);
 				}
 			}
 			kitty_slots_ = std::move(placed);

@@ -30,8 +30,12 @@ QByteArray encode_sixel(const QImage &img);
 // picture is a fortieth of its raw size, which over ssh is the frame rate.
 // answered: leave out q=2, so the terminal answers `i=<id>;OK` once it
 // has the picture -- what a sender paces itself by.
+// cells: where valid, c= and r= -- the terminal stretches the picture over
+// exactly that many columns and rows rather than drawing it at its own pixel
+// size, which over- or under-runs its cells wherever the two disagree.
 QByteArray encode_kitty_image(quint32 id, const QImage &img, int z = 0,
-                              bool zlib = false, bool answered = false);
+                              bool zlib = false, bool answered = false,
+                              const QSize &cells = QSize());
 // Re-display an already-transmitted image at the cursor (upload-once, section 5.7).
 // Place an already-uploaded image. `source`, when non-empty, selects a
 // rectangle of it in IMAGE PIXELS -- kitty's a=p understands x/y/w/h, so a
@@ -39,7 +43,9 @@ QByteArray encode_kitty_image(quint32 id, const QImage &img, int z = 0,
 // whole. That is what keeps upload-once working across a crop: cropping the
 // image instead would put different pixels under the same cache key, and the
 // next full sighting would show the cropped one.
-QByteArray kitty_place(quint32 id, int z = 0, const QRect &source = QRect());
+// `cells`, where valid, is c= and r=, as for encode_kitty_image().
+QByteArray kitty_place(quint32 id, int z = 0, const QRect &source = QRect(),
+                       const QSize &cells = QSize());
 // Delete all visible kitty placements (start-of-frame reset).
 // Transmit and display one tile, with an image id and a PLACEMENT id, so a
 // later tile at the same ids replaces it instead of adding to it.
