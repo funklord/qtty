@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2728 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2731 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64376,3 +64376,19 @@ query asks under, and every other kitty answer is a picture's and is
 consumed, waited on or not. Its BeerSSH build after 8f7ce42 answers the
 frame-edit probe `i=34,r=1;OK` as kitty does; before it, `i=34;OK`, which
 qtty correctly does not take as frame edits.
+
+### 8.815 A row's trailing blanks go out as one erase (2026-12-15)
+
+**The last of BeerSSH's text requests that is universal**: a run of plain
+blanks to the end of a row -- a space, narrow, no attribute, the
+terminal's own background -- is written as a reset and `ESC [ K` rather
+than as spaces, in the whole-frame path and in every run the diff writes.
+EL is VT100, so every terminal qtty meets has it, and an erase paints the
+background the reset has just restored, which is what those cells hold. A
+row ending in coloured blanks still writes them. Not for fewer than four
+cells, the sequence being three bytes.
+
+REP and scroll regions are not done: REP is not VT100 and a terminal
+without it drops the repeated characters, so it would need asking first,
+and nothing here yet knows a scroll from a repaint. The suite's mirror of
+the wire learns EL, so what it rebuilds from the bytes is still the frame.

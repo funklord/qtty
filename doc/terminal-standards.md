@@ -38,7 +38,7 @@ qtty asks about first it does without when the answer is no.
 |---|---|---|---|
 | C0 controls: BEL BS HT LF VT FF CR SO SI | ECMA-48 / VT100 | **yes** -- BEL raises bell; SO/SI shift G1/G0 | **partial** -- emits CR LF between rows and BEL for the bell only |
 | Cursor movement: CUU CUD CUF CUB CUP HVP CHA VPA VPR HPA HPR CNL CPL | ECMA-48 | **yes** -- all listed handled by libvterm | **partial** -- CUP only (CSI row;col H); no relative moves |
-| Erase and edit: ED EL ECH ICH DCH IL DL | ECMA-48 | **yes** | **no** -- writes only the cells that differ from what it last wrote, each run addressed with CUP; no ED/EL/ICH/DCH/IL/DL |
+| Erase and edit: ED EL ECH ICH DCH IL DL | ECMA-48 | **yes** | **partial** -- EL for a row's trailing plain blanks; writes only the cells that differ from what it last wrote, each run addressed with CUP; no ED/ECH/ICH/DCH/IL/DL |
 | Scroll: SU SD, IND NEL RI | ECMA-48 / VT100 | **yes** -- ESC D/E/M hoisted to C1 IND/NEL/RI | **no** -- no SU/SD/IND/RI; scrolling is a repaint |
 | REP (repeat last graphic character) | ECMA-48 | **yes** -- ignored with nothing to repeat (vterm-patch/0019) | **no** -- not emitted; identical cells written out |
 | DECSTBM top and bottom margins | VT100 | **yes** -- invalid region ignored as xterm (patch 0022) | **no** -- no scroll regions set |
@@ -294,7 +294,7 @@ bracket each update in `?2026`.
   cells placed again -- and the next frame carries the newest. Text frames
   carry on meanwhile. Unanswered for 2 s is lost; a terminal that answers
   no picture in 2 s is not asked again.
-- **EL, ECH, REP, scroll regions**: after the pacing.
+- **EL, ECH, REP, scroll regions**: EL built, for a row's trailing blanks. REP waits on a way to ask for it -- a terminal without it drops the repeated characters -- and scroll regions on knowing a scroll from a repaint.
 - **The clock**: agreed as written. qtty asks `a=q` in its batched query,
   fenced by DA1, and gives an application a small sender -- open a stream,
   write PCM, close it, and stamp a frame with a stream's sample -- which does

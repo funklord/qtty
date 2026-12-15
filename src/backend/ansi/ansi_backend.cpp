@@ -1618,6 +1618,32 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				out += c.ch.toUtf8();
 		}
 	};
+	// Where a row's last cells are plain blanks -- a space, narrow, no
+	// attribute, the terminal's own background -- they go out as one EL
+	// (ESC [ K) after a reset rather than as spaces: an erase to the end of
+	// the line paints the background the reset restores, which is what
+	// those cells are. EL is VT100, so every terminal qtty runs on has it;
+	// not for fewer than four cells, the sequence being three bytes.
+	const auto blank_from = [&](int y, int from, int to) {
+		if (to != composed.cols()) return to;
+		int x = to;
+		while (x > from) {
+			const Cell &c = composed.at(x - 1, y);
+			if (c.width != 1 || c.ch != QLatin1String(" ")
+			    || c.attrs != Attrs() || c.bg != kAfterReset.bg)
+				break;
+			--x;
+		}
+		return to - x >= 4 ? x : to;
+	};
+	const auto emit_row = [&](int y, int from, int to) {
+		const int tail = blank_from(y, from, to);
+		emit_run(y, from, tail);
+		if (tail < to) {
+			reset_sgr(out, cur);
+			out += "\033[K";
+		}
+	};
 	// Against what the terminal already shows, where that is known: then
 	// the cells that differ from it are the whole of what has to go out,
 	// and the damage region -- which marks every cell under a picture that
@@ -1633,7 +1659,7 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 	if (!trust_shown && damage.isEmpty()) {
 		out += "\033[H";
 		for (int y = 0; y < composed.rows(); ++y) {
-			emit_run(y, 0, composed.cols());
+			emit_row(y, 0, composed.cols());
 			if (y < composed.rows() - 1) {
 				reset_sgr(out, cur);
 				out += "\r\n";
@@ -1690,7 +1716,7 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 		for (const Run &r : merged) {
 			out += "\033[" + QByteArray::number(r.y + 1) + ";"
 			     + QByteArray::number(r.from + 1) + "H";
-			emit_run(r.y, r.from, r.to);
+			emit_row(r.y, r.from, r.to);
 			reset_sgr(out, cur);
 		}
 	}

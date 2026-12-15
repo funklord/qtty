@@ -336,6 +336,11 @@ static void parse_into(Qtty::CellBuffer &out, const QByteArray &raw) {
 					const QList<QByteArray> ps = body.split(';');
 					row = ps.size() > 0 ? qMax(0, num(ps[0]) - 1) : 0;
 					col = ps.size() > 1 ? qMax(0, num(ps[1]) - 1) : 0;
+				} else if (final_byte == 'K' && body.isEmpty()) {
+					// EL: blanks from the cursor to the end of the row,
+					// the cursor where it was.
+					if (row >= 0 && row < rows && col < cols)
+						out.fill(QRect(col, row, cols - col, 1), Cell());
 				} else if (final_byte == 'm') {
 					const QList<QByteArray> ps = body.split(';');
 					for (int k = 0; k < ps.size(); ++k) {
@@ -4727,6 +4732,32 @@ int suite_backend() {
 						::dup2(keep_out, 1);
 						CHECK(!same.contains("aaaa") && !same.contains("Z"),
 						      "and damage over cells that did not change writes none of them");
+						// The blanks at a row's end go out as one EL (8.815).
+						CellBuffer d3(20, 4);
+						d3.at(0, 0).ch = QStringLiteral("a");
+						d3.at(1, 0).ch = QStringLiteral("b");
+						Cell red;
+						red.bg = Color::rgb(qRgb(200, 0, 0));
+						d3.fill(QRect(16, 1, 4, 1), red);
+						nosy.forget_screen();
+						fflush(stdout);
+						::dup2(slave, 1);
+						nosy.present(d3, QRegion());
+						QByteArray eout;
+						while ((n = ::read(master, drain, sizeof(drain))) > 0)
+							eout.append(drain, int(n));
+						fflush(stdout);
+						::dup2(keep_out, 1);
+						CHECK(eout.contains("ab\033[K") && !eout.contains("ab    "),
+						      "a row's trailing blanks go out as one erase to the end of"
+						      " the line");
+						CHECK(eout.count("\033[K") == 3,
+						      "and a row ending in coloured blanks writes them, since an"
+						      " erase paints the terminal's own background");
+						const CellBuffer back = parse_frame(eout, 20, 4);
+						CHECK(back.at(5, 0).ch == QStringLiteral(" ")
+						      && back.at(1, 0).ch == QStringLiteral("b"),
+						      "and the screen the bytes make is the frame");
 					}
 
 					// The wide-cluster model reaching the WIRE. suite_cells
