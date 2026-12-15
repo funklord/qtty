@@ -909,6 +909,7 @@ fuzz-input:
 # removes -- a DESTDIR is the one variable in a packaging rule that must never
 # be allowed to be empty, and the guard below is why.
 INSTALLED_HEADERS = application.h \
+	                  audio.h \
 	                  backend.h \
 	                  cell.h \
 	                  color.h \

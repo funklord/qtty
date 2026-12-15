@@ -190,6 +190,11 @@ public:
 	void resume() override;
 	int handovers() const override { return handovers_; }
 	void forget_screen() override { shown_.reset(); }
+	bool audio_available() const override;
+	int audio_open(int rate, int channels) override;
+	qint64 audio_write(int stream, const QByteArray &pcm) override;
+	void audio_close(int stream) override;
+	void audio_sync_next_frame(int stream, qint64 sample) override;
 	// What the settle policy still owes the screen -- see the definition,
 	// which mirrors present()'s own tier guards rather than restating them.
 	int deferred_ms() const override;
@@ -412,6 +417,29 @@ private:
 	// says so, and the frame loop's idle tick presents again.
 	bool pictures_owed_ = false;
 	bool pacing() const;
+	// Sound (project.md 8.816). Each stream's clock is anchored when its
+	// first PCM goes out and again after it ran dry, so `sent` against the
+	// time since then says how far ahead of the ear it is; a write takes no
+	// more than kAudioAheadMs of it, the terminal holding at most 2 s.
+	struct AudioStream {
+		int rate = 0, channels = 0;
+		qint64 sent = 0;                 // frames
+		qint64 anchor_ms = -1;           // when frame `anchor_frames` was due
+		qint64 anchor_frames = 0;
+	};
+	static constexpr int kAudioAheadMs = 1000;
+	QHash<int, AudioStream> audio_;
+	// The terminal's forwarded socket, once connected; -1 before it and
+	// after it failed, when sound goes in the terminal stream instead.
+	int audio_fd_ = -1;
+	bool audio_socket_failed_ = false;
+	QByteArray audio_pending_;           // socket bytes the kernel has not taken
+	int audio_at_stream_ = 0;            // audio_sync_next_frame(), until a frame
+	qint64 audio_at_sample_ = 0;
+	bool audio_connect();
+	void audio_send(int type, int stream, qint64 sample, const QByteArray &payload);
+	void audio_flush();
+	void audio_fall_back();
 	void note_awaiting(quint32 id);
 	void expire_awaiting();
 	// An answer to a picture this backend is waiting on, consumed; false

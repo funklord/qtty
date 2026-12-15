@@ -2563,6 +2563,30 @@ shade, ascii), `QTTY_RASTER_DITHER` (auto, none, ordered, diffusion),
 that the terminal scales up. Somebody on a slow ssh link turns your
 pictures down without you adding an option.
 
+### Playing sound
+
+**An emulator or a player on a terminal has nowhere to send its sound
+but the machine it runs on**, which is often not the one in front of the
+person. A terminal that implements the `media` APC -- BeerSSH does --
+plays it where the person is (`<qtty/audio.h>`):
+
+    if (Qtty::audio_available()) {
+        const int s = Qtty::audio_open(48000, 2);       // 0: refused
+        // each tick: offer what you have; what comes back is what was taken
+        const qint64 taken = Qtty::audio_write(s, pcm);  // s16le, interleaved
+        pcm.remove(0, int(taken));
+        Qtty::audio_sync_next_frame(s, frame_sample);    // this frame, at this sample
+    }
+
+`audio_write()` takes no more than about a second ahead of the stream's
+own clock, so a program that offers everything it has is paced by it;
+`audio_sync_next_frame()` holds the next frame until the terminal has
+played that far, at most 2 s. Over a socket the terminal's SSH
+connection forwarded where it named one, in the terminal stream
+otherwise. On a desktop, and on any terminal that did not answer, every
+call does nothing and `audio_available()` is false, so your desktop
+sound path stays where it is.
+
 ### Drawing a graph
 
 **Paint it as you would on the desktop, in a `PixelSurface`.** The class

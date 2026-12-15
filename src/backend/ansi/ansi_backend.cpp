@@ -22,6 +22,9 @@
 #include <fcntl.h>
 #include <cstdio>
 #include <cstring>
+#include <cerrno>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <utility>                               // std::as_const
 
 // What the kitty tier decides about pictures: debug for the decisions,
@@ -29,6 +32,9 @@
 // (QT_LOGGING_RULES="trace.qtty.graphics.kitty.debug=true").
 Q_LOGGING_CATEGORY(lc_kitty, "qtty.graphics.kitty", QtInfoMsg)
 Q_LOGGING_CATEGORY(lc_kitty_trace, "trace.qtty.graphics.kitty", QtInfoMsg)
+// Sound to the terminal: the socket, the streams, what was refused.
+Q_LOGGING_CATEGORY(lc_audio, "qtty.audio", QtInfoMsg)
+Q_LOGGING_CATEGORY(lc_audio_trace, "trace.qtty.audio", QtInfoMsg)
 
 namespace Qtty {
 
@@ -309,7 +315,10 @@ AnsiBackend::AnsiBackend() {
 	watch_clipboard();
 }
 
-AnsiBackend::~AnsiBackend() { suspend(); }
+AnsiBackend::~AnsiBackend() {
+	suspend();
+	if (audio_fd_ >= 0) ::close(audio_fd_);
+}
 
 QColor AnsiBackend::reported_fg() const {
 	return caps_.fg_known ? QColor(caps_.fg[0], caps_.fg[1], caps_.fg[2])
@@ -2029,6 +2038,11 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 	// pixels the picture is part of the frame, and ending the bracket before
 	// it would leave exactly the tear this exists to prevent -- the text
 	// updated and the image arriving separately.
+	if (sync && audio_at_stream_) {
+		out += "\033_media;a=at,s=" + QByteArray::number(audio_at_stream_)
+		     + ",t=" + QByteArray::number(audio_at_sample_) + "\033\\";
+		audio_at_stream_ = 0;
+	}
 	if (sync) out += "\033[?2026l";
 	write_out(out);
 	// Remembered only where nothing but the cells can change them. A sixel
@@ -2060,6 +2074,199 @@ int AnsiBackend::deferred_ms() const {
 	if (mode_ < Capabilities::Sixel) return 0;
 	if (use_placeholders(caps_, depth_)) return 0;
 	return settle_.pending_ms(clock_.elapsed());
+}
+
+// ---- sound (project.md 8.816) ----------------------------------------------
+
+bool AnsiBackend::audio_available() const {
+	// Not through tmux: an APC needs wrapping to get past it, and the
+	// answer -- which is what says anything plays -- did not come through.
+	return tty_out_ && caps_.media_pcm == "s16le" && !inside_tmux();
+}
+
+int AnsiBackend::audio_open(int rate, int channels) {
+	if (!audio_available()) return 0;
+	if (rate < caps_.media_rate_lo || rate > caps_.media_rate_hi
+	    || channels < caps_.media_ch_lo || channels > caps_.media_ch_hi) {
+		qCInfo(lc_audio,
+		       "a stream at %d Hz with %d channel(s) was refused: the terminal"
+		       " takes %d to %d Hz and %d to %d channel(s)",
+		       rate, channels, caps_.media_rate_lo, caps_.media_rate_hi,
+		       caps_.media_ch_lo, caps_.media_ch_hi);
+		return 0;
+	}
+	int stream = 0;
+	for (int s = 1; s <= 255 && !stream; ++s)
+		if (!audio_.contains(s)) stream = s;
+	if (!stream) {
+		qCWarning(lc_audio, "a stream was refused: all 255 are open");
+		return 0;
+	}
+	AudioStream st;
+	st.rate = rate;
+	st.channels = channels;
+	audio_.insert(stream, st);
+	const QByteArray params = "rate=" + QByteArray::number(rate) + ",ch="
+	                        + QByteArray::number(channels) + ",fmt=s16le";
+	if (audio_connect()) {
+		audio_send(1, stream, 0, params);
+	} else {
+		write_out("\033_media;a=open,s=" + QByteArray::number(stream) + ","
+		          + params + "\033\\");
+	}
+	qCDebug(lc_audio, "stream %d opened at %d Hz, %d channel(s), %s", stream,
+	        rate, channels,
+	        audio_fd_ >= 0 ? "over the terminal's forwarded socket"
+	                       : "in the terminal stream");
+	return stream;
+}
+
+qint64 AnsiBackend::audio_write(int stream, const QByteArray &pcm) {
+	const auto it = audio_.find(stream);
+	if (it == audio_.end() || !audio_available()) return 0;
+	AudioStream &st = *it;
+	const int frame = 2 * st.channels;
+	const qint64 now = clock_.elapsed();
+	// Where the ear is: the anchor plus the time since, never past what was
+	// sent -- a stream that ran dry starts again from where it stopped, so
+	// its clock is put back to now.
+	qint64 heard = st.anchor_ms < 0 ? st.sent
+	    : st.anchor_frames + (now - st.anchor_ms) * st.rate / 1000;
+	if (heard >= st.sent) {
+		st.anchor_ms = now;
+		st.anchor_frames = st.sent;
+		heard = st.sent;
+	}
+	const qint64 room = heard + qint64(st.rate) * kAudioAheadMs / 1000 - st.sent;
+	qint64 frames = qMin<qint64>(pcm.size() / frame, qMax<qint64>(0, room));
+	if (audio_fd_ >= 0) {
+		audio_flush();
+		// The kernel has not taken the last write: nothing more until it
+		// has, so what is queued here stays bounded by one write.
+		if (!audio_pending_.isEmpty()) frames = 0;
+	}
+	if (frames <= 0) {
+		qCDebug(lc_audio_trace,
+		        "stream %d: nothing taken of %lld byte(s), %lld frame(s)"
+		        " ahead of the ear", stream, (long long)pcm.size(),
+		        (long long)(st.sent - heard));
+		return 0;
+	}
+	const QByteArray take = pcm.left(int(frames * frame));
+	if (audio_fd_ >= 0) {
+		// A frame each 64 KB, far under the 1 MB the socket allows.
+		const int piece = 65536 / frame * frame;
+		for (int off = 0; off < take.size(); off += piece)
+			audio_send(2, stream, st.sent + off / frame, take.mid(off, piece));
+	} else {
+		// At most 4096 bytes of base64 a piece, which is 3072 of PCM --
+		// cut on a frame.
+		const int piece = 3072 / frame * frame;
+		QByteArray out;
+		for (int off = 0; off < take.size(); off += piece)
+			out += "\033_media;a=pcm,s=" + QByteArray::number(stream) + ";"
+			     + take.mid(off, piece).toBase64() + "\033\\";
+		write_out(out);
+	}
+	st.sent += frames;
+	qCDebug(lc_audio_trace, "stream %d: %lld frame(s) sent, %lld ahead",
+	        stream, (long long)frames, (long long)(st.sent - heard));
+	return take.size();
+}
+
+void AnsiBackend::audio_close(int stream) {
+	if (!audio_.remove(stream)) return;
+	if (audio_fd_ >= 0) audio_send(3, stream, 0, QByteArray());
+	else write_out("\033_media;a=close,s=" + QByteArray::number(stream) + "\033\\");
+	if (audio_at_stream_ == stream) audio_at_stream_ = 0;
+	qCDebug(lc_audio, "stream %d closed", stream);
+}
+
+void AnsiBackend::audio_sync_next_frame(int stream, qint64 sample) {
+	// Inside a bracket or not at all: a=at holds the frame up to the ?2026l
+	// that ends it, and without synchronised output there is no such end.
+	if (!audio_.contains(stream) || !sync_frames() || sample < 0) return;
+	audio_at_stream_ = stream;
+	audio_at_sample_ = sample;
+}
+
+bool AnsiBackend::audio_connect() {
+	if (audio_fd_ >= 0) return true;
+	if (audio_socket_failed_ || caps_.media_port == 0) return false;
+	const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	sockaddr_in addr{};
+	addr.sin_family = AF_INET;
+	addr.sin_port = htons(caps_.media_port);
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	// Blocking, and once: the port is the SSH server's own listener on
+	// this machine, so it accepts at once or refuses at once.
+	if (fd < 0 || ::connect(fd, reinterpret_cast<sockaddr *>(&addr),
+	                        sizeof addr) != 0) {
+		const int err = errno;
+		if (fd >= 0) ::close(fd);
+		audio_socket_failed_ = true;
+		qCInfo(lc_audio,
+		       "could not connect to the terminal's media socket at"
+		       " 127.0.0.1:%u (%s); sending sound in the terminal stream",
+		       unsigned(caps_.media_port), strerror(err));
+		return false;
+	}
+	::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
+	audio_fd_ = fd;
+	audio_send(0, 0, 0, caps_.media_token);
+	qCDebug(lc_audio, "connected to the terminal's media socket at 127.0.0.1:%u",
+	        unsigned(caps_.media_port));
+	return audio_fd_ >= 0;
+}
+
+// The socket's frame: u8 type, u8 stream, u16 0, u32 length, u32 sample
+// position, little-endian, then the payload.
+void AnsiBackend::audio_send(int type, int stream, qint64 sample,
+                             const QByteArray &payload) {
+	char head[12] = {};
+	head[0] = char(type);
+	head[1] = char(stream);
+	const quint32 len = quint32(payload.size()), pos = quint32(sample);
+	for (int i = 0; i < 4; ++i) {
+		head[4 + i] = char((len >> (8 * i)) & 0xff);
+		head[8 + i] = char((pos >> (8 * i)) & 0xff);
+	}
+	audio_pending_.append(head, sizeof head);
+	audio_pending_.append(payload);
+	audio_flush();
+}
+
+void AnsiBackend::audio_flush() {
+	while (audio_fd_ >= 0 && !audio_pending_.isEmpty()) {
+		const ssize_t n = ::send(audio_fd_, audio_pending_.constData(),
+		                         size_t(audio_pending_.size()),
+		                         MSG_DONTWAIT | MSG_NOSIGNAL);
+		if (n > 0) {
+			audio_pending_.remove(0, int(n));
+			continue;
+		}
+		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
+		if (n < 0 && errno == EINTR) continue;
+		qCWarning(lc_audio,
+		          "the terminal's media socket failed (%s); sending sound in"
+		          " the terminal stream from now on",
+		          n < 0 ? strerror(errno) : "closed");
+		audio_fall_back();
+		return;
+	}
+}
+
+// The socket is gone: every open stream is opened again in the terminal
+// stream, so what follows is heard. What was queued on the socket is lost.
+void AnsiBackend::audio_fall_back() {
+	if (audio_fd_ >= 0) ::close(audio_fd_);
+	audio_fd_ = -1;
+	audio_socket_failed_ = true;
+	audio_pending_.clear();
+	for (auto it = audio_.constBegin(); it != audio_.constEnd(); ++it)
+		write_out("\033_media;a=open,s=" + QByteArray::number(it.key())
+		          + ",rate=" + QByteArray::number(it->rate) + ",ch="
+		          + QByteArray::number(it->channels) + ",fmt=s16le\033\\");
 }
 
 bool AnsiBackend::pacing() const {

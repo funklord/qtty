@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2731 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2742 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64392,3 +64392,63 @@ REP and scroll regions are not done: REP is not VT100 and a terminal
 without it drops the repeated characters, so it would need asking first,
 and nothing here yet knows a scroll from a repaint. The suite's mirror of
 the wire learns EL, so what it rebuilds from the bytes is still the frame.
+
+### 8.816 Sound goes to the terminal, where the terminal plays it (2026-12-15)
+
+**The holder's direction to BeerSSH (2026-12-14): extend kitty with a
+clock, and carry audio on its own SSH channel where it can, in-band where
+it cannot.** BeerSSH built the terminal half -- the `media` APC, its
+playback, and a remote forward of a loopback port named in the query's
+answer with a one-time token (its baaa662, 2f75d2c) -- and qtty agreed to
+build the sending half (doc/terminal-standards.md, "Proposed: video and
+audio", qtty's answer).
+
+**The interface, `qtty/audio.h`**: `audio_available()`, `audio_open(rate,
+channels)` returning a stream 1..255 or 0, `audio_write(stream, pcm)`
+returning the bytes taken, `audio_close(stream)`, and
+`audio_sync_next_frame(stream, sample)`. Free functions, for the reason
+`capabilities()` and `redraw()` are: an application under `exec()` never
+sees the backend. Every call does nothing where nothing plays, so a
+program with its own desktop sound asks `audio_available()` and keeps it.
+The backend half is five non-pure virtuals on `ITerminalBackend`, by
+`bell()`'s argument.
+
+**Asked, fenced by DA1**: `ESC _ media;a=q ESC \` goes in the batched
+query. The answer names `pcm=s16le`, the rates and channel counts, and
+optionally `socket=tcp:127.0.0.1:PORT,token=HEX`. A socket that is not
+this machine's loopback is not taken: the program would be sending sound,
+and the terminal's token, to another host. Not through tmux, whose
+passthrough the answer did not cross.
+
+**Sent over the socket where one was named and connects**, else in the
+terminal stream:
+
+- socket: the 12-byte header (`u8 type, u8 stream, u16 0, u32 length,
+  u32 sample position`, little-endian), the token first, then open
+  (`rate=R,ch=C,fmt=s16le`), PCM in frames of at most 64 KB, close.
+  Non-blocking; while the kernel has not taken the last write nothing more
+  is taken, so what waits in qtty is bounded by one write. If the socket
+  fails, every open stream is opened again in-band and sound goes on
+  there (a warning entry); a connection refused falls back the same way
+  (info).
+- in-band: `a=open`, `a=pcm` in pieces of at most 4096 base64 bytes cut
+  on a frame, `a=close`.
+
+**Paced by its own clock.** A stream's clock is anchored at its first PCM
+and again whenever it ran dry; a write takes no more than one second ahead
+of it, whole frames only, the terminal holding at most two and dropping
+the rest. So a caller that offers everything it has is paced, and gets
+back how much was taken.
+
+**The clock on a frame**: `audio_sync_next_frame()` puts `a=at,s=S,t=T`
+inside the next frame's `?2026` bracket, before its close, so BeerSSH
+shows that frame when the stream has been heard to T. Without
+synchronised output it does nothing, there being no bracket for it to
+hold.
+
+Measured in the suite against a pty and a loopback listener of its own:
+the open, half a second of PCM whole and in bounded pieces, two seconds
+more taken only to a second ahead, the stamp inside the bracket, the
+close; and over the socket the token first, the open and the PCM with its
+sample position, none of it in the terminal stream. Not yet heard through
+BeerSSH itself: that is a run on a machine with its build and a speaker.

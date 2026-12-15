@@ -21,4 +21,5 @@
 #include "windows.h"
 #include "raster_widget.h"
 #include "keyboard.h"
+#include "audio.h"
 #include "version.h"

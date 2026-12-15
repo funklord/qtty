@@ -295,11 +295,15 @@ bracket each update in `?2026`.
   carry on meanwhile. Unanswered for 2 s is lost; a terminal that answers
   no picture in 2 s is not asked again.
 - **EL, ECH, REP, scroll regions**: EL built, for a row's trailing blanks. REP waits on a way to ask for it -- a terminal without it drops the repeated characters -- and scroll regions on knowing a scroll from a repaint.
-- **The clock**: agreed as written. qtty asks `a=q` in its batched query,
-  fenced by DA1, and gives an application a small sender -- open a stream,
-  write PCM, close it, and stamp a frame with a stream's sample -- which does
-  nothing where the answer did not come. The socket is used where named, and
-  in-band pieces otherwise.
+- **The clock**: built. qtty asks `a=q` in its batched query, fenced by
+  DA1, and gives an application `qtty/audio.h` -- open a stream, write
+  PCM, close it, and stamp the next frame with a stream's sample (`a=at`,
+  inside the frame's bracket) -- which does nothing where the answer did
+  not come. Over the named socket where it connects (the token first,
+  then open, PCM with its sample position, close), in-band pieces of at
+  most 4096 base64 bytes otherwise, and back to in-band if the socket
+  fails. Paced to a second ahead of the stream's own clock. A socket that
+  is not `tcp:127.0.0.1:` is not taken.
 
 Who builds what: BeerSSH the kitty parts above (store, place, frames,
 replies), the `media` APC with playback, and the forward; qtty the

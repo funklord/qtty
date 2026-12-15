@@ -1,6 +1,7 @@
 // src/runtime/application.cpp -- L6 entry points (section 5.6), wired to the real
 // section 5 architecture: AnsiBackend -> InputRouter -> Compositor -> FrameScheduler.
 #include "qtty/application.h"
+#include "qtty/audio.h"
 #include "../render/root_paint.h"
 #include "terminal_owner.h"
 #include "late_font.h"
@@ -1238,6 +1239,36 @@ static bool install_grid_font(const QFont &f) {
 Capabilities capabilities() {
 	const ITerminalBackend *b = g_session ? g_session : g_backend;
 	return b ? b->capabilities() : Capabilities{};
+}
+
+// qtty/audio.h, through whichever backend is driving -- the one
+// capabilities() asks -- and nothing where none is.
+static ITerminalBackend *audio_backend() {
+	return g_session ? g_session : g_backend;
+}
+
+bool audio_available() {
+	const ITerminalBackend *b = audio_backend();
+	return b && b->audio_available();
+}
+
+int audio_open(int rate, int channels) {
+	ITerminalBackend *b = audio_backend();
+	return b ? b->audio_open(rate, channels) : 0;
+}
+
+qint64 audio_write(int stream, const QByteArray &pcm) {
+	ITerminalBackend *b = audio_backend();
+	return b ? b->audio_write(stream, pcm) : 0;
+}
+
+void audio_close(int stream) {
+	if (ITerminalBackend *b = audio_backend()) b->audio_close(stream);
+}
+
+void audio_sync_next_frame(int stream, qint64 sample) {
+	if (ITerminalBackend *b = audio_backend())
+		b->audio_sync_next_frame(stream, sample);
 }
 
 // The same two records, asked the same way and in the same order, because

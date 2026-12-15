@@ -92,6 +92,16 @@ struct TermCaps {
 	// 0..15 are asked for: 16..255 are a formula every terminal shares, so
 	// asking would cost 240 round trips to learn what is already known.
 	QVector<QRgb> palette16;
+
+	// The media APC's answer (project.md 8.816), ESC _ media;a=q;<k=v,...>:
+	// the PCM format it plays ("s16le", or empty where it plays none), the
+	// rates and channel counts it takes, and the loopback port and token of
+	// the socket it had forwarded, where it named one.
+	QByteArray media_pcm;
+	int media_rate_lo = 0, media_rate_hi = 0;
+	int media_ch_lo = 0, media_ch_hi = 0;
+	quint16 media_port = 0;
+	QByteArray media_token;
 };
 
 // Tri-state: -1 when the terminal said nothing about this mode, otherwise the

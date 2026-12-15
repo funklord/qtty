@@ -22,6 +22,9 @@
 #include <functional>
 #include <unistd.h>
 #include <sys/socket.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <mutex>
 #include <sys/ioctl.h>
 #include <pty.h>
 #include <fcntl.h>
@@ -2248,6 +2251,27 @@ int suite_backend() {
 		              .kitty_frames,
 		      "a frame edit is believed from its own answer, and not where"
 		      " the broken-zlib control was answered OK");
+		// The media APC (8.816): what it plays, and where.
+		{
+			const TermCaps m = caps_of("\033_media;a=q;v=1,pcm=s16le,"
+			                           "rates=8000-192000,ch=1:2,socket=tcp:"
+			                           "127.0.0.1:4242,token=ab12\033\\");
+			CHECK(m.media_pcm == "s16le" && m.media_rate_lo == 8000
+			      && m.media_rate_hi == 192000 && m.media_ch_lo == 1
+			      && m.media_ch_hi == 2 && m.media_port == 4242
+			      && m.media_token == "ab12",
+			      "a media answer names its format, rates, channels and socket");
+			CHECK(caps_of("\033_media;a=q;v=1\033\\").media_pcm.isEmpty(),
+			      "and one that plays nothing says so with v=1 alone");
+			CHECK(caps_of("\033_media;a=q;v=1,pcm=s16le,rates=8000-48000,"
+			              "ch=1:2,socket=tcp:10.0.0.1:4242,token=ab\033\\")
+			          .media_port == 0,
+			      "and a socket that is not this machine's loopback is not taken");
+			CHECK(caps_query().contains("\033_media;a=q\033\\")
+			      && caps_query().indexOf("\033_media;a=q")
+			             < caps_query().indexOf("\033[c"),
+			      "and the batched query asks it before the fence");
+		}
 		CHECK(caps_query().contains("i=34,r=1,s=1,v=1,a=f,")
 		      && caps_query().indexOf("a=d,d=I,i=34") > caps_query().indexOf("a=f,"),
 		      "and the batched query edits a stored pixel, then frees it");
@@ -7972,6 +7996,215 @@ int suite_backend() {
 			if (p_gfx.isEmpty()) qunsetenv("QTTY_GRAPHICS");
 			else qputenv("QTTY_GRAPHICS", p_gfx);
 		}
+	}
+
+	// Sound to the terminal (8.816), in the terminal stream: opened, sent in
+	// pieces of at most 4096 base64 bytes, paced a second ahead, stamped on
+	// a frame, closed.
+	{
+		int am = -1, as = -1;
+		if (::openpty(&am, &as, nullptr, nullptr, nullptr) != 0) {
+			printf("FAIL: no pty for the in-band sound check\n");
+			++fails;
+		} else {
+			::fcntl(am, F_SETFL, O_NONBLOCK);
+			const QByteArray a_tmux = qgetenv("TMUX");
+			const QByteArray a_term = qgetenv("TERM");
+			qunsetenv("TMUX");
+			qputenv("TERM", "xterm-256color");     // not screen: that is tmux to qtty
+			const int a_in = ::dup(0), a_out = ::dup(1);
+			QByteArray opened, sent, at_frame, closed;
+			bool available = false;
+			int s1 = -1, refused = -1;
+			qint64 took = -1, took_more = -1;
+			{
+				const QByteArray ans = "\033[?2026;1$y"
+				    "\033_media;a=q;v=1,pcm=s16le,rates=8000-96000,ch=1:2\033\\"
+				    "\033[?62;22c";
+				const ssize_t wa = ::write(am, ans.constData(), ans.size());
+				(void)wa;
+				fflush(stdout);
+				::dup2(as, 0);
+				::dup2(as, 1);
+				AnsiBackend ab;
+				Recorder ab_rec;
+				ab.set_event_sink(&ab_rec);
+				// A second of PCM is about 256 KB in base64, more than a
+				// pty holds, and the backend writes it blocking: a thread
+				// drains the pty while it does, or the write never returns.
+				std::atomic<bool> stop{false};
+				std::mutex mu;
+				QByteArray all;
+				std::thread reader([&] {
+					char buf[8192];
+					while (!stop.load()) {
+						const ssize_t n = ::read(am, buf, sizeof(buf));
+						if (n > 0) {
+							std::lock_guard<std::mutex> g(mu);
+							all.append(buf, int(n));
+						} else {
+							std::this_thread::sleep_for(std::chrono::milliseconds(1));
+						}
+					}
+				});
+				const auto take = [&] {
+					std::this_thread::sleep_for(std::chrono::milliseconds(50));
+					std::lock_guard<std::mutex> g(mu);
+					QByteArray got;
+					got.swap(all);
+					return got;
+				};
+				take();
+				available = ab.audio_available();
+				s1 = ab.audio_open(48000, 2);
+				refused = ab.audio_open(4000, 2);
+				opened = take();
+				took = ab.audio_write(s1, QByteArray(48000 * 4 / 2, '\0'));
+				took_more = ab.audio_write(s1, QByteArray(48000 * 4 * 2, '\0'));
+				sent = take();
+				ab.audio_sync_next_frame(s1, 24000);
+				CellBuffer af(10, 2);
+				af.at(0, 0).ch = QStringLiteral("x");
+				ab.present(af, QRegion());
+				at_frame = take();
+				ab.audio_close(s1);
+				closed = take();
+				stop.store(true);
+				reader.join();
+			}
+			fflush(stdout);
+			::dup2(a_out, 1);
+			::dup2(a_in, 0);
+			CHECK(available && s1 == 1 && refused == 0
+			      && opened.contains("\033_media;a=open,s=1,rate=48000,ch=2,fmt=s16le\033\\"),
+			      "a terminal that plays sound has a stream opened in its stream,"
+			      " and a rate it does not take is refused");
+			bool pieces_ok = sent.count("\033_media;a=pcm,s=1;") >= 32;
+			for (int at = sent.indexOf("a=pcm,s=1;"); at >= 0;
+			     at = sent.indexOf("a=pcm,s=1;", at + 1)) {
+				const int from = at + 10, to = sent.indexOf('\033', from);
+				if (to < 0 || to - from > 4096) pieces_ok = false;
+			}
+			CHECK(took == 96000 && pieces_ok,
+			      "and half a second of PCM goes out whole, in pieces of at most"
+			      " 4096 base64 bytes");
+			CHECK(took_more > 0 && took_more < 48000 * 4 * 2 && took_more % 4 == 0,
+			      "and two seconds more are taken only to a second ahead, in"
+			      " whole frames");
+			const int at_pos = at_frame.indexOf("\033_media;a=at,s=1,t=24000\033\\");
+			CHECK(at_pos >= 0 && at_pos < at_frame.indexOf("\033[?2026l"),
+			      "and a frame stamped with a sample carries it inside its"
+			      " bracket");
+			CHECK(closed.contains("\033_media;a=close,s=1\033\\"),
+			      "and closing the stream says so");
+			::close(a_in);
+			::close(a_out);
+			::close(am);
+			::close(as);
+			if (!a_tmux.isEmpty()) qputenv("TMUX", a_tmux);
+			if (a_term.isEmpty()) qunsetenv("TERM");
+			else qputenv("TERM", a_term);
+		}
+	}
+
+	// And over the socket the terminal named: the token first, then the
+	// open, then PCM with its sample position, and none of it in the stream.
+	{
+		int sm = -1, ss = -1;
+		const int lfd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+		sockaddr_in la{};
+		la.sin_family = AF_INET;
+		la.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		socklen_t ll = sizeof la;
+		const bool listening = lfd >= 0
+		    && ::bind(lfd, reinterpret_cast<sockaddr *>(&la), sizeof la) == 0
+		    && ::listen(lfd, 1) == 0
+		    && ::getsockname(lfd, reinterpret_cast<sockaddr *>(&la), &ll) == 0;
+		if (!listening || ::openpty(&sm, &ss, nullptr, nullptr, nullptr) != 0) {
+			printf("FAIL: no loopback listener or pty for the sound socket check\n");
+			++fails;
+		} else {
+			::fcntl(sm, F_SETFL, O_NONBLOCK);
+			const QByteArray s_tmux = qgetenv("TMUX");
+			const QByteArray s_term = qgetenv("TERM");
+			qunsetenv("TMUX");
+			qputenv("TERM", "xterm-256color");
+			const int s_in = ::dup(0), s_out = ::dup(1);
+			QByteArray stream_bytes, got;
+			int stream = -1;
+			qint64 took = -1;
+			{
+				const QByteArray ans = "\033_media;a=q;v=1,pcm=s16le,rates=8000-96000,"
+				    "ch=1:2,socket=tcp:127.0.0.1:"
+				    + QByteArray::number(ntohs(la.sin_port)) + ",token=beef\033\\"
+				    "\033[?62;22c";
+				const ssize_t ws = ::write(sm, ans.constData(), ans.size());
+				(void)ws;
+				fflush(stdout);
+				::dup2(ss, 0);
+				::dup2(ss, 1);
+				AnsiBackend sb;
+				Recorder sb_rec;
+				sb.set_event_sink(&sb_rec);
+				char drain[8192];
+				while (::read(sm, drain, sizeof(drain)) > 0) { }
+				stream = sb.audio_open(48000, 2);
+				took = sb.audio_write(stream, QByteArray(4000, '\x01'));
+				for (int spin = 0; spin < 64; ++spin) {
+					const ssize_t n = ::read(sm, drain, sizeof(drain));
+					if (n <= 0) break;
+					stream_bytes.append(drain, int(n));
+				}
+				pollfd pa{lfd, POLLIN, 0};
+				if (::poll(&pa, 1, 2000) == 1) {
+					const int cfd = ::accept(lfd, nullptr, nullptr);
+					for (int spin = 0; cfd >= 0 && spin < 50 && got.size() < 4069; ++spin) {
+						pollfd pc{cfd, POLLIN, 0};
+						if (::poll(&pc, 1, 100) != 1) continue;
+						const ssize_t n = ::read(cfd, drain, sizeof(drain));
+						if (n <= 0) break;
+						got.append(drain, int(n));
+					}
+					if (cfd >= 0) ::close(cfd);
+				}
+			}
+			fflush(stdout);
+			::dup2(s_out, 1);
+			::dup2(s_in, 0);
+			// Frames: 12 bytes of header each, then the payload.
+			const auto u32 = [&](int at) {
+				quint32 v = 0;
+				for (int i = 3; i >= 0; --i)
+					v = (v << 8) | quint8(got.at(at + i));
+				return v;
+			};
+			bool token = false, open = false, pcm = false;
+			int at = 0;
+			while (at + 12 <= got.size()) {
+				const int type = quint8(got.at(at)), sid = quint8(got.at(at + 1));
+				const quint32 len = u32(at + 4), pos = u32(at + 8);
+				if (at + 12 + int(len) > got.size()) break;
+				const QByteArray payload = got.mid(at + 12, int(len));
+				if (type == 0 && payload == "beef" && at == 0) token = true;
+				if (type == 1 && sid == 1 && payload == "rate=48000,ch=2,fmt=s16le") open = true;
+				if (type == 2 && sid == 1 && len == 4000 && pos == 0) pcm = true;
+				at += 12 + int(len);
+			}
+			CHECK(stream == 1 && took == 4000 && token && open && pcm,
+			      "a terminal that named a socket gets the token first, then the"
+			      " open and the PCM with its sample position, over it");
+			CHECK(!stream_bytes.contains("media;a=open")
+			      && !stream_bytes.contains("media;a=pcm"),
+			      "and none of it in the terminal stream");
+			::close(s_in);
+			::close(s_out);
+			::close(sm);
+			::close(ss);
+			if (!s_tmux.isEmpty()) qputenv("TMUX", s_tmux);
+			if (s_term.isEmpty()) qunsetenv("TERM");
+			else qputenv("TERM", s_term);
+		}
+		if (lfd >= 0) ::close(lfd);
 	}
 
 	return fails;

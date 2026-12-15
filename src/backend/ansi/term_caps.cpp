@@ -474,6 +474,10 @@ QByteArray caps_query(bool tmux_answers) {
 	    // because setting it is CSI > 4 ; 2 m, which a parser that does not
 	    // know the '>' could take for an SGR.
 	    "\033[?4m"
+	    // The media APC (project.md 8.816): does the terminal play sound,
+	    // and where to send it. An APC like the kitty query, ignored by a
+	    // terminal that does not know it, for the same reason.
+	    "\033_media;a=q\033\\"
 	    // Device attributes, doubling as the sixel probe and as the fence.
 	    "\033[c");
 }
@@ -529,8 +533,67 @@ static void scan_modkeys(const QByteArray &buf, TermCaps &out) {
 	}
 }
 
+// ESC _ media;a=q;v=1,pcm=s16le,rates=8000-192000,ch=1:2[,socket=tcp:
+// 127.0.0.1:PORT,token=HEX] ESC \ -- BeerSSH's, the one there is. A
+// socket that is not loopback TCP is not taken: the program would be
+// sending sound, with the terminal's token, to another machine.
+static void scan_media(const QByteArray &b, TermCaps &out) {
+	const QByteArray head = QByteArrayLiteral("\033_media;a=q;");
+	const int at = b.indexOf(head);
+	if (at < 0) return;
+	const int from = at + head.size();
+	int end = b.indexOf('\033', from);
+	if (end < 0) return;
+	const QList<QByteArray> items = b.mid(from, end - from).split(',');
+	TermCaps got = out;
+	got.media_pcm.clear();
+	got.media_rate_lo = got.media_rate_hi = 0;
+	got.media_ch_lo = got.media_ch_hi = 0;
+	got.media_port = 0;
+	got.media_token.clear();
+	const auto range = [](const QByteArray &v, char sep, int &lo, int &hi) {
+		const int s = v.indexOf(sep);
+		bool a = false, c = false;
+		lo = (s < 0 ? v : v.left(s)).toInt(&a);
+		hi = (s < 0 ? v : v.mid(s + 1)).toInt(&c);
+		if (!a || !c || lo <= 0 || hi < lo) lo = hi = 0;
+	};
+	for (const QByteArray &item : items) {
+		const int eq = item.indexOf('=');
+		if (eq <= 0) continue;
+		const QByteArray k = item.left(eq), v = item.mid(eq + 1);
+		if (k == "pcm" && v == "s16le") got.media_pcm = v;
+		else if (k == "rates") range(v, '-', got.media_rate_lo, got.media_rate_hi);
+		else if (k == "ch") range(v, ':', got.media_ch_lo, got.media_ch_hi);
+		else if (k == "socket" && v.startsWith("tcp:127.0.0.1:")) {
+			bool ok = false;
+			const uint port = v.mid(14).toUInt(&ok);
+			if (ok && port > 0 && port < 65536) got.media_port = quint16(port);
+		} else if (k == "token") {
+			got.media_token = v;
+		}
+	}
+	if (got.media_port == 0 || got.media_token.isEmpty()) {
+		got.media_port = 0;
+		got.media_token.clear();
+	}
+	if (got.media_pcm.isEmpty() || got.media_rate_lo == 0 || got.media_ch_lo == 0) {
+		got.media_pcm.clear();
+		got.media_port = 0;
+		got.media_token.clear();
+	}
+	out.media_pcm = got.media_pcm;
+	out.media_rate_lo = got.media_rate_lo;
+	out.media_rate_hi = got.media_rate_hi;
+	out.media_ch_lo = got.media_ch_lo;
+	out.media_ch_hi = got.media_ch_hi;
+	out.media_port = got.media_port;
+	out.media_token = got.media_token;
+}
+
 void scan_caps(const QByteArray &buf, TermCaps &out) {
 	scan_modkeys(buf, out);
+	scan_media(buf, out);
 	if (find_kitty(buf, 31)) out.kitty = true;
 	if (find_kitty(buf, 32) && !find_kitty(buf, 33)) out.kitty_zlib = true;
 	if (find_kitty(buf, 34, "r=1") && !find_kitty(buf, 33))

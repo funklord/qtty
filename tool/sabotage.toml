@@ -10988,3 +10988,43 @@ find = "\t\t\t    || c.attrs != Attrs() || c.bg != kAfterReset.bg)\n"
 into = "\t\t\t    || c.attrs != Attrs())\n"
 count = 1
 check = "and a row ending in coloured blanks writes them, since an erase paints the terminal's own background"
+
+[[sabotage]]
+name = "audio: a write is not paced"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tqint64 frames = qMin<qint64>(pcm.size() / frame, qMax<qint64>(0, room));\n"
+into = "\tqint64 frames = pcm.size() / frame;\n"
+count = 1
+check = "and two seconds more are taken only to a second ahead, in whole frames"
+
+[[sabotage]]
+name = "audio: in-band pieces past 4096 base64 bytes"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\tconst int piece = 3072 / frame * frame;\n"
+into = "\t\tconst int piece = 30720 / frame * frame;\n"
+count = 1
+check = "and half a second of PCM goes out whole, in pieces of at most 4096 base64 bytes"
+
+[[sabotage]]
+name = "audio: the frame is never stamped"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tif (sync && audio_at_stream_) {\n"
+into = "\tif (false && sync && audio_at_stream_) {\n"
+count = 1
+check = "and a frame stamped with a sample carries it inside its bracket"
+
+[[sabotage]]
+name = "audio: the socket is not given the token"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\taudio_send(0, 0, 0, caps_.media_token);\n"
+into = ""
+count = 1
+check = "a terminal that named a socket gets the token first, then the open and the PCM with its sample position, over it"
+
+[[sabotage]]
+name = "audio: a socket on another host is taken"
+file = "src/backend/ansi/term_caps.cpp"
+find = "\t\telse if (k == \"socket\" && v.startsWith(\"tcp:127.0.0.1:\")) {\n"
+into = "\t\telse if (k == \"socket\" && v.startsWith(\"tcp:\") && v.lastIndexOf(':') > 4) {\n"
+count = 1
+check = "and a socket that is not this machine's loopback is not taken"

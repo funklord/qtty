@@ -27,6 +27,7 @@ HEADERS += \
     ../include/qtty/windows.h \
     ../include/qtty/raster_widget.h \
     ../include/qtty/keyboard.h \
+    ../include/qtty/audio.h \
     backend/ansi/key_codes.h \
     qt_compat.h \
     standard_icons.h \

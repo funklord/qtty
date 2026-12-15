@@ -266,6 +266,23 @@ public:
 	// backend that remembers nothing has nothing to forget.
 	virtual void forget_screen() {}
 
+	// Sound for the terminal, as qtty/audio.h describes each call. Not pure,
+	// by bell()'s argument: a backend with no terminal that plays sound
+	// answers "nothing plays" by implementing nothing.
+	virtual bool audio_available() const { return false; }
+	virtual int audio_open(int rate, int channels) {
+		(void)rate; (void)channels;
+		return 0;
+	}
+	virtual qint64 audio_write(int stream, const QByteArray &pcm) {
+		(void)stream; (void)pcm;
+		return 0;
+	}
+	virtual void audio_close(int stream) { (void)stream; }
+	virtual void audio_sync_next_frame(int stream, qint64 sample) {
+		(void)stream; (void)sample;
+	}
+
 	// Does this backend still owe the screen something about the frame it was
 	// last handed, and in how many milliseconds? Zero means it does not.
 	//
