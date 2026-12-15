@@ -290,6 +290,7 @@ int main(int argc, char **argv) {
 		        probed.kitty_frames ? "OK" : "no OK reply");
 		fprintf(out, "DA1 attribute 4      %s\n", probed.sixel ? "present" : "absent");
 		fprintf(out, "XTGETTCAP RGB/Tc     %s\n", probed.truecolor ? "confirmed" : "not confirmed");
+		fprintf(out, "XTGETTCAP rep        %s\n", probed.rep ? "confirmed" : "not confirmed");
 		fprintf(out, "OSC 11 background    %s\n", probed.bg_known ? "answered" : "silent");
 		fprintf(out, "OSC 10 foreground    %s\n", probed.fg_known ? "answered" : "silent");
 		fprintf(out, "CSI 16t cell size    %s\n", probed.cell_px.isValid() ? "answered" : "silent");

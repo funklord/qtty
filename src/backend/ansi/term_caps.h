@@ -54,6 +54,10 @@ struct TermCaps {
 	bool kitty_frames = false;
 	bool sixel = false;         // listed attribute 4 in its device attributes
 	bool truecolor = false;     // XTGETTCAP confirmed RGB or Tc
+	// XTGETTCAP answered `rep`: the terminal repeats the character before it
+	// on CSI n b (ECMA-48 REP). Asked, never assumed -- a terminal without it
+	// drops the repeated characters, which is a wrong screen, not a slow one.
+	bool rep = false;
 	bool bg_known = false;
 	unsigned char bg[3] = {0, 0, 0};
 	// And the foreground, from OSC 10. It is here because the BACKGROUND

@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2742 checks, 0 failures (2026-12-14). **The duration is 8.54 seconds of user time, taken
+2751 checks, 0 failures (2026-12-15). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64392,10 +64392,10 @@ background the reset has just restored, which is what those cells hold. A
 row ending in coloured blanks still writes them. Not for fewer than four
 cells, the sequence being three bytes.
 
-REP and scroll regions are not done: REP is not VT100 and a terminal
-without it drops the repeated characters, so it would need asking first,
-and nothing here yet knows a scroll from a repaint. The suite's mirror of
-the wire learns EL, so what it rebuilds from the bytes is still the frame.
+Scroll regions are not done: nothing here yet knows a scroll from a
+repaint. REP is, where the terminal says it has it (8.818). The suite's
+mirror of the wire learns EL, so what it rebuilds from the bytes is still
+the frame.
 
 ### 8.816 Sound goes to the terminal, where the terminal plays it (2026-12-15)
 
@@ -64499,3 +64499,29 @@ is in an anonymous namespace: `Q_LOGGING_CATEGORY` defines a function,
 which would otherwise reach the linker under an unprefixed name -- the two
 this run first added did. The `fprintf(stderr)` lines in application.cpp
 are the deferral's own output, the sink, and stay.
+
+### 8.818 A run of one character goes out as REP, where the terminal says it can (2026-12-15)
+
+**REP (`CSI n b`, ECMA-48) is used only where XTGETTCAP answers `rep`.**
+A terminal without REP drops the repeated characters -- a wrong screen,
+not a slow one -- so it is asked rather than assumed, and BeerSSH's
+d4e8fa1 answers it as ncurses' xterm entry has it. Asked in a request of
+its own: xterm's ctlseqs says an invalid name "ends processing of the
+list of names", so asking for it beside RGB and Tc would cost direct
+colour on a terminal that has that and not `rep`. xterm's own table holds
+key names, Co, TN and RGB, so xterm answers no here and gets no REP,
+though it has it: the safe direction. The reply reader now reads every
+`DCS 1 + r`, not the first alone.
+
+**What is repeated**: a cell followed by cells identical to it --
+character, colours, attributes, narrow -- goes out as the character and
+`CSI n b`, where that is shorter than writing them (so not for two
+repeats of an ASCII character). Never a cluster, since REP repeats the
+last character printed and a cluster's last is its combining mark; never
+a control the wire guard replaced. A rule of box drawing, a bar, a filled
+row. The suite's mirror of the wire learns `b`.
+
+**Heard over SSH (beerssh, 2026-12-15)**: the socket path of 8.816,
+untested from here, carried two seconds of 440 Hz to BeerSSH over a
+throwaway sshd as 2.000 s at the level sent, no gap -- and in-band the
+same.

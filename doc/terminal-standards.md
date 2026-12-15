@@ -40,7 +40,7 @@ qtty asks about first it does without when the answer is no.
 | Cursor movement: CUU CUD CUF CUB CUP HVP CHA VPA VPR HPA HPR CNL CPL | ECMA-48 | **yes** -- all listed handled by libvterm | **partial** -- CUP only (CSI row;col H); no relative moves |
 | Erase and edit: ED EL ECH ICH DCH IL DL | ECMA-48 | **yes** | **partial** -- EL for a row's trailing plain blanks; writes only the cells that differ from what it last wrote, each run addressed with CUP; no ED/ECH/ICH/DCH/IL/DL |
 | Scroll: SU SD, IND NEL RI | ECMA-48 / VT100 | **yes** -- ESC D/E/M hoisted to C1 IND/NEL/RI | **no** -- no SU/SD/IND/RI; scrolling is a repaint |
-| REP (repeat last graphic character) | ECMA-48 | **yes** -- ignored with nothing to repeat (vterm-patch/0019) | **no** -- not emitted; identical cells written out |
+| REP (repeat last graphic character) | ECMA-48 | **yes** -- ignored with nothing to repeat (vterm-patch/0019); XTGETTCAP answers rep | **detects** -- XTGETTCAP rep asked alone; a run of one character, colours and attributes goes out as the character and CSI n b where that is shorter; never a cluster |
 | DECSTBM top and bottom margins | VT100 | **yes** -- invalid region ignored as xterm (patch 0022) | **no** -- no scroll regions set |
 | DECSLRM left and right margins, DECLRMM (mode 69) | VT420 | **yes** -- DECBI/DECFI/SL/SR absent; wraps to col 0 in DECLRMM | **no** -- not emitted |
 | Tab stops: HTS TBC CHT CBT | ECMA-48 / VT100 | **yes** | **no** -- no HTS/TBC/CHT; CSI Z parsed only as Shift+Tab key |
@@ -138,7 +138,7 @@ qtty asks about first it does without when the answer is no.
 | DECRQM mode query, ANSI and DEC (CSI ? Ps $ p) | VT300 | **yes** -- ANSI form added by vterm-patch/0024; off features say 0 | **uses** -- asks ?1006 ?1004 ?2004 ?2026; DECRPM parsed |
 | DECRQSS setting query (DCS $ q) | VT300 | **yes** -- SGR, DECSTBM, DECSLRM, DECSCUSR, DECSCA only | **no** -- not sent |
 | XTVERSION terminal name and version (CSI > q) | xterm | **yes** -- answers BeerSSH(version) (patch 0006) | **partial** -- sent only when $TMUX set, to confirm tmux |
-| XTGETTCAP terminfo query (DCS + q) | xterm | **partial** -- only TN, Co/colors, RGB, Tc; others 0+r | **uses** -- asks RGB and Tc to decide truecolour |
+| XTGETTCAP terminfo query (DCS + q) | xterm | **partial** -- only TN, Co/colors, RGB, Tc and rep (as ncurses' xterm); others 0+r | **uses** -- asks RGB and Tc to decide truecolour, and rep in a request of its own |
 | XTWINOPS size reports (CSI 14 t, 16 t, 18 t) | xterm / dtterm | **yes** -- 14 t, 16 t and 18 t answered | **uses** -- CSI 14t/16t at start and on resize; 4t/6t replies parsed |
 | XTWINOPS resize and move requests (CSI 8 t, 3 t, ...) | xterm / dtterm | **no** -- deliberately silent | **no** -- never requests a resize or move |
 | Title push and pop (CSI 22 t / 23 t) | xterm | **yes** -- window title; ten deep, as xterm | **uses** -- 22;2t on entry, 23;2t on exit |
@@ -251,7 +251,10 @@ terminal that implements it (qtty asks, fenced by DA1, as for kitty):
 BeerSSH has the table above since 2026-12-15 (its `media` terminal
 feature, on by default): the sound is mixed and played through snurra's
 output, and a terminal replaying a kept shell's history plays none of
-it again. The socket below too, since the same day.
+it again. The socket below too, since the same day. Heard end to end
+with qtty's sender (bef6ab6) the same day, in-band in a local terminal and on
+the socket over SSH: two seconds of 440 Hz arrived as 2.000 s at the level
+sent, with no gap.
 
 **Audio goes outside the terminal stream where it can.** Its own SSH
 channel can be shaped and buffered apart from the screen, and a large
@@ -294,7 +297,7 @@ bracket each update in `?2026`.
   cells placed again -- and the next frame carries the newest. Text frames
   carry on meanwhile. Unanswered for 2 s is lost; a terminal that answers
   no picture in 2 s is not asked again.
-- **EL, ECH, REP, scroll regions**: EL built, for a row's trailing blanks. REP waits on a way to ask for it -- a terminal without it drops the repeated characters -- and scroll regions on knowing a scroll from a repaint.
+- **EL, ECH, REP, scroll regions**: EL built, for a row's trailing blanks. REP built where XTGETTCAP answers `rep` (BeerSSH's d4e8fa1): asked alone, since xterm answers 0 to a request as soon as one name in it is missing. Scroll regions wait on knowing a scroll from a repaint.
 - **The clock**: built. qtty asks `a=q` in its batched query, fenced by
   DA1, and gives an application `qtty/audio.h` -- open a stream, write
   PCM, close it, and stamp the next frame with a stream's sample (`a=at`,

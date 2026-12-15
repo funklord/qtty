@@ -154,9 +154,17 @@ void scan_winop(const QByteArray &b, TermCaps &out) {
 // rather than taken from $COLORTERM, which is inherited by everything the
 // shell starts and so survives an ssh to a machine whose terminal is not the
 // one that set it.
+//
+// "rep" is ECMA-48 REP, asked in a request of its own: in xterm "an invalid
+// name ... ends processing of the list of names" (ctlseqs), so asking for it
+// beside RGB would cost direct colour on a terminal that has that and not
+// rep -- xterm itself, whose table holds key names, Co, TN and RGB, answers
+// rep with 0 and so gets no REP, though it has it. Every reply is read, the
+// two requests being answered separately.
 void scan_tcap(const QByteArray &b, TermCaps &out) {
 	static const QByteArray rgb_hex("524742");     // "RGB"
 	static const QByteArray tc_hex("5463");        // "Tc"
+	static const QByteArray rep_hex("726570");     // "rep"
 	for (int i = 0; i + 4 < b.size(); ++i) {
 		if (uchar(b[i]) != 0x1b || b[i + 1] != 'P') continue;
 		int j = i + 2;
@@ -170,12 +178,13 @@ void scan_tcap(const QByteArray &b, TermCaps &out) {
 				++j;
 			const QByteArray got = b.mid(name, j - name);
 			if (got == rgb_hex || got == tc_hex) out.truecolor = true;
+			if (got == rep_hex) out.rep = true;
 			while (j < b.size() && b[j] != ';'
 			       && uchar(b[j]) != 0x1b && uchar(b[j]) != 0x07)
 				++j;
 			if (j < b.size() && b[j] == ';') ++j;
 		}
-		return;
+		i = j;
 	}
 }
 
@@ -443,6 +452,8 @@ QByteArray caps_query(bool tmux_answers) {
 	    "\033_Ga=d,d=I,i=34,q=2\033\\"
 	    // Direct colour, asked rather than inherited.
 	    "\033P+q524742;5463\033\\"
+	    // Whether the terminal repeats a character on CSI n b, alone.
+	    "\033P+q726570\033\\"
 	    // The ground pair and the sizes, from their own functions for the
 	    // same reason; left out where tmux answers them, at collect_caps().
 	    + (tmux_answers ? ground_query() + size_query() : QByteArray()) +

@@ -319,6 +319,7 @@ static void parse_into(Qtty::CellBuffer &out, const QByteArray &raw) {
 	const int cols = out.cols(), rows = out.rows();
 	int row = 0, col = 0;
 	Attrs attrs;
+	QString last;                                 // the last character printed
 	int i = 0;
 	const int n = raw.size();
 	const auto num = [](const QByteArray &b) { return b.isEmpty() ? 0 : b.toInt(); };
@@ -345,6 +346,16 @@ static void parse_into(Qtty::CellBuffer &out, const QByteArray &raw) {
 					// the cursor where it was.
 					if (row >= 0 && row < rows && col < cols)
 						out.fill(QRect(col, row, cols - col, 1), Cell());
+				} else if (final_byte == 'b' && !last.isEmpty()) {
+					// REP: the last character printed, again, n times.
+					for (int k = qMax(1, num(body)); k > 0; --k, ++col) {
+						if (row < 0 || row >= rows || col < 0 || col >= cols)
+							continue;
+						Cell c = out.at(col, row);
+						c.ch = last;
+						c.attrs = attrs;
+						out.fill(QRect(col, row, 1, 1), c);
+					}
 				} else if (final_byte == 'm') {
 					const QList<QByteArray> ps = body.split(';');
 					for (int k = 0; k < ps.size(); ++k) {
@@ -388,6 +399,7 @@ static void parse_into(Qtty::CellBuffer &out, const QByteArray &raw) {
 		else if ((u & 0xF8) == 0xF0) len = 4;
 		const QString g = QString::fromUtf8(raw.mid(i, len));
 		i += len;
+		last = g;
 		if (row >= 0 && row < rows && col >= 0 && col < cols) {
 			Cell c = out.at(col, row);
 			c.ch = g;
@@ -2342,6 +2354,25 @@ int suite_backend() {
 		      "but a 0 reply is the terminal saying it has neither");
 		CHECK(!caps_of("\033P1+r4photo=1\033\\").truecolor,
 		      "and an unrelated capability is not truecolor");
+		// -- REP, asked alone (8.815): xterm answers 0 to a request naming
+		//    several capabilities as soon as one is missing.
+		CHECK(caps_of("\033P1+r726570=2570316325635c455b2570322537423125372d2564"
+		              "62\033\\").rep,
+		      "rep in a tcap reply");
+		CHECK(!caps_of("\033P0+r726570\033\\").rep
+		      && !caps_of("\033P1+r524742\033\\").rep,
+		      "but not from a 0 reply, nor from a reply naming only RGB");
+		{
+			const TermCaps both = caps_of("\033P1+r524742\033\\"
+			                              "\033P1+r726570=1b\033\\");
+			const TermCaps after_no = caps_of("\033P0+r524742\033\\"
+			                                  "\033P1+r726570=1b\033\\");
+			CHECK(both.truecolor && both.rep && after_no.rep && !after_no.truecolor,
+			      "every tcap reply is read, not the first one alone");
+		}
+		CHECK(caps_query().contains("\033P+q726570\033\\"),
+		      "and rep is asked in a request of its own, so a terminal without"
+		      " it keeps direct colour");
 
 		// -- OSC 11, where each component is scaled by ITS OWN width. Reading
 		//    two digits per field turns white into near-black on every
@@ -4764,6 +4795,8 @@ int suite_backend() {
 						Cell red;
 						red.bg = Color::rgb(qRgb(200, 0, 0));
 						d3.fill(QRect(16, 1, 4, 1), red);
+						for (int x = 0; x < 12; ++x)
+							d3.at(x, 2).ch = QStringLiteral("-");
 						nosy.forget_screen();
 						fflush(stdout);
 						::dup2(slave, 1);
@@ -4782,6 +4815,55 @@ int suite_backend() {
 						const CellBuffer back = parse_frame(eout, 20, 4);
 						CHECK(back.at(5, 0).ch == QStringLiteral(" ")
 						      && back.at(1, 0).ch == QStringLiteral("b"),
+						      "and the screen the bytes make is the frame");
+						CHECK(eout.contains("------------") && !eout.contains("-\033[11b"),
+						      "and no REP goes to a terminal that did not answer rep");
+
+						// REP where the terminal answered rep (8.815).
+						fflush(stdout);
+						::dup2(slave, 1);
+						{
+							QByteArray yes = answer;
+							yes.replace("\033[?2026;1$y", "\033[?2026;0$y");
+							yes.prepend("\033P1+r726570=1b\033\\");
+							const ssize_t w5 = ::write(master, yes.constData(),
+							                           yes.size());
+							(void)w5;
+						}
+						AnsiBackend rp;
+						Recorder rp_rec;
+						rp.set_event_sink(&rp_rec);
+						while (::read(master, drain, sizeof(drain)) > 0) { }
+						CellBuffer r4(20, 4);
+						for (int x = 0; x < 12; ++x)
+							r4.at(x, 0).ch = QStringLiteral("-");
+						for (int x = 0; x < 3; ++x)
+							r4.at(x, 1).ch = QStringLiteral("=");
+						for (int x = 0; x < 6; ++x)
+							r4.at(x, 2).ch = QString::fromUtf8("e\xcc\x81");
+						for (int x = 0; x < 8; ++x)
+							r4.at(x + 4, 3).ch = QString::fromUtf8("\xe2\x94\x80");
+						r4.at(12, 3).ch = QStringLiteral("x");
+						rp.present(r4, QRegion());
+						QByteArray rout;
+						while ((n = ::read(master, drain, sizeof(drain))) > 0)
+							rout.append(drain, int(n));
+						fflush(stdout);
+						::dup2(keep_out, 1);
+						CHECK(rout.contains("-\033[11b"),
+						      "a run of one character goes out as REP where the"
+						      " terminal answered rep");
+						CHECK(rout.contains(QByteArray("\xe2\x94\x80\033[7bx")),
+						      "and a run of box drawing too, the next cell after it");
+						CHECK(rout.contains("===") && !rout.contains("=\033[2b"),
+						      "but not a run REP would not shorten");
+						CHECK(rout.contains(QByteArray("e\xcc\x81" "e\xcc\x81")) && !rout.contains("\xcc\x81\033[5b"),
+						      "nor a cluster, whose last character is its combining mark");
+						const CellBuffer rb = parse_frame(rout, 20, 4);
+						CHECK(rb.at(11, 0).ch == QStringLiteral("-")
+						      && rb.at(12, 0).ch == QStringLiteral(" ")
+						      && rb.at(11, 3).ch == QString::fromUtf8("\xe2\x94\x80")
+						      && rb.at(12, 3).ch == QStringLiteral("x"),
 						      "and the screen the bytes make is the frame");
 					}
 

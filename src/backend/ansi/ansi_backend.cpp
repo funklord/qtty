@@ -291,6 +291,11 @@ AnsiBackend::AnsiBackend() {
 			if (again.answered) caps_ = again;
 		}
 	}
+	qCDebug(lc_terminal, "runs of one character %s",
+	        caps_.rep ? "go out as REP, the terminal having answered"
+	                    " XTGETTCAP rep"
+	                  : "are written out in full: XTGETTCAP rep was not"
+	                    " answered");
 
 	// THE KEYBOARD FLAGS, and here rather than in resume() for the first
 	// time round: the constructor calls resume() above to get raw mode
@@ -1633,6 +1638,24 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				out += plain_dot(u);
 			else
 				out += c.ch.toUtf8();
+			// REP (CSI n b, ECMA-48) for a run of cells identical to this
+			// one -- the same character, colours and attributes -- where the
+			// terminal said it has it (TermCaps::rep): a rule of box
+			// drawing, a bar, a filled row. One character only, since REP
+			// repeats the last one printed and a cluster's last one is its
+			// combining mark; and only where it is shorter than the run.
+			if (!caps_.rep || c.width != 1) continue;
+			int k = x + 1;
+			while (k < to && composed.at(k, y) == c) ++k;
+			const int reps = k - x - 1;
+			if (reps < 2) continue;
+			const int glyph = int(c.ch.toUtf8().size());
+			const QByteArray rep = "\033[" + QByteArray::number(reps) + 'b';
+			if (qint64(reps) * glyph <= rep.size()
+			    || c.ch.toUcs4().size() != 1 || has_control(c.ch))
+				continue;
+			out += rep;
+			x = k - 1;
 		}
 	};
 	// Where a row's last cells are plain blanks -- a space, narrow, no

@@ -11028,3 +11028,59 @@ find = "\t\telse if (k == \"socket\" && v.startsWith(\"tcp:127.0.0.1:\")) {\n"
 into = "\t\telse if (k == \"socket\" && v.startsWith(\"tcp:\") && v.lastIndexOf(':') > 4) {\n"
 count = 1
 check = "and a socket that is not this machine's loopback is not taken"
+
+[[sabotage]]
+name = "REP: sent whether or not the terminal answered rep"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\tif (!caps_.rep || c.width != 1) continue;\n"
+into = "\t\t\tif (c.width != 1) continue;\n"
+count = 1
+check = "and no REP goes to a terminal that did not answer rep"
+
+[[sabotage]]
+name = "REP: a cluster is repeated as if it were one character"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\t    || c.ch.toUcs4().size() != 1 || has_control(c.ch))\n"
+into = "\t\t\t    || has_control(c.ch))\n"
+count = 1
+check = "nor a cluster, whose last character is its combining mark"
+
+[[sabotage]]
+name = "REP: used for a run it does not shorten"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\tif (qint64(reps) * glyph <= rep.size()\n"
+into = "\t\t\tif (false\n"
+count = 1
+check = "but not a run REP would not shorten"
+
+[[sabotage]]
+name = "REP: never used"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\tout += rep;\n\t\t\tx = k - 1;\n"
+into = "\t\t\tcontinue;\n"
+count = 1
+check = "a run of one character goes out as REP where the terminal answered rep"
+
+[[sabotage]]
+name = "tcap: only the first reply is read"
+file = "src/backend/ansi/term_caps.cpp"
+find = "\t\t\tif (j < b.size() && b[j] == ';') ++j;\n\t\t}\n\t\ti = j;\n"
+into = "\t\t\tif (j < b.size() && b[j] == ';') ++j;\n\t\t}\n\t\treturn;\n"
+count = 1
+check = "every tcap reply is read, not the first one alone"
+
+[[sabotage]]
+name = "tcap: rep is not recognised in a reply"
+file = "src/backend/ansi/term_caps.cpp"
+find = "\t\t\tif (got == rep_hex) out.rep = true;\n"
+into = ""
+count = 1
+check = "rep in a tcap reply"
+
+[[sabotage]]
+name = "tcap: rep is asked beside RGB, where a terminal without it answers 0 to both"
+file = "src/backend/ansi/term_caps.cpp"
+find = "\t    \"\\033P+q524742;5463\\033\\\\\"\n\t    // Whether the terminal repeats a character on CSI n b, alone.\n\t    \"\\033P+q726570\\033\\\\\"\n"
+into = "\t    \"\\033P+q524742;5463;726570\\033\\\\\"\n"
+count = 1
+check = "and rep is asked in a request of its own, so a terminal without it keeps direct colour"
