@@ -64593,3 +64593,18 @@ hints, names nothing and is counted after its first line (application.cpp).
 
 Checked in `suite_router` (three checks, two sabotage entries, both
 red).
+
+### 8.821 The chat example chimes (2026-12-15)
+
+Asked for by the holder: the chat example with sound. It had none, and a
+desktop chat's idiom, `QApplication::beep()`, is silent under qtty. The
+terminal frontend in `example/chat/main.cpp` now plays two short notes
+(880 then 1320 Hz, 90 ms each) for every message added, through
+`qtty/audio.h` where the terminal plays PCM, and rings the terminal's
+bell (`Qtty::bell()`) where it does not. `chat.h` is untouched: the
+window stays plain Qt, and the sound is the frontend's, as its status
+line is. `chat.sound` says at debug level which way it went.
+
+Measured in BeerSSH 1.02-014 on the holder's desktop: one message typed
+sent six media packets, about 23 KB, the two notes' PCM in base64, and
+BeerSSH's ALSA stream was running.

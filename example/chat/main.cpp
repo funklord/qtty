@@ -30,10 +30,55 @@
 #include <QtWidgets>
 #include <unistd.h>          // isatty, for frontend autodetection
 #include <functional>        // the refit the status line is reinstalled by
+#include <cmath>             // the chime
 #include "chat.h"
 
 #ifndef QTTY_NO_TUI
 #  include <qtty/qtty.h>
+#endif
+
+#ifndef QTTY_NO_TUI
+Q_LOGGING_CATEGORY(lc_chat_sound, "chat.sound", QtInfoMsg)
+
+// Two notes, 880 Hz then 1320 Hz, 90 ms each with a falling edge, as
+// 48 kHz mono PCM -- short enough to sit under a message, not a tune.
+static QByteArray chime_pcm() {
+	const int rate = 48000, note = rate * 90 / 1000;
+	QByteArray pcm(2 * note * int(sizeof(qint16)), Qt::Uninitialized);
+	auto *s = reinterpret_cast<qint16 *>(pcm.data());
+	for (int n = 0; n < 2; ++n) {
+		const double hz = n ? 1320.0 : 880.0;
+		for (int i = 0; i < note; ++i) {
+			const double fade = 1.0 - double(i) / note;
+			s[n * note + i] = qint16(6000.0 * fade
+			                         * std::sin(2 * M_PI * hz * i / rate));
+		}
+	}
+	return pcm;
+}
+
+// The stream is opened once and kept, so a quick run of messages queues
+// one chime after another rather than opening a stream for each.
+static void chime() {
+	static int stream = 0;
+	static bool asked = false;
+	if (!asked && Qtty::audio_available()) {
+		asked = true;
+		stream = Qtty::audio_open(48000, 1);
+		qCDebug(lc_chat_sound, "the terminal plays sound; stream %d opened",
+		        stream);
+	}
+	if (stream) {
+		const QByteArray pcm = chime_pcm();
+		const qint64 took = Qtty::audio_write(stream, pcm);
+		if (took < pcm.size())
+			qCDebug(lc_chat_sound, "chime cut to %lld of %lld bytes: the"
+			        " terminal is a second behind", took, qint64(pcm.size()));
+		return;
+	}
+	qCDebug(lc_chat_sound, "no sound from the terminal; ringing its bell");
+	Qtty::bell();
+}
 #endif
 
 static bool wantTui(int argc, char **argv) {
@@ -217,6 +262,19 @@ int main(int argc, char **argv) {
 		refit->again = fit;
 		refit->setParent(&win);
 		win.installEventFilter(refit);
+
+		// A CHIME FOR EVERY MESSAGE SENT, from the frontend for the reason
+		// the status line is: the window is plain Qt and does not know a
+		// terminal can play sound. QApplication::beep() is silent under
+		// qtty (doc/keyboard-first.md), so a desktop program's idiom has no
+		// sound to make here; the terminal's own does. Where the terminal
+		// plays PCM (qtty/audio.h, BeerSSH does) two short notes go to it;
+		// where it does not, its bell rings.
+		//
+		// Asked when the message arrives, not here: before exec() has taken
+		// the terminal nothing has answered, and the answer is always no.
+		QObject::connect(&win.model, &QAbstractItemModel::rowsInserted,
+		                 &win, [] { chime(); });
 		return Qtty::exec(app, win);
 	}
 #endif
