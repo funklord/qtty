@@ -150,6 +150,9 @@ public:
 		lay->setSpacing(0);
 		screen_ = new Screen(backdrop);
 		status_ = new QLabel;
+		// Wrapped, so the line never makes the window wider than an
+		// 80-column terminal.
+		status_->setWordWrap(true);
 		lay->addWidget(screen_, 1);
 		lay->addWidget(status_);
 		screen_->installEventFilter(this);
