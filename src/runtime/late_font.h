@@ -27,6 +27,8 @@
 #pragma once
 #include <QSize>
 
+class QWidget;
+
 namespace Qtty {
 
 // Re-measure from the statics `set_font()` just wrote, and install the
@@ -59,5 +61,12 @@ bool setup_has_run();
 // terminal is the size it was -- and on_resize() multiplies it by the cell
 // that GridMetrics now reports, so this is the resize qtty already does.
 void relayout_live_routers(QSize cells);
+
+// Says, once per window and size, when a window has been laid out larger
+// than the terminal of `cells`: its minimum won, so section 7's policy shows
+// a part of it and scrolls. Nothing on the screen tells the program's author
+// why their window is cut, and the raster example's status line went
+// unnoticed that way -- it made the window 94 cells wide in a 72-cell kitty.
+void report_window_fit(QWidget *w, QSize cells);
 
 } // namespace Qtty

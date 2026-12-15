@@ -11124,3 +11124,19 @@ find = "\t\t\t\t\t    && six.size() != fit) {\n"
 into = "\t\t\t\t\t    && false) {\n"
 count = 1
 check = "and a sixel picture that is not whole cells is scaled to the cells it was laid out in"
+
+[[sabotage]]
+name = "window fit: a window larger than the terminal is reported at every resize"
+file = "src/runtime/application.cpp"
+find = "\tif (before == need) return;\n"
+into = "\tif (false) return;\n"
+count = 1
+check = "and qtty says so once, naming the window and the terminal's size, however often it is resized to the same size"
+
+[[sabotage]]
+name = "window fit: a resize says nothing of a window larger than the terminal"
+file = "src/runtime/input_router.cpp"
+find = "\treport_window_fit(win_, cells);\n"
+into = "\n"
+count = 1
+check = "and qtty says so once, naming the window and the terminal's size, however often it is resized to the same size"

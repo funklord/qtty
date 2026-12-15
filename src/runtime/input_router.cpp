@@ -4081,6 +4081,7 @@ void InputRouter::on_resize(QSize cells) {
 		w->resize(px);
 	}
 	QCoreApplication::processEvents();
+	report_window_fit(win_, cells);
 	if (frame_requested) frame_requested();
 }
 

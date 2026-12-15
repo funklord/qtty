@@ -1124,6 +1124,34 @@ bool apply_font_now() {
 	return install_grid_font(grid_font_request());
 }
 
+void report_window_fit(QWidget *w, QSize cells) {
+	if (!w || !w->isVisible()) return;
+	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+	if (cw <= 0 || ch <= 0) return;
+	const QSize need((w->width() + cw - 1) / cw, (w->height() + ch - 1) / ch);
+	const char *const said = "_qtty_fit_reported";
+	const QSize before = w->property(said).toSize();
+	if (need.width() <= cells.width() && need.height() <= cells.height()) {
+		if (before.isValid()) {
+			qCDebug(lc_application, "window \"%s\" (%s) fits the %dx%d terminal again",
+			        qPrintable(w->windowTitle()), w->metaObject()->className(),
+			        cells.width(), cells.height());
+			w->setProperty(said, QVariant());
+		}
+		return;
+	}
+	if (before == need) return;
+	w->setProperty(said, need);
+	const QSize min = w->minimumSizeHint().expandedTo(w->minimumSize());
+	qCInfo(lc_application,
+	       "window \"%s\" (%s) is laid out at %dx%d cells and the terminal is"
+	       " %dx%d: its minimum (%dx%d px) is larger, so part of it is shown"
+	       " and it scrolls",
+	       qPrintable(w->windowTitle()), w->metaObject()->className(),
+	       need.width(), need.height(), cells.width(), cells.height(),
+	       min.width(), min.height());
+}
+
 // The terminal's cell, as the grid's shape (8.809). Asked by the frame loop
 // with what the backend reports; does nothing until the cell is known or
 // when it has not changed, and nothing under QTTY_GRID=font.
@@ -1396,6 +1424,7 @@ int exec(QApplication &app, QWidget &win, ITerminalBackend &backend) {
 	win.resize(cells.width() * GridMetrics::cw(), cells.height() * GridMetrics::ch());
 	win.show();
 	QCoreApplication::processEvents();
+	report_window_fit(&win, cells);
 	set_focus_widget(win.focusWidget());
 
 	InputRouter router(&win);

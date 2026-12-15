@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2756 checks, 0 failures (2026-12-15). **The duration is 8.54 seconds of user time, taken
+2759 checks, 0 failures (2026-12-15). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64570,3 +64570,26 @@ stretched.
 picture that is not whole cells of a known terminal cell is scaled to
 exactly its cells before it is encoded. `trace.qtty.graphics.sixel` says
 when.
+
+### 8.820 A window larger than the terminal says so (2026-12-15)
+
+**Found by looking**: the raster example in kitty at its default size,
+72x22 cells of 9x18, showed its scene off to the right and its status
+line cut at "-- ar". The 88-character status label was one line, so
+its width was the window's minimum, and the window was laid out 94
+cells wide. Section 7's policy did what it says -- the window keeps its
+minimum and the terminal is a view onto it -- and the program's author
+had nothing to tell them why. The example wraps the label now (173a6a4).
+
+**qtty now says it, at info level in `qtty.application`**: after the
+first sizing and after every terminal resize, a window laid out larger
+than the terminal is named, with its size in cells, the terminal's, and
+its minimum in pixels. Once per window and size, so a terminal resized
+to the same size twice says it once; a window that fits again is
+recorded at debug level and forgotten. Info rather than warning because
+the policy is deliberate: the window works, it scrolls. The one Qt
+message that came near it, the offscreen plugin's notice about size
+hints, names nothing and is counted after its first line (application.cpp).
+
+Checked in `suite_router` (three checks, two sabotage entries, both
+red).

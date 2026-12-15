@@ -8,6 +8,7 @@
 #include <QtWidgets>
 #include "src/runtime/handover.h"
 #include "src/runtime/terminal_owner.h"
+#include "logged.h"
 #include <QTemporaryDir>
 #include "chat.h"
 #include "page_table.h"
@@ -17,6 +18,15 @@
 using namespace Qtty;
 
 static int fails = 0;
+
+// What Qt said while a call was being made; a plain function because
+// qInstallMessageHandler takes a function pointer.
+static QString g_said;
+static void keep_message(QtMsgType, const QMessageLogContext &,
+                         const QString &m) {
+	g_said += m;
+	g_said += QLatin1Char('\n');
+}
 // The failure carries the condition that was false, not only the sentence.
 // A message that cannot separate the hypotheses it will generate guarantees
 // the guessing: twice in one day an assertion here had to be diagnosed by
@@ -11709,6 +11719,45 @@ int suite_router() {
 		       paged, paged / ch);
 		CHECK(paged >= 5 * ch,
 		      "PageUp scrolls five rows, not one");
+	}
+
+	// A window whose minimum is wider than the terminal keeps its minimum,
+	// and section 7 shows part of it and scrolls. Nothing on the screen says
+	// why, so qtty says it in its log: once per window and size, naming the
+	// window. The raster example's one-line status label made its window 94
+	// cells wide in a 72-cell kitty, and the picture sat off to the right.
+	{
+		QWidget wide;
+		wide.setAttribute(Qt::WA_DontShowOnScreen);
+		wide.setWindowTitle(QStringLiteral("too-wide"));
+		auto *lay = new QVBoxLayout(&wide);
+		auto *line = new QLabel(QString(60, QLatin1Char('x')));
+		lay->addWidget(line);
+		wide.resize(GridMetrics::cells(70, 10));
+		wide.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&wide);
+		g_said.clear();
+		QtMessageHandler prev = qInstallMessageHandler(keep_message);
+		r.on_resize(QSize(30, 10));
+		r.on_resize(QSize(30, 10));
+		qInstallMessageHandler(prev);
+		printf("info: qtty said '%s'\n", qPrintable(g_said.trimmed()));
+		CHECK(wide.width() > 30 * cw,
+		      "a window whose minimum is wider than the terminal keeps it");
+		CHECK_LOGGED(g_said.count(QStringLiteral("too-wide")) == 1
+		          && g_said.contains(QStringLiteral("terminal is 30x10")),
+		      "and qtty says so once, naming the window and the terminal's"
+		      " size, however often it is resized to the same size");
+
+		g_said.clear();
+		prev = qInstallMessageHandler(keep_message);
+		line->setText(QStringLiteral("short"));
+		QCoreApplication::processEvents();
+		r.on_resize(QSize(70, 10));
+		qInstallMessageHandler(prev);
+		CHECK(!g_said.contains(QStringLiteral("is laid out at")),
+		      "and says nothing of a window that fits");
 	}
 
 	// The two sinks a terminal drives that nothing had called. A resize
