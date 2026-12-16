@@ -131,14 +131,14 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| DA1 primary device attributes (CSI c) | VT100 | **yes** -- ?1;2;4c with sixel, else libvterm's ?1;2c | **uses** -- sent as reply fence; attribute 4 taken as sixel |
+| DA1 primary device attributes (CSI c) | VT100 | **yes** -- ?1;2c, with 4 for sixel and 52 where the host may set the clipboard (OSC 52) | **uses** -- sent as reply fence; attribute 4 taken as sixel |
 | DA2 secondary device attributes (CSI > c) | VT220 | **yes** -- answers >0;100;0c | **no** -- not sent |
 | DA3 tertiary device attributes (CSI = c) | VT420 | **yes** -- unit ID answered as zeros, as xterm | **no** -- not sent |
 | DSR status (CSI 5 n) and CPR cursor position (CSI 6 n), DECXCPR (CSI ? 6 n) | VT100 | **yes** -- DECXCPR omits page parameter | **no** -- no CSI 5n/6n |
 | DECRQM mode query, ANSI and DEC (CSI ? Ps $ p) | VT300 | **yes** -- ANSI form added by vterm-patch/0024; off features say 0 | **uses** -- asks ?1006 ?1004 ?2004 ?2026; DECRPM parsed |
 | DECRQSS setting query (DCS $ q) | VT300 | **yes** -- SGR, DECSTBM, DECSLRM, DECSCUSR, DECSCA only | **no** -- not sent |
 | XTVERSION terminal name and version (CSI > q) | xterm | **yes** -- answers BeerSSH(version) (patch 0006) | **partial** -- sent only when $TMUX set, to confirm tmux |
-| XTGETTCAP terminfo query (DCS + q) | xterm | **partial** -- only TN, Co/colors, RGB, Tc and rep (as ncurses' xterm); others 0+r | **uses** -- asks RGB and Tc to decide truecolour, and rep in a request of its own |
+| XTGETTCAP terminfo query (DCS + q) | xterm | **partial** -- TN, Co/colors, RGB, Tc, rep, Ss, Se, Smulx, Setulc, smxx, rmxx, Smol, Rmol, and Ms where the host may set the clipboard; others 0+r | **uses** -- asks RGB and Tc to decide truecolour, and rep in a request of its own |
 | XTWINOPS size reports (CSI 14 t, 16 t, 18 t) | xterm / dtterm | **yes** -- 14 t, 16 t and 18 t answered | **uses** -- CSI 14t/16t at start and on resize; 4t/6t replies parsed |
 | XTWINOPS resize and move requests (CSI 8 t, 3 t, ...) | xterm / dtterm | **no** -- deliberately silent | **no** -- never requests a resize or move |
 | Title push and pop (CSI 22 t / 23 t) | xterm | **yes** -- window title; ten deep, as xterm | **uses** -- 22;2t on entry, 23;2t on exit |
@@ -157,10 +157,10 @@ qtty asks about first it does without when the answer is no.
 | OSC 52 clipboard write | xterm | **yes** -- off by default, per-host preset; 64 KB cap | **uses** -- OSC 52 c or p, size-capped |
 | OSC 52 clipboard read | xterm | **no** -- deliberately answered with silence | **no** -- deliberately not queried |
 | OSC 133 prompt and command marks | FinalTerm | **yes** -- A/B mark prompts, jumped to; D's exit status kept per command, a failed one marked beside its prompt; the last command's output selected (View); kitty's click_events=1 and 2 move the cursor by arrow keys; k=s/k=c continuation prompts; aid, cl and redraw ignored | **no** -- no OSC 133 |
-| Desktop notifications: OSC 9, OSC 777, OSC 99 | iTerm2 / urxvt / kitty | **partial** -- all three notify; 9 and 777 when not looked at. 99 as kitty and foot do it on a Linux desktop: i=, title, body and buttons in pieces and base64, a=focus/report, c=1 close reports, p=close, p=alive, p=? (answered with what the platform does), u=, w=, o=, through the desktop's notification service. Not icons or sounds; on Android, and where no service runs, shown plain and nothing reported back | **detects** -- 99 where p=? is answered: i=, title and body in base64, a=focus,report where offered, f=, w=, a later one replacing by its id, the activation report read. 777 or 9 only to a terminal that names itself in TERM_PROGRAM or TERM (iTerm2, WezTerm, Ghostty, an older foot) |
+| Desktop notifications: OSC 9, OSC 777, OSC 99 | iTerm2 / urxvt / kitty | **partial** -- all three notify; 9 and 777 when not looked at. 99 as kitty and foot do it on a Linux desktop: i=, title, body and buttons in pieces and base64, a=focus/report, c=1 close reports, p=close, p=alive, p=? (answered with what the platform does), u=, w=, o=, through the desktop's notification service. Not icons or sounds; on Android its own notifications too; where no service runs, shown plain and nothing reported back. A setting turns them plain or off | **detects** -- 99 where p=? is answered: i=, title and body in base64, a=focus,report where offered, f=, w=, a later one replacing by its id, the activation report read. 777 or 9 only to a terminal that names itself in TERM_PROGRAM or TERM (iTerm2, WezTerm, Ghostty, an older foot) |
 | OSC 9;4 progress bar | ConEmu / Windows Terminal | **yes** -- in front of the tab's and the window's title: 45%, failed, busy, paused | **no** -- no OSC 9;4 |
 | OSC 22 mouse pointer shape | xterm / kitty | **yes** -- CSS and X11 names, kitty's push, pop and ? query; unknown names refused | **no** -- no OSC 22 |
-| OSC 66 text sizing | kitty | **partial** -- as foot: the text written with the pen, w= the cells it takes (padded); s=, n/d, v, h read and the text shown at the ordinary size (vterm-patch/0035) | **no** -- no OSC 66 |
+| OSC 66 text sizing | kitty | **yes** -- s=, w=, n/d, v, h drawn (vterm-patch/0037); kept through the history, a resize and a kept shell's repaint. Not the rule that text written into a block's lower rows steps past it: there the block becomes ordinary text | **no** -- no OSC 66 |
 
 ### Graphics
 
@@ -198,7 +198,7 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| Bidirectional text | UAX 9 | **no** -- no bidi reordering | **uses** -- Qt orders text; sets BDSM explicit (CSI 8 l) |
+| Bidirectional text | UAX 9 | **partial** -- BDSM (CSI 8 h/l, DECRQM) reorders right-to-left text for display, line by line: strong letters, digits inside Hebrew or Arabic kept in order, neutrals by their neighbours, ASCII bracket pairs, mirrored glyphs; off unless a program sets it. selection, copying and the mouse go by where a cell is drawn; a paragraph's direction from SCP (CSI 2 SP k) or its first strong letter (DEC 2501), a right-to-left one drawn from the right edge. Not kitty's per-line settings (the direction is the one in force when drawn), nor explicit embeddings and isolates | **uses** -- Qt orders text; sets BDSM explicit (CSI 8 l) |
 
 ### Identity
 

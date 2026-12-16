@@ -5624,6 +5624,9 @@ int suite_router() {
 		QAction *go = edit->addAction(QStringLiteral("&Go On"));
 		QObject::connect(go, &QAction::triggered, [&ran_go] { ++ran_go; });
 		host.addActions({hidden, go});
+		// And on the widget with the focus, as near as an action can be: a
+		// title wins for what it is and not for where it stands in a list.
+		field->addAction(hidden);
 		QMenu *view = bar->addMenu(QStringLiteral("&View"));
 		view->addAction(QStringLiteral("&Tools"));
 		host.show();
