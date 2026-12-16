@@ -64829,3 +64829,41 @@ Four checks, four sabotage entries; seven older entries follow the code they
 break. The condition on presenting a frame was written out twice once `still`
 existed, and the second was dropped: two guards for one property cannot each
 be seen to fail.
+
+### 8.827 A style set before the first widget took GridStyle away for good (2026-12-16)
+
+**Found by building a desktop program that has never heard of qtty.** G1
+says an unmodified application; the suite's fixtures and the products are
+all written by people who know. `qtview`, our image viewer, was built in a
+scratch directory from its own sources with the three lines of adoption and
+nothing else, run in kitty and in tmux, and looked at. 8.827 to 8.830 are
+what one hour of that showed, and all four are ordinary things for a program
+to do.
+
+**The worst: `QApplication::setStyle()` between `setup()` and the first
+widget.** Qt tells the widgets there are, by `StyleChange`, and
+`StyleKeeper` listened for nothing else; with none there yet, GridStyle was
+replaced and nobody put it back. Menus, tool bars, trees and dialogs were
+then Fusion's, in pixels, on a grid of cells. That is where a program sets
+its style, and where `qtkit`, which every one of our GUIs vendors, sets
+Fusion for a dark desktop; the products that adopted qtty step round it on a
+terminal, which is why nobody had reported it. The keeper looks as each
+widget is made too, which is before that widget asks the style for anything,
+and at its polish.
+
+**And under a style sheet laid over such a style**, which the keeper left
+alone by the rule that re-wrapping a sheet from inside `setStyle()`
+crashes. It asks the sheet a hint only GridStyle answers, and where the
+answer is not ours, outside any `setStyle()`, takes the sheet off, puts
+GridStyle under it and lays it on again.
+
+`tool/style-probe.cpp` holds both, since the suite's process has had widgets
+from its first line. It fails against the library as it was: the widget's
+style answered 6 for a metric qtty answers 20.
+
+**The grid's own change of size told the widgets only of the font.** A
+terminal whose cell differs from the font's has the grid refitted on the
+first frame (8.809), and every metric GridStyle answers moves with it. A
+`QTreeView` keeps its indent and row heights until a `StyleChange`, so each
+eighth or ninth row of a tree had an empty one before it. One is sent now,
+after the font's.

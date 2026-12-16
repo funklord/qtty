@@ -4999,6 +4999,7 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 
 int GridStyle::styleHint(StyleHint hint, const QStyleOption *opt, const QWidget *w,
                         QStyleHintReturn *ret) const {
+	if (hint == kGridStyleHint) return kGridStyleAnswer;
 	switch (hint) {
 	case SH_DialogButtonBox_ButtonsHaveIcons:
 		// qtty draws no icons, so a button that reserves width for one spends

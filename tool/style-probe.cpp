@@ -72,5 +72,38 @@ int main(int argc, char **argv) {
 		        base.isEmpty() ? "nothing" : qPrintable(base));
 		return 1;
 	}
+
+	// AND ONE CHOSEN AFTER IT, before any widget: where an ordinary program
+	// sets its style, and where Qt tells nobody that it did (8.827). Here
+	// and not in the suite, whose process has had widgets since it began.
+	// The metric is one the two styles answer differently, checked to be.
+	const int cells = app.style()->pixelMetric(QStyle::PM_MenuBarItemSpacing);
+	const auto still_ours = [&](const char *what) {
+		const QMenuBar first;
+		const int got = first.style()->pixelMetric(QStyle::PM_MenuBarItemSpacing,
+		                                           nullptr, &first);
+		if (got == cells) return true;
+		fprintf(stderr, "style-probe: %s between setup() and the first widget,"
+		        " and the widget's style answers %d where qtty's answers %d\n",
+		        what, got, cells);
+		return false;
+	};
+	QApplication::setStyle(QStringLiteral("Fusion"));
+	if (app.style()->pixelMetric(QStyle::PM_MenuBarItemSpacing) == cells) {
+		fprintf(stderr, "style-probe: Fusion answers what qtty answers, so"
+		        " losing one for the other cannot be seen\n");
+		return 1;
+	}
+	if (!still_ours("a style set")) return 1;
+	QApplication::setStyle(QStringLiteral("Fusion"));
+	app.setStyleSheet(QStringLiteral("QMenuBar { color: red }"));
+	if (!still_ours("a style and a style sheet set")) return 1;
+	if (app.styleSheet().isEmpty()) {
+		fprintf(stderr, "style-probe: putting qtty's style back took the"
+		        " application's style sheet away\n");
+		return 1;
+	}
+	printf("style-probe: and a style or a sheet set after it, before any"
+	       " widget, is wrapped too\n");
 	return 0;
 }

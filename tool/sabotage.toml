@@ -4879,8 +4879,8 @@ check = "the segments themselves colour no cell"
 # dead suite is what a hang looks like too. 8.282.
 name = "an application style sheet is re-wrapped"
 file = "src/runtime/application.cpp"
-find = "\t\tif (qstrcmp(now->metaObject()->className(), \"QStyleSheetStyle\") == 0)\n\t\t\treturn QObject::eventFilter(o, e);"
-into = ""
+find = "\t\tif (qstrcmp(now->metaObject()->className(), \"QStyleSheetStyle\") == 0) {\n"
+into = "\t\tif (false) {\n"
 count = 1
 expect = "crash"
 check = "an application style sheet does not take the process down with it"

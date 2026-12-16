@@ -358,6 +358,13 @@ inline int leading_edge(int left, int right, int off, int w,
 	return dir == Qt::RightToLeft ? right + 1 - off - w : left + off;
 }
 
+// Is GridStyle somewhere under this style? A style sheet's style cannot be
+// looked into, being Qt's own, but hands a hint it does not know to the one it
+// covers; this one nobody else answers so.
+constexpr QStyle::StyleHint kGridStyleHint =
+    QStyle::StyleHint(uint(QStyle::SH_CustomBase) + 0x7174);
+constexpr int kGridStyleAnswer = 0x71747479;                  // "qtty"
+
 // A TABLE'S COLUMN SEPARATOR, AND THE CELL IT COSTS. Shared because this
 // tree has two writers of an item's layout -- GridStyle's CE_ItemViewItem
 // and CellItemDelegate -- and the suite asserts they agree. The file that

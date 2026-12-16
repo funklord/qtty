@@ -486,9 +486,19 @@ class StyleKeeper : public QObject {
 public:
 	explicit StyleKeeper(QObject *parent) : QObject(parent) {}
 	bool eventFilter(QObject *o, QEvent *e) override {
-		if (e->type() != QEvent::StyleChange || rewrapping_)
+		// StyleChange is what Qt says to the widgets there are. Before the
+		// first one there is nobody to say it to, and that is where a
+		// program sets its style: between setup() and its window. GridStyle
+		// was gone for good there -- menus, trees, tool bars all in Fusion's
+		// pixels on a grid of cells (8.827, qtview through qtkit). So it is
+		// looked at as each widget is made as well, which is before the
+		// widget asks the style for anything, and at its polish, for one
+		// made before a setStyle() that reached nobody.
+		const bool told = e->type() == QEvent::StyleChange;
+		if ((!told && e->type() != QEvent::Create && e->type() != QEvent::Polish)
+		    || rewrapping_)
 			return QObject::eventFilter(o, e);
-		QStyle *const now = QApplication::style();
+		QStyle *now = QApplication::style();
 		// dynamic_cast rather than qobject_cast: GridStyle carries no
 		// Q_OBJECT, and this tree already detects PixelSurface the same way
 		// and for the same reason -- a Q_OBJECT here would put moc in the
@@ -520,18 +530,36 @@ public:
 		// By CLASS NAME, since QStyleSheetStyle is private to Qt and is
 		// not a QProxyStyle in Qt 6 -- measured, the chain ends at it and
 		// baseStyle() is not reachable, so there is nothing to walk.
-		if (qstrcmp(now->metaObject()->className(), "QStyleSheetStyle") == 0)
-			return QObject::eventFilter(o, e);
+		//
+		// Except that it may be a sheet over a style that is NOT this one,
+		// set the same way before any widget was there. Asked through the
+		// sheet, which hands a hint it does not know to what it covers; and
+		// repaired only where nobody is inside setStyle(), by taking the
+		// sheet off, putting GridStyle under it and laying it on again.
+		QString sheet;
+		if (qstrcmp(now->metaObject()->className(), "QStyleSheetStyle") == 0) {
+			if (told || now->styleHint(kGridStyleHint) == kGridStyleAnswer)
+				return QObject::eventFilter(o, e);
+			sheet = qApp->styleSheet();
+			rewrapping_ = true;
+			qApp->setStyleSheet(QString());
+			now = QApplication::style();
+		}
 		// Wrap what the application chose. setStyle() adopts the argument
 		// and deletes the previous style, so the base has to be one Qt is
 		// not about to delete: take a fresh instance of the same key rather
 		// than the live pointer, which setStyle() would destroy underneath
 		// the proxy that had just been given it.
 		rewrapping_ = true;
-		QStyle *const base = QStyleFactory::create(Qtty::style_name(now));
+		const QString name = Qtty::style_name(now);
+		QStyle *const base = QStyleFactory::create(name);
 		QApplication::setStyle(new GridStyle(
 		    base ? base : QStyleFactory::create(QStringLiteral("Fusion"))));
+		if (!sheet.isEmpty()) qApp->setStyleSheet(sheet);
 		rewrapping_ = false;
+		qCDebug(lc_application, "the application's style %s is wrapped in"
+		        " qtty's again%s", qPrintable(name),
+		        sheet.isEmpty() ? "" : ", under its style sheet");
 		return QObject::eventFilter(o, e);
 	}
 private:
@@ -1218,6 +1246,22 @@ static bool install_grid_font(const QFont &f) {
 	for (QWidget *w : widgets) {
 		QEvent fc(QEvent::FontChange);
 		QApplication::sendEvent(w, &fc);
+	}
+	// AND THAT THE STYLE'S METRICS MOVED, since every one GridStyle answers
+	// is a number of cells. A QTreeView asks for its indent and a header for
+	// its section once and keeps the answer until a StyleChange; a tree's
+	// rows stayed 19 pixels on a grid of 17, so each eighth or ninth row
+	// had an empty one before it and its arrow across both (8.827, seen in
+	// qtview on kitty). A second pass, so that nobody lays itself out at
+	// the new metrics in a font it is about to lose; and over pointers that
+	// notice a widget deleted by the one before it.
+	QVector<QPointer<QWidget>> alive;
+	const auto all = QApplication::allWidgets();
+	for (QWidget *w : all) alive.append(w);
+	for (const QPointer<QWidget> &w : std::as_const(alive)) {
+		if (!w) continue;
+		QEvent sc(QEvent::StyleChange);
+		QApplication::sendEvent(w.data(), &sc);
 	}
 	// And the windows, which are the right size in CELLS and the wrong size
 	// in pixels until somebody multiplies again. The terminal has not
