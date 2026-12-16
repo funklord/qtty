@@ -5603,6 +5603,58 @@ int suite_router() {
 		QCoreApplication::processEvents();
 	}
 
+	// ---- a menu bar's title before an item inside a closed menu -----------
+	//
+	// A program that adds its actions to the window as well, so that their
+	// keys work with the menu bar hidden, has them all nearer the focus than
+	// the bar is; qtview is one, and Alt+V ran an item nobody could see.
+	{
+		QWidget host;
+		host.setAttribute(Qt::WA_DontShowOnScreen);
+		host.resize(GridMetrics::cells(40, 8));
+		auto *field = new QLineEdit(&host);
+		field->setGeometry(0, 3 * GridMetrics::ch(), 10 * GridMetrics::cw(),
+		                   GridMetrics::ch());
+		auto *bar = new QMenuBar(&host);
+		bar->setGeometry(0, 0, 40 * GridMetrics::cw(), GridMetrics::ch());
+		int ran = 0, ran_go = 0;
+		QMenu *edit = bar->addMenu(QStringLiteral("&Edit"));
+		QAction *hidden = edit->addAction(QStringLiteral("&View in New Window"));
+		QObject::connect(hidden, &QAction::triggered, [&ran] { ++ran; });
+		QAction *go = edit->addAction(QStringLiteral("&Go On"));
+		QObject::connect(go, &QAction::triggered, [&ran_go] { ++ran_go; });
+		host.addActions({hidden, go});
+		QMenu *view = bar->addMenu(QStringLiteral("&View"));
+		view->addAction(QStringLiteral("&Tools"));
+		host.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&host);
+		Qtty::set_current_window(&host);
+		field->setFocus();
+		set_focus_widget(field);
+		QCoreApplication::processEvents();
+		r.on_key({0, QStringLiteral("v"), false, true, false});
+		QCoreApplication::processEvents();
+		CHECK(ran == 0 && view->isVisible(),
+		      "a menu bar's letter opens its menu, and does not run an item"
+		      " with the same letter out of another menu that is closed");
+		view->hide();
+		QCoreApplication::processEvents();
+		QStringList v;
+		const auto clashes = mnemonic_conflicts(&host);
+		for (const auto &c : clashes)
+			if (c.first == QLatin1Char('v')) v = c.second;
+		CHECK(!v.isEmpty() && v.first() == QStringLiteral("&View"),
+		      "and the report of letters claimed twice names the menu first,"
+		      " which is the one that wins");
+		r.on_key({0, QStringLiteral("g"), false, true, false});
+		QCoreApplication::processEvents();
+		CHECK(ran_go == 1,
+		      "while a letter no menu's title claims still reaches an item");
+		host.hide();
+		QCoreApplication::processEvents();
+	}
+
 	// ---- two containers claiming one chord, which is nearest-wins ---------
 	//
 	// Qt's own MDI is where this was found: every QMdiSubWindow's system menu

@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2788 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
+2791 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64867,3 +64867,19 @@ first frame (8.809), and every metric GridStyle answers moves with it. A
 `QTreeView` keeps its indent and row heights until a `StyleChange`, so each
 eighth or ninth row of a tree had an empty one before it. One is sent now,
 after the font's.
+
+### 8.828 A menu bar's letter opens its menu (2026-12-16)
+
+In qtview **Alt+V ran "&View in New Window"**, an item of a closed menu,
+where the bar said "&View", and Alt+F ran another F. All actions had one
+rank and the nearest to the focus won; a program that adds its actions to
+the window too, so that their keys work while the menu bar is hidden, has
+every one of them nearer than the bar. So menus could not be opened by
+their letters, and the key ran a command nobody could see.
+
+A menu bar's title ranks before the other actions. 8.154 put a menu's letter
+before a button's for being the older meaning, and this is the oldest of
+them. `mnemonic_conflicts()` names the title first, as the one that wins.
+**The row in 0b is untouched**: whether an item answers at all while its menu
+is closed is still the holder's, and an item whose letter no title claims
+still does.

@@ -2085,7 +2085,7 @@ check = "while a claim whose buddy is hidden is no claim"
 # the shared list exists to prevent, arrived at from the other side.
 name = "the mnemonic list forgets the actions"
 file = "src/runtime/input_router.cpp"
-find = "\t\tout.append({mnemonic_of(a->text()), a, a->text(), -1, 0});"
+find = "\t\tout.append({mnemonic_of(a->text()), a, a->text(), -1,\n\t\t            titles.contains(a) ? -1 : 0});"
 into = ""
 count = 1
 check = "and the key does what the report said it would"
@@ -11324,3 +11324,19 @@ find = "had.picture == rgba.cacheKey()) {"
 into = "false) {"
 count = 1
 check = "an overlay the terminal holds is not sent again: nothing where it is as it was, a placement where it moved, and the picture where it is another"
+
+[[sabotage]]
+name = "mnemonic: a menu bar's title is one action among the others"
+file = "src/runtime/input_router.cpp"
+find = "titles.contains(a) ? -1 : 0});"
+into = "titles.contains(a) ? 0 : 0});"
+count = 1
+check = "a menu bar's letter opens its menu, and does not run an item with the same letter out of another menu that is closed"
+
+[[sabotage]]
+name = "mnemonic: the report names claimants in the order they were built"
+file = "src/runtime/input_router.cpp"
+find = "actions.begin(), actions.end(), [](const QAction *a) { return bar_title(a); });"
+into = "actions.begin(), actions.begin(), [](const QAction *a) { return bar_title(a); });"
+count = 1
+check = "and the report of letters claimed twice names the menu first, which is the one that wins"

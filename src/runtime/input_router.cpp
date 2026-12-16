@@ -959,7 +959,15 @@ struct MnemonicClaim {
 	// answered in findChildren order -- measured, with the focus in the
 	// right-hand panel, Alt+S fired the LEFT panel's button. Same shape as
 	// the chord ambiguity of 8.174, one mechanism along.
-	int rank = 0;                 // 0 actions, 1 buttons and labels, 2 tabs
+	//
+	// AND A MENU BAR'S TITLE BEFORE THE ACTIONS, which is the same reason
+	// once more: Alt and a title's letter opening that menu is the oldest
+	// meaning there is. Among the actions it lost to whichever was nearest
+	// the focus, and a program that also adds its actions to the window --
+	// so that their keys work with the menu bar hidden -- has all of them
+	// nearer. Measured in qtview: Alt+V ran "&View in New Window" out of a
+	// closed menu where the bar said "&View" (8.828).
+	int rank = 0;        // -1 menu titles, 0 actions, 1 buttons and labels, 2 tabs
 };
 
 // EVERY OBJECT THAT COULD CARRY A LETTER, whether or not it does. The
@@ -978,6 +986,14 @@ struct MnemonicClaim {
 static QVector<const QWidget *> owners_of(const QAction *a);
 static bool owners_can_answer(const QVector<const QWidget *> &owners);
 
+// Is this what a menu bar has written on it?
+static bool bar_title(const QAction *a) {
+	const auto objects = Qtty::associated_objects(a);
+	for (QObject *o : objects)
+		if (qobject_cast<QMenuBar *>(o)) return true;
+	return false;
+}
+
 static QVector<MnemonicClaim> mnemonic_candidates(QWidget *scope) {
 	QVector<MnemonicClaim> out;
 	if (!scope) return out;
@@ -988,7 +1004,13 @@ static QVector<MnemonicClaim> mnemonic_candidates(QWidget *scope) {
 	// letters twice. The matcher does not care, since it acts on the first
 	// match either way; a report of collisions cares completely.
 	QSet<const QObject *> counted;
-	for (QAction *a : mnemonic_actions(scope)) {
+	// The titles first, since the first of a letter's claimants is the one
+	// mnemonic_conflicts() says wins.
+	QList<QAction *> actions = mnemonic_actions(scope);
+	const auto titled = std::stable_partition(
+	    actions.begin(), actions.end(), [](const QAction *a) { return bar_title(a); });
+	const QSet<const QAction *> titles(actions.begin(), titled);
+	for (QAction *a : std::as_const(actions)) {
 		if (!a->isEnabled() || a->isSeparator()) continue;
 		// THE OWNER'S STATE, which this asked for widgets and not for
 		// actions -- the same hole 8.503 closed in shortcut_claims(), in the
@@ -1017,7 +1039,8 @@ static QVector<MnemonicClaim> mnemonic_candidates(QWidget *scope) {
 		if (!owners_can_answer(owners_of(a))) continue;
 		if (counted.contains(a)) continue;
 		counted.insert(a);
-		out.append({mnemonic_of(a->text()), a, a->text(), -1, 0});
+		out.append({mnemonic_of(a->text()), a, a->text(), -1,
+		            titles.contains(a) ? -1 : 0});
 	}
 	for (QWidget *w : scope->findChildren<QWidget *>()) {
 		if (!w->isVisible() || !w->isEnabled()) continue;
