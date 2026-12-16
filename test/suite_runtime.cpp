@@ -1311,6 +1311,56 @@ int suite_runtime() {
 		CHECK(GridGuard::violations() == 0, "reset clears the count");
 	}
 
+	// A widget is painted for the frame and not also into Qt's own backing
+	// store, which nobody is shown (8.824) -- while a picture the program
+	// takes of it is painted as ever, and the next update still asks.
+	{
+		struct Counted : QWidget {
+			int paints = 0;
+			using QWidget::QWidget;
+			void paintEvent(QPaintEvent *) override {
+				++paints;
+				QPainter p(this);
+				p.fillRect(rect(), paints % 2 ? Qt::red : Qt::blue);
+			}
+		};
+		NullBackend backend(QSize(20, 4));
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		auto *w = new Counted(&win);
+		w->setGeometry(0, 0, cw * 10, ch * 2);
+		win.resize(GridMetrics::cells(20, 4));
+		win.show();
+		QCoreApplication::processEvents();
+		InputRouter router(&win);
+		Compositor comp(&win, &router);
+		FrameScheduler sched(&backend, &comp, &win);
+		sched.set_frame_interval(60000);          // frames only when asked
+		sched.render_now();
+		QCoreApplication::processEvents();
+
+		w->paints = 0;
+		w->update();
+		QCoreApplication::processEvents();
+		const int unseen = w->paints;
+		sched.render_now();
+		const int seen = w->paints;
+		w->update();
+		QCoreApplication::processEvents();
+		sched.render_now();
+		const int again = w->paints;
+		CHECK(unseen == 0 && seen == 1 && again == 2,
+		      "an updated widget is painted once, for the frame, and not into"
+		      " a backing store nobody sees");
+		const int before = w->paints;
+		w->update();
+		QCoreApplication::processEvents();
+		const QImage shot = w->grab().toImage();
+		const QRgb px = shot.isNull() ? 0 : shot.pixel(1, 1);
+		CHECK(w->paints == before + 1 && (qRed(px) > 200 || qBlue(px) > 200),
+		      "and a grab() of it is painted as ever");
+	}
+
 	// The other half of section 9's damage invariant. suite_budget asserts
 	// that an unchanged tree diffs to NOTHING, with a paired everywhere-
 	// different frame so a diff() returning nothing whatever it was handed

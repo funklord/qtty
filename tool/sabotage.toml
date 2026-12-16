@@ -10523,8 +10523,8 @@ check = "and its copies a pixel above and below share its row"
 [[sabotage]]
 name = "a surface is harvested at the grid's size"
 file = "src/render/cell_paint.cpp"
-find = "\t\tQSize at = terminal_pixels(w->size());"
-into = "\t\tQSize at = w->size();"
+find = "capped_size(terminal_pixels(w->size()), max_pixels);"
+into = "capped_size(w->size(), max_pixels);"
 count = 1
 check = "a pixel surface is harvested at the cell the terminal reported, and says the grid's size it stands for"
 
@@ -10699,8 +10699,8 @@ check = "under QTTY_RASTER_FPS a frame inside the interval shows the last one, a
 [[sabotage]]
 name = "raster widget: the picture's pixel cap is ignored"
 file = "src/render/cell_paint.cpp"
-find = "\t\tif (max_pixels > 0 && qint64(at.width()) * at.height() > max_pixels) {"
-into = "\t\tif (false && max_pixels > 0 && qint64(at.width()) * at.height() > max_pixels) {"
+find = "\tif (max_pixels <= 0 || qint64(at.width()) * at.height() <= max_pixels) return at;\n"
+into = "\tif (max_pixels >= 0) return at;\n"
 count = 1
 check = "QTTY_RASTER_PIXELS sends a smaller picture, drawn at the widget's size"
 
@@ -11212,3 +11212,27 @@ find = "\tif (end == from || end >= b.size()) return;\n\tout.notify = true;"
 into = "\tif (end >= b.size()) return;\n\tout.notify = true;"
 count = 1
 check = "the notification query goes before the fence, its answer says what is shown and reported, and its echo is no answer"
+
+[[sabotage]]
+name = "unseen paint: the backing store is painted too"
+file = "src/render/cell_paint.cpp"
+find = "return UnseenPaint::active();"
+into = "return false;"
+count = 1
+check = "an updated widget is painted once, for the frame, and not into a backing store nobody sees"
+
+[[sabotage]]
+name = "unseen paint: every paint outside a frame is dropped"
+file = "src/render/cell_paint.cpp"
+find = "return UnseenPaint::active();"
+into = "return true;"
+count = 1
+check = "and a grab() of it is painted as ever"
+
+[[sabotage]]
+name = "root cap: the window is painted at the terminal's size and brought down"
+file = "src/render/cell_paint.cpp"
+find = "raster ? raster_picture_cap(raster) : 0);"
+into = "0);"
+count = 1
+check = "and one under a pixel cap is painted at the size it is sent, the window itself or not"

@@ -8263,11 +8263,22 @@ int suite_backend() {
 						}
 					}
 				});
+				// Waited for rather than timed: at load 50 the reader had
+				// not run once in the 50 ms this used to sleep, and the
+				// check read an empty answer (2026-12-16). What has come is
+				// taken once it has stopped growing.
 				const auto take = [&] {
-					std::this_thread::sleep_for(std::chrono::milliseconds(50));
-					std::lock_guard<std::mutex> g(mu);
 					QByteArray got;
-					got.swap(all);
+					int quiet = 0;
+					for (int i = 0; i < 200 && quiet < 5; ++i) {
+						std::this_thread::sleep_for(std::chrono::milliseconds(10));
+						std::lock_guard<std::mutex> g(mu);
+						if (!got.isEmpty()) ++quiet;
+						if (all.isEmpty()) continue;
+						got.append(all);
+						all.clear();
+						quiet = 0;
+					}
 					return got;
 				};
 				take();

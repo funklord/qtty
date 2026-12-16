@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2771 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
+2774 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -3321,9 +3321,10 @@ argument:
   `WA_DontShowOnScreen` top-levels? CLOSED, affirmative.** It does, and
   that is the mechanism by which paint events keep flowing. Roughly 6 MB
   per top-level at 200x60 cells, plus one per popup and dialog, and
-  widgets are painted twice per frame -- once into the backingstore Qt
-  insists on, once into the `CellPaintDevice`. F9 then measured the cost
-  and found it irrelevant (§6).
+  widgets were painted twice per frame -- once into the backingstore Qt
+  insists on, once into the `CellPaintDevice`. F9 measured the cost on a
+  form and found it irrelevant (§6); for a game it was not, and the first
+  of the two is dropped since 8.824.
 
 Open:
 
@@ -64689,3 +64690,45 @@ link and names it in a box (the guide, *Opening a link*), and terminals
 make a visible URL clickable themselves, so OSC 8 would add a gesture for
 a URL folded over two rows and for a label whose text is not its address.
 Worth doing if a program asks.
+
+### 8.824 A widget is painted once a frame, and a window's picture at its cap (2026-12-16)
+
+**Both reported by hull** (its inbox message 20261216T1917Z), whose game
+view is the window itself.
+
+**The cap did not reach a window that is a surface.** `RootPrerender`
+paints such a window before the frame, at the terminal's resolution, and
+the harvest then brought that down to the capped size with a smooth
+transform: a game painted at 1600x1000 and averaged to 401x250, its own
+pixel-for-pixel drawing never seen. `capped_size()` is one function now and
+both callers use it, and `raster_picture_cap()` says what the cap is, the
+user's `QTTY_RASTER_PIXELS` over the program's, and none where the terminal
+is drawn in cells.
+
+**Every updated widget was painted twice**, which design.md 5.6 knew and
+F9 had measured as irrelevant, on a form. Qt answers `UpdateRequest` by
+painting what is dirty into the window's backing store, a buffer nobody is
+shown here, and the frame paints it again. `FrameScheduler` now resends the
+`UpdateRequest` it sees inside an `UnseenPaint`, and the paint filter drops
+a paint event that arrives while one lives and no frame is being drawn. Qt
+still clears what it thought dirty, so the next `update()` asks again; a
+`grab()` or `render()` of the program's own is outside the guard and paints
+as ever. An application filter installed after `exec()` sees an
+`UpdateRequest` twice; delivering it past the filters instead would have
+hidden it from every one installed before, which is the usual kind.
+
+Rejected: clearing the guard on the next event that is not a paint, with
+no resend. A program that calls `processEvents()` and then `grab()` has no
+event between the two, and would have been handed an empty picture.
+
+Measured 2026-12-16 with `example/raster` on a pty answering as kitty,
+160x50 cells of 10x20, three interleaved runs of six seconds each, load
+about 53, so for the order and not the figures:
+
+    QTTY_RASTER_PIXELS       before                  after
+    61440                    41% of a core, 32/s     23%, 35/s
+    none                     48%, 10/s               47%, 12/s
+
+Without the cap the smooth scaling, the compression and the comparison
+with the last frame are what is left, at 1600x1000. Three checks, three
+sabotage entries.

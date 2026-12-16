@@ -31,4 +31,36 @@ public:
 // drawn: scaled to `size` where it was painted at another.
 QImage prerendered(const QWidget *w, const QSize &size);
 
+// A picture `at` pixels large made smaller, in its own shape, until it has at
+// most `max_pixels`; 0 is no limit. One function because a root's picture is
+// painted before the harvest that caps it, and the two sizes have to agree or
+// the painted one is resampled to the other.
+QSize capped_size(const QSize &at, int max_pixels);
+
+class RasterWidget;
+// The cap on the picture `w` would go out as now, the user's over the
+// program's: 0 for none, or where this terminal is drawn in cells.
+int raster_picture_cap(const RasterWidget *w);
+
+// WHILE ONE OF THESE LIVES, A WIDGET'S PAINT OUTSIDE A FRAME IS DROPPED.
+//
+// Qt paints a widget that asked for an update into its window's backing
+// store, which under qtty is a buffer nobody is ever shown, and then the
+// frame paints it again into the cells. The first was counted once and found
+// not to matter (design.md 5.6), on forms. For a game it is half of all the
+// painting, at full size, sixty times a second (hull, 2026-12-16).
+//
+// FrameScheduler holds one around Qt's handling of UpdateRequest and around
+// nothing else, so a grab() or a render() of the program's own is painted as
+// ever. Qt still clears its record of what was dirty, which is what makes the
+// next update() ask again.
+class UnseenPaint {
+public:
+	UnseenPaint();
+	~UnseenPaint();
+	UnseenPaint(const UnseenPaint &) = delete;
+	UnseenPaint &operator=(const UnseenPaint &) = delete;
+	static bool active();
+};
+
 } // namespace Qtty

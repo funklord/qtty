@@ -621,6 +621,12 @@ RasterWidget::Tier RasterWidget::resolve_tier(const Capabilities &caps,
 	return t;
 }
 
+int raster_picture_cap(const RasterWidget *w) {
+	if (w->resolve_tier(capabilities(), pixel_surfaces()) != RasterWidget::Tier::Picture)
+		return 0;
+	return env_number("QTTY_RASTER_PIXELS", w->max_picture_pixels());
+}
+
 void RasterWidget::paint_terminal(CellPaintDevice *dev, const Paint &how) {
 	const int cols = how.cells.width(), rows = how.cells.height();
 	if (cols <= 0 || rows <= 0 || how.visible.isEmpty()) return;
@@ -660,7 +666,7 @@ void RasterWidget::paint_terminal(CellPaintDevice *dev, const Paint &how) {
 		}
 		d->since.restart();
 		const int before = dev->placements.size();
-		how.harvest(env_number("QTTY_RASTER_PIXELS", d->max_pixels));
+		how.harvest(raster_picture_cap(this));
 		if (dev->placements.size() > before) d->picture = dev->placements.last();
 		else d->picture.reset();
 		return;

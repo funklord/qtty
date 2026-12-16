@@ -335,7 +335,9 @@ public:
 	bool eventFilter(QObject *o, QEvent *e) override {
 		if (e->type() != QEvent::Paint) return false;
 		CellPaintDevice *dev = CellPaintDevice::active();
-		if (!dev) return false;                    // GUI build, or not rendering
+		// No frame is being drawn: a GUI build, the program's own render --
+		// or Qt filling a backing store nobody sees, which is dropped.
+		if (!dev) return UnseenPaint::active();
 		QWidget *w = qobject_cast<QWidget *>(o);
 		if (!w) return false;
 		// dynamic_cast, not qobject_cast: the latter needs Q_INTERFACES on the
@@ -657,12 +659,7 @@ private:
 		// being what a surface did not give (8.800). The backend sends a
 		// picture drawn at the terminal's size as it came, told so by
 		// `drawn`.
-		QSize at = terminal_pixels(w->size());
-		if (max_pixels > 0 && qint64(at.width()) * at.height() > max_pixels) {
-			const double f = std::sqrt(double(max_pixels)
-			                           / (double(at.width()) * at.height()));
-			at = QSize(qMax(1, int(at.width() * f)), qMax(1, int(at.height() * f)));
-		}
+		const QSize at = capped_size(terminal_pixels(w->size()), max_pixels);
 		QImage img(at, QImage::Format_ARGB32_Premultiplied);
 		img.fill(Qt::transparent);
 		harvesting_ = true;
@@ -767,6 +764,18 @@ private:
 static QPointer<QWidget> s_root;
 static QImage s_root_image;
 
+QSize capped_size(const QSize &at, int max_pixels) {
+	if (max_pixels <= 0 || qint64(at.width()) * at.height() <= max_pixels) return at;
+	const double f = std::sqrt(double(max_pixels)
+	                           / (double(at.width()) * at.height()));
+	return QSize(qMax(1, int(at.width() * f)), qMax(1, int(at.height() * f)));
+}
+
+static int s_unseen_paint = 0;
+UnseenPaint::UnseenPaint() { ++s_unseen_paint; }
+UnseenPaint::~UnseenPaint() { --s_unseen_paint; }
+bool UnseenPaint::active() { return s_unseen_paint > 0; }
+
 RootPrerender::RootPrerender(QWidget *root) {
 	s_root = nullptr;
 	s_root_image = QImage();
@@ -775,7 +784,12 @@ RootPrerender::RootPrerender(QWidget *root) {
 	if (!dynamic_cast<RasterWidget *>(root) && !s_pixel_surfaces) return;
 	// At the terminal's resolution where it said what that is, as harvest()
 	// renders; a cell tier scales it down again.
-	const QSize at = CellPaintFilter::terminal_pixels(root->size());
+	// Under the raster widget's cap too, as harvest() has it: painted large
+	// and brought down, a game's own pixel-for-pixel drawing was never seen
+	// and cost what the cap was set to save (8.824).
+	const auto *raster = dynamic_cast<const RasterWidget *>(root);
+	const QSize at = capped_size(CellPaintFilter::terminal_pixels(root->size()),
+	                             raster ? raster_picture_cap(raster) : 0);
 	QImage img(at, QImage::Format_ARGB32_Premultiplied);
 	img.fill(Qt::transparent);
 	// Painted as on a desktop: no frame is being drawn while this runs, so

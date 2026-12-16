@@ -773,10 +773,11 @@ Two corrections to the naive mental model:
 - **A backingstore is still created**, and is in fact the mechanism by which paint
   events keep flowing. This closes OQ-2: at 200×60 cells × 8×16 px that is a
   1600×960 ARGB buffer, ≈6 MB per top-level, plus one per popup and dialog. §11's
-  budget must account for widgets being painted twice per frame — once into the
-  backingstore Qt insists on, once into our `CellPaintDevice` via `render()`. If that
-  cost bites, the alternative is to harvest the backingstore image instead of calling
-  `render()`, at the price of losing Channel A.
+  budget had to account for widgets being painted twice per frame — once into the
+  backingstore Qt insists on, once into our `CellPaintDevice` via `render()`. That cost
+  bit for a game's screen, and neither was needed: the frame loop drops a widget's paint
+  event while Qt fills the backingstore, so `paintEvent()` runs once, for the frame
+  (project.md 8.824, 2026-12-16).
 
 ### 5.7 L4½ — GraphicsPlane: pixel overlays over the cell UI
 
@@ -1397,7 +1398,7 @@ Vendor it in-tree (Boost licence permits it) given the project's small size.
   **Closed: no.** `InputRouter` resolves `QAction` shortcuts itself. See §5.5, §16 F3.
 - ~~**OQ-2.** Does the offscreen plugin create backingstores for `WA_DontShowOnScreen`
   top-levels?~~ **Closed:** yes — it is the mechanism that keeps paint events flowing.
-  ≈6 MB per top-level at 200×60, and widgets are painted twice per frame. See §5.6, §11.
+  ≈6 MB per top-level at 200×60; widgets were painted twice per frame until 2026-12-16. See §5.6, §11.
 - **OQ-3.** ~~Qt 5.15 and Qt 6 in one codebase, or Qt 6 only with the two laggard
   products upgrading first?~~ **Answered by the copyright holder 2026-10-19: both.**
   Affects Phase 3 sequencing. *Recorded here 2026-11-02, the answer having lived only

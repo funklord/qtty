@@ -3567,6 +3567,24 @@ int suite_graphics() {
 			          && qRed(placed[0].pixmap.toImage().pixel(1, 1)) > 200,
 			      "and a pixel surface that is the window is a picture of what"
 			      " it painted, not a transparent one");
+			// Painted at the capped size itself, not at the terminal's and
+			// then brought down: one unit of the widget is half a pixel.
+			// Two rows, so that half of an odd cell height is whole.
+			pic.resize(GridMetrics::cells(2, 2));
+			Qtty::CellBuffer pb2(2, 2);
+			const QSize half(pic.width() / 2, pic.height() / 2);
+			double painted_at = 0;
+			pic.paint = [&](QPainter &p, QSize s) {
+				painted_at = p.deviceTransform().m11();
+				p.fillRect(QRect(QPoint(0, 0), s), Qt::red);
+			};
+			pic.set_max_picture_pixels(half.width() * half.height());
+			placed.clear();
+			Qtty::render_once(pic, pb2, &placed);
+			CHECK(placed.size() == 1 && placed[0].pixmap.size() == half
+			          && painted_at > 0.4 && painted_at < 0.6,
+			      "and one under a pixel cap is painted at the size it is"
+			      " sent, the window itself or not");
 			Qtty::set_pixel_surfaces(false);
 			Qtty::release_terminal(&t);
 		}

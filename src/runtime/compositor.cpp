@@ -1870,6 +1870,17 @@ FrameScheduler::~FrameScheduler() {
 bool FrameScheduler::eventFilter(QObject *o, QEvent *e) {
 	if (e->type() == QEvent::UpdateRequest || e->type() == QEvent::LayoutRequest)
 		if (qobject_cast<QWidget *>(o)) request_frame();
+	// Qt answers this one by painting every dirty widget into the backing
+	// store, and the frame just asked for paints them again: root_paint.h.
+	// Sent on from here, since only its sender knows when it is over, and
+	// through sendEvent() so every filter still sees it. One delivery at a
+	// time: the second pass through here is our own.
+	if (e->type() == QEvent::UpdateRequest && qobject_cast<QWidget *>(o)
+	    && !UnseenPaint::active()) {
+		const UnseenPaint unseen;
+		QCoreApplication::sendEvent(o, e);
+		return true;
+	}
 	return false;
 }
 
