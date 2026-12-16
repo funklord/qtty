@@ -3359,6 +3359,40 @@ int suite_graphics() {
 		      " pixel search finds");
 	}
 
+	// ---- a button with an icon and no words (8.832) ----
+	{
+		const auto shown = [&](const QIcon &icon, const QString &name,
+		                       const QString &tip) {
+			QWidget win;
+			win.setAttribute(Qt::WA_DontShowOnScreen);
+			win.resize(GridMetrics::cells(20, 1));
+			QToolButton b(&win);
+			b.setIcon(icon);
+			b.setAccessibleName(name);
+			b.setToolTip(tip);
+			b.setGeometry(0, 0, b.sizeHint().width(), GridMetrics::ch());
+			win.show();
+			QCoreApplication::processEvents();
+			Qtty::CellBuffer f(20, 1);
+			Qtty::render_once(win, f);
+			return f.to_text().trimmed();
+		};
+		QPixmap own(16, 16);
+		own.fill(Qt::red);
+		const QIcon play = qApp->style()->standardIcon(QStyle::SP_MediaPlay);
+		CHECK(shown(play, QStringLiteral("Play or pause"), QString())
+		          == QStringLiteral("[\u25ba]"),
+		      "a button showing one of Qt's own icons and no words has a mark"
+		      " for it");
+		CHECK(shown(QIcon(own), QStringLiteral("Sync"), QString())
+		          == QStringLiteral("[Sync]"),
+		      "and one showing the application's own has the name it gave for a"
+		      " screen reader");
+		CHECK(shown(play, QStringLiteral("Play or pause"), QStringLiteral("Start"))
+		          == QStringLiteral("[Start]"),
+		      "while a tool tip is still the words it is known by");
+	}
+
 	// ---- an item's picture keeps its shape (8.830) ----
 	{
 		const bool pictures = Qtty::pixel_surfaces();

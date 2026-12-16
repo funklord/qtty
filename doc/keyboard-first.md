@@ -242,6 +242,7 @@ a third spelling**, which is the other half of practice 10.
 | `↗` | a dock widget's float button, beside its `✕` |
 | `◂` | a previous -- a calendar's month back, a left-arrow tool button |
 | `◂ ▸ ▴ + ∷ ≡` | the file dialog's buttons: back, forward, the folder above, a new folder, names alone, names with details |
+| `[►][‖][■][«][»][_][□][▫][↻]` | a button with one of Qt's own pictures on it and no words: play, pause, stop, back, on, minimise, maximise, restore, reload |
 | a box with a class name in it | a widget whose content is out of reach -- a `QGraphicsView`, a web view |
 | `▒` | a bar whose length is unknown, or something too small to draw a box around |
 

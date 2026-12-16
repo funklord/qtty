@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2796 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
+2799 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64916,3 +64916,17 @@ frame, 350 calls in each, all but the last line of it a `QObject::property()`
 search by name through every property of the class. The two questions that
 are nearly free, is it a table and is the column sized to its contents, are
 asked first. A table whose columns are sized to their contents still pays.
+
+### 8.832 A button with an icon and no words says something (2026-12-16)
+
+The same exercise as 8.827 with `snurra`, our media player, also unmodified.
+Its library window needed nothing. Its player, drawn in pixels throughout, is
+legible rather than good, which is N3's adaptation work and the program's. One
+thing in it was this library's: play, minimise and close were `[]`.
+
+A tool button with no text shows its tool tip, and these have neither, as
+square buttons with a picture on them often have not. They get a mark where the
+picture is one of Qt's own standard icons, which the style's icon engine
+already knew, and otherwise the accessible name, which a program writes for
+whoever cannot see the picture. The marks are for what a button does: the
+severity icons stay section 0b's question.

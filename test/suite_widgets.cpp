@@ -2586,6 +2586,9 @@ int suite_widgets() {
 				{ "a left-pointing arrow",    "\u25C2",         29, 8 },
 				{ "the file dialog's buttons",
 				  "\u25C2 \u25B8 \u25B4 + \u2237 \u2261",         30, 80 },
+				{ "Qt's own pictures on buttons",
+				  "[\u25BA][\u2016][\u25A0][\u00AB][\u00BB][_][\u25A1][\u25AB][\u21BB]",
+				  31, 30 },
 				{ "a widget out of reach",    "QGraphicsView", 22, 22 },
 				// The shaded cell, the one row of the table that is not a
 				// control's own mark. It used to stand for a picture too
@@ -2764,6 +2767,27 @@ int suite_widgets() {
 					auto *t = new QToolButton;
 					t->setArrowType(Qt::LeftArrow);
 					return t;
+				}
+				case 31: {
+					// With neither text nor a tool tip, which is what
+					// brings the marks out.
+					auto *row = new QWidget;
+					const QStyle::StandardPixmap icons[] = {
+						QStyle::SP_MediaPlay, QStyle::SP_MediaPause,
+						QStyle::SP_MediaStop, QStyle::SP_MediaSkipBackward,
+						QStyle::SP_MediaSkipForward,
+						QStyle::SP_TitleBarMinButton,
+						QStyle::SP_TitleBarMaxButton,
+						QStyle::SP_TitleBarNormalButton,
+						QStyle::SP_BrowserReload };
+					int at = 0;
+					for (const QStyle::StandardPixmap which : icons) {
+						auto *b = new QToolButton(row);
+						b->setIcon(qApp->style()->standardIcon(which));
+						b->setGeometry(at * cw, 0, 3 * cw, ch);
+						at += 3;
+					}
+					return row;
 				}
 				case 30: {
 					auto *d = new QFileDialog(

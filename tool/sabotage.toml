@@ -11372,3 +11372,19 @@ find = "\tif (has.isEmpty() || asked.isEmpty()) return box;\n"
 into = "\tif (!has.isEmpty()) return box;\n"
 count = 1
 check = "an item's picture keeps its shape in the size the view asked for, centred"
+
+[[sabotage]]
+name = "button: a standard icon has no mark"
+file = "src/grid/grid_style.cpp"
+find = "\t\ttext = standard_mark(tb->icon, tb->direction);\n"
+into = "\n"
+count = 1
+check = "a button showing one of Qt's own icons and no words has a mark for it"
+
+[[sabotage]]
+name = "button: the accessible name is not asked"
+file = "src/grid/grid_style.cpp"
+find = "\t\tif (text.isEmpty() && w) text = strip_mnemonic(w->accessibleName());\n"
+into = "\n"
+count = 1
+check = "and one showing the application's own has the name it gave for a screen reader"

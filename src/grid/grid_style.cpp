@@ -359,6 +359,38 @@ static void mark_mnemonic(CellPaintDevice *dev, int x, int y,
 		dev->buffer().at(x + cell, y).attrs |= Attr::Underline;
 }
 
+// A mark for one of Qt's own standard icons on a button that has no words, or
+// nothing. Only what a button does: the severity icons are section 0b's, and
+// a folder or a disk says what a thing is.
+static QString standard_mark(const QIcon &icon, Qt::LayoutDirection dir) {
+	if (icon.isNull()) return QString();
+	const bool rtl = dir == Qt::RightToLeft;
+	switch (standard_icon_of(quint64(icon.pixmap(QSize(16, 16)).cacheKey()))) {
+	case QStyle::SP_MediaPlay:           return QStringLiteral("►");
+	case QStyle::SP_MediaPause:          return QStringLiteral("‖");
+	case QStyle::SP_MediaStop:           return QStringLiteral("■");
+	case QStyle::SP_MediaSkipForward:
+	case QStyle::SP_MediaSeekForward:    return QStringLiteral("»");
+	case QStyle::SP_MediaSkipBackward:
+	case QStyle::SP_MediaSeekBackward:   return QStringLiteral("«");
+	case QStyle::SP_TitleBarMinButton:   return QStringLiteral("_");
+	case QStyle::SP_TitleBarMaxButton:   return QStringLiteral("□");
+	case QStyle::SP_TitleBarNormalButton: return QStringLiteral("▫");
+	case QStyle::SP_TitleBarCloseButton:
+	case QStyle::SP_DockWidgetCloseButton:
+	case QStyle::SP_BrowserStop:         return QStringLiteral("✕");
+	case QStyle::SP_BrowserReload:       return QStringLiteral("↻");
+	case QStyle::SP_ArrowUp:
+	case QStyle::SP_FileDialogToParent:  return QStringLiteral("▴");
+	case QStyle::SP_ArrowDown:           return QStringLiteral("▾");
+	case QStyle::SP_ArrowLeft:           return QStringLiteral("◂");
+	case QStyle::SP_ArrowRight:          return QStringLiteral("▸");
+	case QStyle::SP_ArrowBack:           return rtl ? QStringLiteral("▸") : QStringLiteral("◂");
+	case QStyle::SP_ArrowForward:        return rtl ? QStringLiteral("◂") : QStringLiteral("▸");
+	default:                             return QString();
+	}
+}
+
 static QString tool_button_label(const QStyleOptionToolButton *tb, const QWidget *w) {
 	// A button whose whole content is an ARROW -- the scroll and navigation
 	// buttons Qt builds, and any QToolButton given an arrowType -- rendered
@@ -484,6 +516,14 @@ static QString tool_button_label(const QStyleOptionToolButton *tb, const QWidget
 		text = strip_mnemonic(text);
 	}
 	const QString glyph = glyph_for(w, tb->icon);
+	// Neither words nor a glyph of the application's: an icon alone, which
+	// drew an empty pair of brackets -- play, minimise and close in snurra
+	// (8.832). A mark where it is one of Qt's own icons, and otherwise the
+	// name a screen reader would give it, which is there for just this.
+	if (text.isEmpty() && glyph.isEmpty()) {
+		text = standard_mark(tb->icon, tb->direction);
+		if (text.isEmpty() && w) text = strip_mnemonic(w->accessibleName());
+	}
 	if (glyph.isEmpty()) return text;
 	if (text.isEmpty()) return glyph;
 	return glyph + QLatin1Char(' ') + text;
