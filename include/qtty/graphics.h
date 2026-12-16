@@ -33,9 +33,12 @@ QByteArray encode_sixel(const QImage &img);
 // cells: where valid, c= and r= -- the terminal stretches the picture over
 // exactly that many columns and rows rather than drawing it at its own pixel
 // size, which over- or under-runs its cells wherever the two disagree.
+// show: false stores the picture and displays nothing (a=t), for one whose
+// first placement is a crop of it: kitty_place() adds a placement beside the
+// one a=T makes rather than replacing it.
 QByteArray encode_kitty_image(quint32 id, const QImage &img, int z = 0,
                               bool zlib = false, bool answered = false,
-                              const QSize &cells = QSize());
+                              const QSize &cells = QSize(), bool show = true);
 // Re-display an already-transmitted image at the cursor (upload-once, section 5.7).
 // Place an already-uploaded image. `source`, when non-empty, selects a
 // rectangle of it in IMAGE PIXELS -- kitty's a=p understands x/y/w/h, so a

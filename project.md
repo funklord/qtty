@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2759 checks, 0 failures (2026-12-15). **The duration is 8.54 seconds of user time, taken
+2763 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64608,3 +64608,40 @@ line is. `chat.sound` says at debug level which way it went.
 Measured in BeerSSH 1.02-014 on the holder's desktop: one message typed
 sent six media packets, about 23 KB, the two notes' PCM in base64, and
 BeerSSH's ALSA stream was running.
+
+### 8.822 A picture is never enlarged before it is sent, and a clipped one is not shown whole first (2026-12-16)
+
+**Reported by hull**: `set_max_picture_pixels()` made a game dearer
+rather than cheaper. `harvest()` rendered the capped picture, and the
+kitty path then scaled it back up to the terminal's pixels with a smooth
+transform before sending: 693 KB/s of blurred edits under a cap of a
+third each way, against 195 KB/s without one. The header had said all
+along that the terminal does the scaling. A game drawn at its own
+256x240 instead ran at 49-50 pictures a second for 19% of a core, where
+768x720 ran at 26 for 88-100%.
+
+`AnsiBackend::kitty_size()` is what goes up now: the terminal's size, as
+before, but never more pixels than the picture has where it says it is
+drawn at another size (`CellImage::drawn`), each axis by itself. Then
+`c=` and `r=` are always said, also where the terminal's cell is unknown,
+since the extent is all that enlarges it. Edits and crops are in the
+stored picture's own pixels. A picture in the grid's pixels goes out as
+before. Sixel has no extent and is still scaled here; iTerm2 and the
+placeholders always sent the picture as it is.
+
+**A frame edit is compressed at zlib level 3, an upload at 6.** The next
+frame replaces an edit. Measured on this machine, best of five to seven:
+a synthetic 256x240 game screen 2.05 ms against 6.74 for 24249 bytes
+against 23003; a 440x400 window capture 2.28 against 5.33 for 21065
+against 17359; a 1200x900 one 12.0 against 28.2 for 57377 against 31928.
+Not measured on a real game's edits, which hull can.
+
+**Found on the way, by reading the bytes of a check that failed**: a
+picture first seen clipped was sent `a=T`, transmit and display, and then
+placed as its crop. Neither command names a placement, so the second
+joins the first. In kitty 0.41.1 under Xvfb an 8x8 picture over 20x10
+cells followed by its 10x2-cell crop covered 163x169 pixels, where the
+crop alone covers 78x32 -- the whole picture over its neighbours until the
+next frame's delete. 8.819's sticker could still do that for one frame,
+and a still window has no next frame. It is stored with `a=t` now and only
+its crop is placed. Four checks, three sabotage entries.

@@ -211,6 +211,10 @@ public:
 	// own where nothing says otherwise.
 	QImage for_terminal(const QImage &img, const QSize &drawn = QSize()) const;
 	QSize  size_for_terminal(const QSize &img, const QSize &drawn) const;
+	// The same for a kitty placement, which is never enlarged here: the
+	// terminal stretches it over its cells.
+	QImage for_kitty(const QImage &img, const QSize &drawn) const;
+	QSize  kitty_size(const QSize &img, const QSize &drawn) const;
 	void clear_overlay(int id) override;
 
 	// ---- the clipboard going OUT (OSC 52) ---------------------------------

@@ -271,12 +271,17 @@ static QByteArray kitty_chunks(const QByteArray &ctrl, const QByteArray &payload
 // when asked -- adding the o=z that says so to `ctrl`. qCompress() writes a
 // four-byte length before the zlib stream, which kitty does not expect, so
 // it is cut off.
-static QByteArray kitty_pixels(const QImage &img, bool zlib, QByteArray &ctrl) {
+//
+// `level` is zlib's. A picture uploaded to be kept is worth 6; a frame edit
+// is replaced by the next one, and 3 took a third to a half of the time for
+// 1.05 to 1.8 times the bytes (8.822).
+static QByteArray kitty_pixels(const QImage &img, bool zlib, QByteArray &ctrl,
+                               int level = 6) {
 	const QByteArray raw(reinterpret_cast<const char *>(img.constBits()),
 	                     int(img.sizeInBytes()));
 	if (!zlib || raw.isEmpty()) return raw.toBase64();
 	ctrl += ",o=z";
-	return qCompress(raw, 6).mid(4).toBase64();
+	return qCompress(raw, level).mid(4).toBase64();
 }
 
 // c= and r=, or nothing: the extent in cells a picture is stretched over.
@@ -287,9 +292,10 @@ static QByteArray kitty_span(const QSize &cells) {
 }
 
 QByteArray encode_kitty_image(quint32 id, const QImage &src, int z, bool zlib,
-                              bool answered, const QSize &cells) {
+                              bool answered, const QSize &cells, bool show) {
 	const QImage img = src.convertToFormat(QImage::Format_RGBA8888);
-	QByteArray ctrl = QByteArray(answered ? "a=T,f=32,C=1" : "a=T,f=32,q=2,C=1")
+	QByteArray ctrl = QByteArray(show ? "a=T" : "a=t")
+	    + (answered ? ",f=32,C=1" : ",f=32,q=2,C=1")
 	    + ",i=" + QByteArray::number(id)
 	    + ",s=" + QByteArray::number(img.width())
 	    + ",v=" + QByteArray::number(img.height());
@@ -308,7 +314,7 @@ QByteArray encode_kitty_frame_edit(quint32 id, const QImage &part, QPoint at,
 	    + ",y=" + QByteArray::number(at.y())
 	    + ",s=" + QByteArray::number(img.width())
 	    + ",v=" + QByteArray::number(img.height());
-	const QByteArray payload = kitty_pixels(img, zlib, ctrl);
+	const QByteArray payload = kitty_pixels(img, zlib, ctrl, 3);
 	return kitty_chunks(ctrl, payload);
 }
 

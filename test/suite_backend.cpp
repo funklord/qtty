@@ -4593,6 +4593,19 @@ int suite_backend() {
 						dot.setPixelColor(0, 0, QColor(255, 255, 0));
 						const QByteArray second = send(dot);
 						const QByteArray third = send(dot.copy());
+						// Smaller than it is shown (8.822): a capped raster
+						// widget's frame. This terminal never said its cell,
+						// so the extent is the only thing that can enlarge it.
+						ei.drawn = GridMetrics::cells(4, 2);
+						QImage dot2 = dot;
+						dot2.setPixelColor(1, 0, QColor(255, 0, 0));
+						const QByteArray small_edit = send(dot2);
+						ei.cell_rect = QRect(8, 0, 4, 2);
+						dot2.setPixelColor(2, 0, QColor(255, 0, 0));
+						const QByteArray small_first = send(dot2);
+						// One of its two rows off the top: its lower half.
+						ei.cell_rect = QRect(8, -1, 4, 2);
+						const QByteArray small_crop = send(dot2);
 						fflush(stdout);
 						::dup2(keep_out, 1);
 						CHECK(first.contains("a=T") && !first.contains("a=f"),
@@ -4608,6 +4621,23 @@ int suite_backend() {
 						      && third.contains("a=p"),
 						      "and the same pixels under a new identity send only the"
 						      " placement");
+						CHECK(small_first.contains("a=T")
+						      && small_first.contains(",s=8,v=8,c=4,r=2"),
+						      "a picture smaller than it is drawn goes up at its own"
+						      " size, for the terminal to stretch over its cells");
+						CHECK(small_edit.contains("a=f,r=1,X=1")
+						      && small_edit.contains(",x=1,y=0,s=1,v=1")
+						      && small_edit.contains(",c=4,r=2")
+						      && !small_edit.contains("a=T"),
+						      "and is edited in its own pixels, by the one that"
+						      " changed");
+						CHECK(small_crop.contains("a=t,")
+						      && small_crop.contains("a=p")
+						      && small_crop.contains(",x=0,y=4,w=8,h=4,c=4,r=1")
+						      && !small_crop.contains("a=T"),
+						      "and one first seen partly off the screen is stored"
+						      " without being shown, then placed as its crop in its"
+						      " own pixels");
 					}
 
 
@@ -4899,6 +4929,28 @@ int suite_backend() {
 							pout.append(drain, int(n));
 						fflush(stdout);
 						::dup2(keep_out, 1);
+						// Where the cell IS known: half the pixels it is shown in.
+						CellImage half = even;
+						half.pixmap = QPixmap::fromImage(
+						    even_px.scaled(grid_cell / 2));
+						half.drawn = grid_cell;
+						half.key = 0x5ca1ab20;
+						CellBuffer h4(20, 8);
+						h4.images = {half};
+						fflush(stdout);
+						::dup2(slave, 1);
+						rp.present(h4, QRegion());
+						QByteArray hout;
+						while ((n = ::read(master, drain, sizeof(drain))) > 0)
+							hout.append(drain, int(n));
+						fflush(stdout);
+						::dup2(keep_out, 1);
+						CHECK(hout.contains(
+						          ",s=" + QByteArray::number(half.pixmap.width())
+						          + ",v=" + QByteArray::number(half.pixmap.height())
+						          + ",c=1,r=1"),
+						      "and one smaller than it is shown is not enlarged"
+						      " first where the terminal's cell is known either");
 						CHECK(pout.count(",c=1,r=1") == 1,
 						      "a picture whose pixels are not whole cells of the"
 						      " terminal is stretched over the cells it was laid"

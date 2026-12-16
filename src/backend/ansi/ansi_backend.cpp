@@ -1892,7 +1892,7 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				// or the crop selects the wrong part.
 				const QRect src = whole ? QRect()
 				    : source_in(cp.source, img.size(),
-				                size_for_terminal(img.size(), ci.drawn_px()));
+				                kitty_size(img.size(), ci.drawn_px()));
 				// The cells it is drawn over, on the wire only where the
 				// terminal would not land on them by itself: kitty and
 				// BeerSSH draw a picture at its own pixel size, and one whose
@@ -1900,11 +1900,16 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				// a 100x76 sticker on a 7x14 cell -- runs into the row below
 				// the ones qtty laid it out in, over the widget there, clip
 				// or no clip. Where the cell is unknown the picture stays at
-				// its own size, as it always has.
+				// its own size, as it always has -- unless it goes up smaller
+				// than it is to be shown, where the extent is what enlarges
+				// it and has to be said whatever is known.
 				const QSize shown_px = whole
-				    ? size_for_terminal(img.size(), ci.drawn_px())
+				    ? kitty_size(img.size(), ci.drawn_px())
 				    : src.size();
-				const QSize span =
+				const bool enlarged =
+				    kitty_size(img.size(), ci.drawn_px())
+				    != size_for_terminal(img.size(), ci.drawn_px());
+				const QSize span = enlarged ? cp.cells.size() :
 				    caps_.cell_px.isValid()
 				    && shown_px != QSize(cp.cells.width() * caps_.cell_px.width(),
 				                         cp.cells.height() * caps_.cell_px.height())
@@ -1912,9 +1917,11 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				if (span.isValid())
 					qCDebug(lc_kitty_trace,
 					        "picture of %dx%d px stretched over %dx%d cells"
-					        " of %dx%d px", shown_px.width(),
-					        shown_px.height(), span.width(), span.height(),
-					        caps_.cell_px.width(), caps_.cell_px.height());
+					        " of %dx%d px (0x0: the terminal has not said)",
+					        shown_px.width(), shown_px.height(),
+					        span.width(), span.height(),
+					        qMax(0, caps_.cell_px.width()),
+					        qMax(0, caps_.cell_px.height()));
 				// Held: a picture the terminal does not hold yet waits for
 				// an answer. The one the last frame showed at these cells
 				// stays, placed again; a picture with no predecessor there
@@ -1952,7 +1959,7 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				QByteArray edit_bytes;
 				bool edited = false;
 				if (caps_.kitty_frames && !wire_id_.contains(ek)) {
-					sent = for_terminal(img, ci.drawn_px())
+					sent = for_kitty(img, ci.drawn_px())
 					           .convertToFormat(QImage::Format_RGBA8888);
 					for (KittySlot &s : kitty_slots_) {
 						if (s.id == 0 || s.cells != ci.cell_rect
@@ -1985,7 +1992,7 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				live_uploads.append(ek);
 				if (caps_.kitty_frames) {
 					if (sent.isNull())
-						sent = for_terminal(img, ci.drawn_px())
+						sent = for_kitty(img, ci.drawn_px())
 						           .convertToFormat(QImage::Format_RGBA8888);
 					placed.append({ci.cell_rect, ek, id, sent});
 				} else if (pace) {
@@ -2008,15 +2015,22 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				// every re-place of it afterwards carried the right value:
 				// a placement that changes depth the second time it is
 				// drawn, which is worse than one that never had a z.
+				//
+				// A clipped picture is stored without being shown, a=t:
+				// neither command names a placement, so the cropped one
+				// after it does not replace what a=T shows but joins it,
+				// and kitty drew the whole picture over its neighbours
+				// until the next frame deleted both (8.822).
 				if (edited) {
 					out += edit_bytes;
 					if (pace && !edit_bytes.isEmpty()) note_awaiting(id);
 					out += kitty_place(id, ci.z, src, span);
 				} else if (minted) {
 					out += encode_kitty_image(
-					    id, sent.isNull() ? for_terminal(img, ci.drawn_px())
+					    id, sent.isNull() ? for_kitty(img, ci.drawn_px())
 					                      : sent,
-					    ci.z, caps_.kitty_zlib, pace, whole ? span : QSize());
+					    ci.z, caps_.kitty_zlib, pace, whole ? span : QSize(),
+					    whole);
 					if (pace) note_awaiting(id);
 					if (!whole) out += kitty_place(id, ci.z, src, span);
 				} else {
@@ -2519,6 +2533,28 @@ QSize AnsiBackend::size_for_terminal(const QSize &img, const QSize &drawn) const
 QImage AnsiBackend::for_terminal(const QImage &img, const QSize &drawn) const {
 	if (img.isNull()) return img;
 	const QSize to = size_for_terminal(img.size(), drawn);
+	if (to == img.size()) return img;
+	return img.scaled(to, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+}
+
+// NEVER ENLARGED BEFORE IT IS SENT. A picture with fewer pixels than it is
+// shown in -- a RasterWidget's under set_max_picture_pixels(), a small pixmap
+// drawn large -- goes up as it is, and c= and r= have the terminal stretch it
+// over its cells. Scaled here first, the cap made every frame dearer instead
+// of cheaper: hull measured 693 KB/s of blurred edits under it against 195
+// KB/s without (8.822). Each axis by itself, so one drawn narrower and taller
+// is still brought down across.
+//
+// A picture in the grid's own pixels, which says nothing of being drawn at
+// another size, is brought to the terminal's cell as before.
+QSize AnsiBackend::kitty_size(const QSize &img, const QSize &drawn) const {
+	const QSize to = size_for_terminal(img, drawn);
+	return drawn.isValid() && drawn != img ? to.boundedTo(img) : to;
+}
+
+QImage AnsiBackend::for_kitty(const QImage &img, const QSize &drawn) const {
+	if (img.isNull()) return img;
+	const QSize to = kitty_size(img.size(), drawn);
 	if (to == img.size()) return img;
 	return img.scaled(to, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 }

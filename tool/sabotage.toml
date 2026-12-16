@@ -3278,8 +3278,8 @@ check = "and the later placement wins when z agrees with the order"
 # written -- while no placement ever states one. 8.235.
 name = "kitty placements all go out at depth zero"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    ci.z, caps_.kitty_zlib, pace, whole ? span : QSize());\n\t\t\t\t\tif (pace) note_awaiting(id);\n\t\t\t\t\tif (!whole) out += kitty_place(id, ci.z, src, span);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, ci.z, src, span);"
-into = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    0, caps_.kitty_zlib, pace, whole ? span : QSize());\n\t\t\t\t\tif (pace) note_awaiting(id);\n\t\t\t\t\tif (!whole) out += kitty_place(id, 0, src, span);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, 0, src, span);"
+find = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    ci.z, caps_.kitty_zlib, pace, whole ? span : QSize(),\n\t\t\t\t\t    whole);\n\t\t\t\t\tif (pace) note_awaiting(id);\n\t\t\t\t\tif (!whole) out += kitty_place(id, ci.z, src, span);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, ci.z, src, span);"
+into = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    0, caps_.kitty_zlib, pace, whole ? span : QSize(),\n\t\t\t\t\t    whole);\n\t\t\t\t\tif (pace) note_awaiting(id);\n\t\t\t\t\tif (!whole) out += kitty_place(id, 0, src, span);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, 0, src, span);"
 count = 1
 check = "each kitty placement states its own z on the wire"
 
@@ -3292,8 +3292,8 @@ check = "each kitty placement states its own z on the wire"
 # z, which is why the check that catches this counts them. 8.235.
 name = "a kitty upload displays before it is told its depth"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    ci.z, caps_.kitty_zlib, pace, whole ? span : QSize());\n"
-into = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    0, caps_.kitty_zlib, pace, whole ? span : QSize());\n"
+find = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    ci.z, caps_.kitty_zlib, pace, whole ? span : QSize(),\n\t\t\t\t\t    whole);\n"
+into = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    0, caps_.kitty_zlib, pace, whole ? span : QSize(),\n\t\t\t\t\t    whole);\n"
 count = 1
 check = "on the upload that displays it and on the re-place"
 
@@ -10642,8 +10642,8 @@ check = "kitty compressed: o=z, and the bare zlib stream inflates to every pixel
 [[sabotage]]
 name = "kitty zlib: qCompress's length prefix is sent"
 file = "src/graphics/graphics.cpp"
-find = "\treturn qCompress(raw, 6).mid(4).toBase64();"
-into = "\treturn qCompress(raw, 6).toBase64();"
+find = "\treturn qCompress(raw, level).mid(4).toBase64();"
+into = "\treturn qCompress(raw, level).toBase64();"
 count = 1
 check = "kitty compressed: o=z, and the bare zlib stream inflates to every pixel exact"
 
@@ -10815,8 +10815,8 @@ check = "and a picture inside the interval is the last one placed again, not the
 [[sabotage]]
 name = "kitty C=1: the transmit moves the cursor"
 file = "src/graphics/graphics.cpp"
-find = "QByteArray(answered ? \"a=T,f=32,C=1\" : \"a=T,f=32,q=2,C=1\")"
-into = "QByteArray(answered ? \"a=T,f=32\" : \"a=T,f=32,q=2\")"
+find = "+ (answered ? \",f=32,C=1\" : \",f=32,q=2,C=1\")"
+into = "+ (answered ? \",f=32\" : \",f=32,q=2\")"
 count = 1
 check = "a kitty picture leaves the cursor where it was (C=1), so one at the screen's edge cannot scroll it"
 
@@ -10928,8 +10928,8 @@ check = "and the edit is the rectangle that changed, not the picture"
 [[sabotage]]
 name = "kitty pacing: pictures never ask for an answer"
 file = "src/graphics/graphics.cpp"
-find = "QByteArray(answered ? \"a=T,f=32,C=1\" : \"a=T,f=32,q=2,C=1\")"
-into = "QByteArray(\"a=T,f=32,q=2,C=1\")"
+find = "+ (answered ? \",f=32,C=1\" : \",f=32,q=2,C=1\")"
+into = "+ QByteArray(\",f=32,q=2,C=1\")"
 count = 1
 check = "a picture to a terminal that answers goes out asking for its answer"
 
@@ -11116,6 +11116,30 @@ find = "\t\t\t\t    && shown_px != QSize(cp.cells.width() * caps_.cell_px.width(
 into = "\t\t\t\t    && QSize() != QSize(cp.cells.width() * caps_.cell_px.width(),\n"
 count = 1
 check = "a picture whose pixels are not whole cells of the terminal is stretched over the cells it was laid out in, and one whose pixels are is sent as it was"
+
+[[sabotage]]
+name = "kitty size: a picture smaller than it is shown is enlarged before it is sent"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\treturn drawn.isValid() && drawn != img ? to.boundedTo(img) : to;\n"
+into = "\treturn to;\n"
+count = 1
+check = "a picture smaller than it is drawn goes up at its own size, for the terminal to stretch over its cells"
+
+[[sabotage]]
+name = "kitty size: one sent smaller says no extent where the cell is unknown"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\t\tconst QSize span = enlarged ? cp.cells.size() :\n"
+into = "\t\t\t\tconst QSize span = false ? cp.cells.size() :\n"
+count = 1
+check = "and is edited in its own pixels, by the one that changed"
+
+[[sabotage]]
+name = "kitty crop: a picture first seen clipped is shown whole as well"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\t\t\t    whole);\n"
+into = "\t\t\t\t\t    true);\n"
+count = 1
+check = "and one first seen partly off the screen is stored without being shown, then placed as its crop in its own pixels"
 
 [[sabotage]]
 name = "sixel: a picture that is not whole cells is sent at its own pixel size"
