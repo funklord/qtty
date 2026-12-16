@@ -424,7 +424,7 @@ private:
 	// holds input, answers included, for up to 2 s behind a media `a=at`.
 	static constexpr int kAnswerWaitMs = 4000;
 	// The image ids caps_query() asks under; no picture is minted with one.
-	static constexpr quint32 kFirstQueryId = 31, kLastQueryId = 34;
+	static constexpr quint32 kFirstQueryId = 31, kLastQueryId = 35;
 	QHash<quint32, int> awaiting_;
 	int awaiting_count_ = 0;
 	qint64 awaiting_since_ = 0;
@@ -458,6 +458,16 @@ private:
 	void audio_flush();
 	void audio_fall_back();
 	void note_awaiting(quint32 id);
+	// Pixels of `rgba` for picture `id` put in shared memory, where the
+	// terminal reads it (TermCaps::kitty_shared), the picture is worth it and
+	// its answer will say it was read; its name, or empty to send the pixels
+	// themselves. Kept until then: the terminal removes what it reads, and
+	// what it never read is this backend's to remove.
+	static constexpr qsizetype kShareFrom = 32 * 1024;
+	QByteArray share_picture(quint32 id, const QImage &rgba, bool pace);
+	bool drop_shared(quint32 id);
+	void drop_all_shared();
+	QVector<std::pair<quint32, QByteArray>> shared_;
 	void expire_awaiting();
 	// An answer to a picture this backend is waiting on, consumed; false
 	// for anything else, which goes on to the capability parser.

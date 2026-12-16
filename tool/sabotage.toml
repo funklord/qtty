@@ -90,8 +90,8 @@ check = "a framed list two rows tall shows it too"
 [[sabotage]]
 name = "the probe's budget is charged only while the terminal is silent"
 file = "src/backend/ansi/term_caps.cpp"
-find = "\t\tbuf.append(chunk, int(got));\n\t}\n\tif (raw) *raw = buf;"
-into = "\t\tbuf.append(chunk, int(got));\n\t\tclock.start();\n\t}\n\tif (raw) *raw = buf;"
+find = "\t\tbuf.append(chunk, int(got));\n\t}\n\tunshare_bytes(shared);\n\tif (raw) *raw = buf;"
+into = "\t\tbuf.append(chunk, int(got));\n\t\tclock.start();\n\t}\n\tunshare_bytes(shared);\n\tif (raw) *raw = buf;"
 count = 1
 check = "a probe honours its timeout while bytes keep arriving"
 
@@ -3278,8 +3278,8 @@ check = "and the later placement wins when z agrees with the order"
 # written -- while no placement ever states one. 8.235.
 name = "kitty placements all go out at depth zero"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    ci.z, caps_.kitty_zlib, pace, whole ? span : QSize(),\n\t\t\t\t\t    whole);\n\t\t\t\t\tif (pace) note_awaiting(id);\n\t\t\t\t\tif (!whole) out += kitty_place(id, ci.z, src, span);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, ci.z, src, span);"
-into = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    0, caps_.kitty_zlib, pace, whole ? span : QSize(),\n\t\t\t\t\t    whole);\n\t\t\t\t\tif (pace) note_awaiting(id);\n\t\t\t\t\tif (!whole) out += kitty_place(id, 0, src, span);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, 0, src, span);"
+find = "\t\t\t\t\t    id, sent,\n\t\t\t\t\t    ci.z, caps_.kitty_zlib, pace, whole ? span : QSize(),\n\t\t\t\t\t    whole, share_picture(id, sent, pace));\n\t\t\t\t\tif (pace) note_awaiting(id);\n\t\t\t\t\tif (!whole) out += kitty_place(id, ci.z, src, span);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, ci.z, src, span);"
+into = "\t\t\t\t\t    id, sent,\n\t\t\t\t\t    0, caps_.kitty_zlib, pace, whole ? span : QSize(),\n\t\t\t\t\t    whole, share_picture(id, sent, pace));\n\t\t\t\t\tif (pace) note_awaiting(id);\n\t\t\t\t\tif (!whole) out += kitty_place(id, 0, src, span);\n\t\t\t\t} else {\n\t\t\t\t\tout += kitty_place(id, 0, src, span);"
 count = 1
 check = "each kitty placement states its own z on the wire"
 
@@ -3292,8 +3292,8 @@ check = "each kitty placement states its own z on the wire"
 # z, which is why the check that catches this counts them. 8.235.
 name = "a kitty upload displays before it is told its depth"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    ci.z, caps_.kitty_zlib, pace, whole ? span : QSize(),\n\t\t\t\t\t    whole);\n"
-into = "\t\t\t\t\t                      : sent,\n\t\t\t\t\t    0, caps_.kitty_zlib, pace, whole ? span : QSize(),\n\t\t\t\t\t    whole);\n"
+find = "\t\t\t\t\t    id, sent,\n\t\t\t\t\t    ci.z, caps_.kitty_zlib, pace, whole ? span : QSize(),\n\t\t\t\t\t    whole, share_picture(id, sent, pace));\n"
+into = "\t\t\t\t\t    id, sent,\n\t\t\t\t\t    0, caps_.kitty_zlib, pace, whole ? span : QSize(),\n\t\t\t\t\t    whole, share_picture(id, sent, pace));\n"
 count = 1
 check = "on the upload that displays it and on the re-place"
 
@@ -6732,8 +6732,8 @@ check = "a bracketed paste on the wire becomes text in the focused widget"
 # lost.
 name = "nobody is told the terminal went away"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\tif (notifier_) notifier_->setEnabled(false);\n\t\tif (sink_) sink_->on_terminal_lost();"
-into = "\t\tif (notifier_) notifier_->setEnabled(false);\n\t\tif (false) sink_->on_terminal_lost();"
+find = "\t\tif (notifier_) notifier_->setEnabled(false);\n\t\tdrop_all_shared();\n\t\tif (sink_) sink_->on_terminal_lost();"
+into = "\t\tif (notifier_) notifier_->setEnabled(false);\n\t\tdrop_all_shared();\n\t\tif (false) sink_->on_terminal_lost();"
 count = 1
 check = "a terminal really going away stops the program"
 
@@ -11136,8 +11136,8 @@ check = "and is edited in its own pixels, by the one that changed"
 [[sabotage]]
 name = "kitty crop: a picture first seen clipped is shown whole as well"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t\t\t\t    whole);\n"
-into = "\t\t\t\t\t    true);\n"
+find = "\t\t\t\t\t    whole, share_picture(id, sent, pace));\n"
+into = "\t\t\t\t\t    true, share_picture(id, sent, pace));\n"
 count = 1
 check = "and one first seen partly off the screen is stored without being shown, then placed as its crop in its own pixels"
 
@@ -11236,3 +11236,59 @@ find = "raster ? raster_picture_cap(raster) : 0);"
 into = "0);"
 count = 1
 check = "and one under a pixel cap is painted at the size it is sent, the window itself or not"
+
+[[sabotage]]
+name = "shared picture: the object outlives the answer"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\tunshare_bytes(shared_[i].second);\n"
+into = "\n"
+count = 1
+check = "and an answer, either way, leaves no object behind"
+
+[[sabotage]]
+name = "shared picture: a small one is shared too"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "|| rgba.sizeInBytes() < kShareFrom\n"
+into = "|| false\n"
+count = 1
+check = "but a small picture goes in the stream, which costs less"
+
+[[sabotage]]
+name = "shared picture: a refusal changes nothing"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "pictures in the terminal stream from now on\");\n\t\t\tcaps_.kitty_shared = false;"
+into = "pictures in the terminal stream from now on\");\n"
+count = 1
+check = "and a terminal that refuses one is sent the pixels from then on"
+
+[[sabotage]]
+name = "shared picture: what is unread at the end is taken away"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tif (clock_.elapsed() - awaiting_since_ >= kAnswerWaitMs)\n\t\tdrop_all_shared();"
+into = "\tdrop_all_shared();"
+count = 1
+check = "and one unread when the program ends is left for the terminal to read and remove"
+
+[[sabotage]]
+name = "shared picture: asked over ssh"
+file = "src/backend/ansi/term_caps.cpp"
+find = "!inside_tmux() && !qEnvironmentVariableIsSet(\"SSH_CONNECTION\")"
+into = "!inside_tmux() && true"
+count = 1
+check = "and over ssh it is not asked"
+
+[[sabotage]]
+name = "shared picture: the query's object is left"
+file = "src/backend/ansi/term_caps.cpp"
+find = "\tunshare_bytes(shared);\n\tif (raw)"
+into = "\tif (raw)"
+count = 1
+check = "the terminal is asked to read a pixel of shared memory, and the object is gone once it answered"
+
+[[sabotage]]
+name = "shared picture: a fatal signal leaves the objects"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tunshare_from_signal();\n"
+into = "\n"
+count = 1
+check = "and a program killed by a signal leaves none behind"

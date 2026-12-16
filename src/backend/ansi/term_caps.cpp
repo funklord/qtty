@@ -1,6 +1,7 @@
 // src/backend/ansi/term_caps.cpp -- the reply parser. See term_caps.h for why
 // it is separate from the I/O that collects the bytes.
 #include "term_caps.h"
+#include "shared_pixels.h"
 
 #include <poll.h>
 #include <unistd.h>
@@ -423,6 +424,10 @@ QByteArray size_query() {
 	return QByteArrayLiteral("\033[14t\033[16t");
 }
 
+QByteArray shared_query(const QByteArray &name) {
+	return "\033_Gi=35,s=1,v=1,a=q,t=s,f=24,S=3;" + name.toBase64() + "\033\\";
+}
+
 QByteArray caps_query(bool tmux_answers) {
 	// In the order the replies are expected back, with primary device
 	// attributes LAST as the fence.
@@ -631,6 +636,7 @@ void scan_caps(const QByteArray &buf, TermCaps &out) {
 	if (find_kitty(buf, 32) && !find_kitty(buf, 33)) out.kitty_zlib = true;
 	if (find_kitty(buf, 34, "r=1") && !find_kitty(buf, 33))
 		out.kitty_frames = true;
+	if (find_kitty(buf, 35) && !find_kitty(buf, 33)) out.kitty_shared = true;
 	scan_kbd(buf, out);
 	scan_tcap(buf, out);
 	scan_osc_color(buf, QByteArrayLiteral("\033]11;rgb:"), out.bg_known, out.bg);
@@ -782,7 +788,21 @@ TermCaps collect_caps(int in_fd, int out_fd, int timeout_ms, QByteArray *raw,
 	const QByteArray query = inside_tmux()
 	    ? ground_query() + size_query() + tmux_wrap(caps_query(false))
 	    : caps_query();
-	if (!write_all(out_fd, query)) return caps;   // cannot ask; assume nothing
+	// And whether it reads this machine's shared memory, which no name or
+	// variable can say: only a terminal here, in the same namespace, finds
+	// the object. Not asked over ssh, where the answer is known, nor through
+	// tmux, where pictures are not paced and nothing says one was read.
+	QByteArray shared;
+	if (!inside_tmux() && !qEnvironmentVariableIsSet("SSH_CONNECTION")
+	    && !qEnvironmentVariableIsSet("SSH_TTY"))
+		shared = share_bytes("\0\0\0", 3);
+	const bool asked = write_all(out_fd, shared.isEmpty()
+	                                         ? query
+	                                         : shared_query(shared) + query);
+	if (!asked) {                          // cannot ask; assume nothing
+		unshare_bytes(shared);
+		return caps;
+	}
 
 	// Charged against a CLOCK rather than against the slices that happened
 	// to expire. This budget was a counter decremented ONLY where poll()
@@ -819,6 +839,7 @@ TermCaps collect_caps(int in_fd, int out_fd, int timeout_ms, QByteArray *raw,
 		if (got <= 0) break;
 		buf.append(chunk, int(got));
 	}
+	unshare_bytes(shared);
 	if (raw) *raw = buf;
 	keep_typed(buf);
 	scan_caps(buf, caps);                         // whatever arrived still counts

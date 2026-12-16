@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2774 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
+2784 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64732,3 +64732,54 @@ about 53, so for the order and not the figures:
 Without the cap the smooth scaling, the compression and the comparison
 with the last frame are what is left, at 1600x1000. Three checks, three
 sabotage entries.
+
+### 8.825 A terminal on this machine is handed pictures through shared memory (2026-12-16)
+
+**Compressing and encoding a picture is most of what showing it costs, and
+a terminal on the same machine needs neither.** kitty's `t=s` names a POSIX
+shared memory object in place of the pixels; kitty takes it, and BeerSSH
+since its 333ac45 for a local program.
+
+**Whether the terminal is on this machine is asked, not guessed.** The
+startup query puts one pixel in an object and asks the terminal to read it
+(`i=35`). Only a terminal here, in the same namespace, finds it: no
+variable can say that, `SSH_CONNECTION` being absent in a tmux or a
+container that is somewhere else. It is not asked over ssh, where the
+answer is known, and not used inside tmux, where nothing says when a
+picture was read.
+
+**Who removes an object**: the terminal, once it has read it, as the
+protocol has it. qtty removes it as well when the answer comes, either
+way, when an answer is given up on, when the terminal goes, and from the
+fatal-signal handler -- closing a terminal kills its program with a hangup
+and runs no destructor, and the first version left 2 objects of 1 and 2 MB
+behind each time, seen in both terminals. At an ordinary exit the last one
+is left, since the terminal still has the sequence naming it to come to.
+`SIGKILL` leaves at most what was unread, two pictures by the pacing.
+A refusal, or no room in `/dev/shm`, puts pictures back in the stream for
+the rest of the run. Under 32 KB the stream costs less and is used.
+
+Opened by path rather than by `shm_open()`, which is librt before glibc
+2.34 and absent on Android, and written rather than mapped, so a full
+`/dev/shm` is an error and not a SIGBUS.
+
+Measured 2026-12-16 on a pty answering as kitty, 160x50 cells of 10x20,
+load about 65:
+
+                                        in the stream        shared
+    a photo moving under the window     1.7/s, 4.8 MB/s      12.8/s, 2 KB/s
+    example/raster, small edits         13.9/s, 45%          13.8/s, 40%
+
+The stand-in is a Python script, so the first figure has its reading of
+4.8 MB/s in it as well. In kitty 0.41.1 under Xvfb the same photo sent 325
+pictures this way in twelve seconds, and BeerSSH built from its tree 294,
+none refused.
+
+**And the rectangle two frames differ in is found by whole rows first.**
+callgrind put `changed_rect()` and the `QImage::width()` it called for every
+pixel at 21% of all instructions in the raster example. Rows that are the
+same are now one `memcmp`, and a row that differs is read only outside what
+has changed already. A tenth less CPU for each picture sent. Held to a
+pixel by pixel search on 300 random pairs.
+
+Ten checks, seven sabotage entries.

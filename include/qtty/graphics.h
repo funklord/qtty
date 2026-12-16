@@ -36,9 +36,12 @@ QByteArray encode_sixel(const QImage &img);
 // show: false stores the picture and displays nothing (a=t), for one whose
 // first placement is a crop of it: kitty_place() adds a placement beside the
 // one a=T makes rather than replacing it.
+// shared: the name of a POSIX shared memory object the caller has put the
+// RGBA pixels in (t=s), sent in their place to a terminal on this machine.
 QByteArray encode_kitty_image(quint32 id, const QImage &img, int z = 0,
                               bool zlib = false, bool answered = false,
-                              const QSize &cells = QSize(), bool show = true);
+                              const QSize &cells = QSize(), bool show = true,
+                              const QByteArray &shared = QByteArray());
 // Re-display an already-transmitted image at the cursor (upload-once, section 5.7).
 // Place an already-uploaded image. `source`, when non-empty, selects a
 // rectangle of it in IMAGE PIXELS -- kitty's a=p understands x/y/w/h, so a
@@ -64,7 +67,8 @@ QByteArray kitty_delete_all();
 // in the stored image. A picture that changes a little each frame -- an
 // emulator's screen, a plot's cursor -- then costs what changed, not itself.
 QByteArray encode_kitty_frame_edit(quint32 id, const QImage &part, QPoint at,
-                                   bool zlib = false, bool answered = false);
+                                   bool zlib = false, bool answered = false,
+                                   const QByteArray &shared = QByteArray());
 // The smallest rectangle holding every pixel in which `a` and `b` differ;
 // empty when they are the same. Both the same size; anything else is the
 // whole of `b`.

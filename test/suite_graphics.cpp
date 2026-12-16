@@ -1,4 +1,5 @@
 // suite_graphics -- section 17.3: encoders, negotiation, halfblock composite, overlays.
+#include <QRandomGenerator>
 #include <qtty/qtty.h>
 #include "logged.h"
 #include "src/graphics/kitty_diacritics.h"
@@ -3319,6 +3320,32 @@ int suite_graphics() {
 		// thing -- itself. What remains uncovered is index 2 alone, one entry
 		// of 297, and a regeneration that moved it would move its neighbours
 		// into the seven.
+	}
+
+	// The rectangle in which two pictures differ, against one found by
+	// looking at every pixel: three hundred random pairs, a few pixels apart.
+	{
+		QRandomGenerator rnd(20261216);
+		int wrong = 0, differing = 0;
+		for (int k = 0; k < 300; ++k) {
+			const QSize s(1 + rnd.bounded(40), 1 + rnd.bounded(30));
+			QImage a(s, QImage::Format_RGBA8888);
+			a.fill(QColor(10, 20, 30));
+			QImage b = a;
+			QRect want;
+			for (int n = rnd.bounded(4); n > 0; --n) {
+				const QPoint at(rnd.bounded(s.width()), rnd.bounded(s.height()));
+				b.setPixelColor(at, QColor(200, n, 0));
+				want |= QRect(at, QSize(1, 1));
+			}
+			differing += !want.isNull();
+			const QRect got = changed_rect(a, b);
+			if (got.isEmpty() != want.isEmpty() || (!want.isEmpty() && got != want))
+				++wrong;
+		}
+		CHECK(wrong == 0 && differing > 100,
+		      "the changed rectangle of two pictures is the one a pixel by"
+		      " pixel search finds");
 	}
 
 	// ---- RasterWidget: a painted picture on every terminal (8.803) ----

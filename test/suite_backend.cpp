@@ -8214,6 +8214,221 @@ int suite_backend() {
 		}
 	}
 
+	// Pictures through this machine's shared memory (8.825): the terminal
+	// said it read a pixel there, so one worth it goes out as a name; the
+	// object is gone once the terminal answered, whether it was the
+	// terminal or qtty that took it away.
+	{
+		int hm = -1, hs = -1;
+		if (::openpty(&hm, &hs, nullptr, nullptr, nullptr) != 0) {
+			printf("FAIL: no pty for the shared memory check\n");
+			++fails;
+		} else {
+			::fcntl(hm, F_SETFL, O_NONBLOCK);
+			const char *const names[] = {"TMUX", "TERM", "QTTY_GRAPHICS",
+			                             "SSH_CONNECTION", "SSH_TTY"};
+			QVector<QByteArray> had;
+			for (const char *v : names) {
+				had.append(qEnvironmentVariableIsSet(v) ? qgetenv(v)
+				                                        : QByteArray());
+				qunsetenv(v);
+			}
+			qputenv("TERM", "xterm-kitty");
+			qputenv("QTTY_GRAPHICS", "kitty");
+			const int h_in = ::dup(0), h_out = ::dup(1);
+			const auto take = [&] {
+				QByteArray got;
+				char b[8192];
+				ssize_t n;
+				while ((n = ::read(hm, b, sizeof b)) > 0) got.append(b, int(n));
+				return got;
+			};
+			const auto say = [&](const QByteArray &bytes) {
+				const ssize_t w = ::write(hm, bytes.constData(), bytes.size());
+				(void)w;
+				for (int i = 0; i < 20; ++i)
+					QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+			};
+			// The object a command names, and its path here.
+			const auto named = [](const QByteArray &out) {
+				const int at = out.indexOf(",t=s,");
+				const int semi = at < 0 ? -1 : out.indexOf(';', at);
+				const int end = semi < 0 ? -1 : out.indexOf('\033', semi);
+				return end < 0 ? QByteArray()
+				    : "/dev/shm" + QByteArray::fromBase64(out.mid(semi + 1, end - semi - 1));
+			};
+			const auto there = [](const QByteArray &path) {
+				return !path.isEmpty() && ::access(path.constData(), F_OK) == 0;
+			};
+			const auto picture = [](int red) {
+				QImage im(100, 100, QImage::Format_RGBA8888);
+				im.fill(QColor(red, 20, 30));
+				return im;
+			};
+			QByteArray query, big, big_bytes, small_out, edit, refused, after, last;
+			bool big_there = false, big_gone = false, edit_there = false;
+			bool query_gone = false, refused_gone = false, last_there = false;
+			{
+				// It inflates too, so a picture sent in the stream is small:
+				// nothing reads the pty while present() writes.
+				const QByteArray all = "\033_Gi=31;OK\033\\\033_Gi=35;OK\033\\"
+				                       "\033_Gi=32;OK\033\\"
+				                       "\033_Gi=34,r=1;OK\033\\\033[?62;22c";
+				const ssize_t w0 = ::write(hm, all.constData(), all.size());
+				(void)w0;
+				fflush(stdout);
+				::dup2(hs, 0);
+				::dup2(hs, 1);
+				AnsiBackend hb;
+				Recorder rec;
+				hb.set_event_sink(&rec);
+				query = take();
+				query_gone = !named(query).isEmpty() && !there(named(query));
+				CellBuffer f(20, 6);
+				const auto show = [&](const QImage &im, const QRect &at) {
+					CellImage ci;
+					ci.cell_rect = at;
+					ci.pixmap = QPixmap::fromImage(im);
+					ci.key = quint64(ci.pixmap.cacheKey());
+					ci.drawn = GridMetrics::cells(at.width(), at.height());
+					f.images = {ci};
+					hb.present(f, QRegion());
+					return take();
+				};
+				big = show(picture(10), QRect(0, 0, 12, 6));
+				{
+					QFile object(QString::fromUtf8(named(big)));
+					big_there = object.open(QIODevice::ReadOnly);
+					big_bytes = object.readAll();
+				}
+				const auto id_of = [](const QByteArray &out) {
+					const int s = out.indexOf(",t=s,");
+					const int i = out.lastIndexOf(",i=", s) + 3;
+					return out.mid(i, out.indexOf(',', i) - i);
+				};
+				say("\033_Gi=" + id_of(big) + ";OK\033\\");
+				big_gone = !there(named(big));
+				edit = show(picture(60), QRect(0, 0, 12, 6));
+				edit_there = there(named(edit));
+				say("\033_Gi=" + id_of(edit) + ",r=1;OK\033\\");
+				QImage few(8, 8, QImage::Format_RGBA8888);
+				few.fill(QColor(1, 2, 3));
+				small_out = show(few, QRect(14, 0, 2, 1));
+				say("\033_Gi=3;OK\033\\\033_Gi=2;OK\033\\");
+				refused = show(picture(90), QRect(0, 0, 11, 6));
+				say("\033_Gi=" + id_of(refused) + ";EBADF:no such object\033\\");
+				refused_gone = !there(named(refused));
+				after = show(picture(120), QRect(0, 0, 10, 6));
+			}
+			take();
+			// One still unread when the program ends is left for the
+			// terminal, which has the sequence naming it to come to.
+			{
+				const QByteArray all = "\033_Gi=31;OK\033\\\033_Gi=35;OK\033\\"
+				                       "\033_Gi=32;OK\033\\\033[?62;22c";
+				const ssize_t w0 = ::write(hm, all.constData(), all.size());
+				(void)w0;
+				AnsiBackend hb;
+				Recorder rec;
+				hb.set_event_sink(&rec);
+				take();
+				CellBuffer f(20, 6);
+				CellImage ci;
+				ci.cell_rect = QRect(0, 0, 12, 6);
+				ci.pixmap = QPixmap::fromImage(picture(200));
+				ci.key = quint64(ci.pixmap.cacheKey());
+				ci.drawn = GridMetrics::cells(12, 6);
+				f.images = {ci};
+				hb.present(f, QRegion());
+				last = take();
+			}
+			last_there = there(named(last));
+			if (last_there) ::unlink(named(last).constData());
+			// A hangup, which is how a closed terminal ends a program: no
+			// destructor runs and nobody will read what was shared.
+			QByteArray killed;
+			bool killed_by = false;
+			{
+				const QByteArray all = "\033_Gi=31;OK\033\\\033_Gi=35;OK\033\\"
+				                       "\033_Gi=32;OK\033\\\033[?62;22c";
+				const ssize_t w0 = ::write(hm, all.constData(), all.size());
+				(void)w0;
+				fflush(stdout);
+				const pid_t child = ::fork();
+				if (child == 0) {
+					AnsiBackend hb;
+					CellBuffer f(20, 6);
+					CellImage ci;
+					ci.cell_rect = QRect(0, 0, 12, 6);
+					ci.pixmap = QPixmap::fromImage(picture(220));
+					ci.key = quint64(ci.pixmap.cacheKey());
+					ci.drawn = GridMetrics::cells(12, 6);
+					f.images = {ci};
+					hb.present(f, QRegion());
+					fflush(stdout);
+					::raise(SIGHUP);
+					::_exit(0);
+				}
+				int status = 0;
+				::waitpid(child, &status, 0);
+				killed_by = WIFSIGNALED(status) && WTERMSIG(status) == SIGHUP;
+				killed = take();
+				killed = killed.mid(qMax(0, int(killed.indexOf("a=T,"))));
+			}
+			const bool killed_gone = !named(killed).isEmpty() && !there(named(killed));
+			take();
+			qputenv("SSH_CONNECTION", "192.0.2.1 1 192.0.2.2 22");
+			QByteArray far;
+			{
+				const QByteArray fence = "\033[?62;22c";
+				const ssize_t w0 = ::write(hm, fence.constData(), fence.size());
+				(void)w0;
+				AnsiBackend hb;
+				far = take();
+			}
+			take();
+			fflush(stdout);
+			::dup2(h_out, 1);
+			::dup2(h_in, 0);
+			CHECK(query.contains("\033_Gi=35,s=1,v=1,a=q,t=s,f=24,S=3;")
+			      && query.indexOf("i=35") < query.indexOf("\033[c") && query_gone,
+			      "the terminal is asked to read a pixel of shared memory, and"
+			      " the object is gone once it answered");
+			CHECK(far.contains("\033_Gi=31,") && !far.contains("i=35"),
+			      "and over ssh it is not asked");
+			CHECK(big.contains(",s=100,v=100") && big.contains(",t=s,S=40000;")
+			      && !big.contains("o=z") && big_there
+			      && big_bytes == QByteArray(reinterpret_cast<const char *>(
+			             picture(10).constBits()), 40000),
+			      "and a terminal that read it is handed a picture by name, the"
+			      " object holding its pixels");
+			CHECK(big_gone && refused_gone,
+			      "and an answer, either way, leaves no object behind");
+			CHECK(edit.contains("a=f,r=1,X=1") && edit.contains(",t=s,S=40000;")
+			      && edit_there,
+			      "and a frame edit goes the same way");
+			CHECK(small_out.contains("a=T") && !small_out.contains("t=s"),
+			      "but a small picture goes in the stream, which costs less");
+			CHECK(refused.contains(",t=s,") && after.contains("a=T")
+			      && !after.contains("t=s"),
+			      "and a terminal that refuses one is sent the pixels from then"
+			      " on");
+			CHECK(last_there,
+			      "and one unread when the program ends is left for the"
+			      " terminal to read and remove");
+			CHECK(killed_by && killed_gone,
+			      "and a program killed by a signal leaves none behind");
+			::close(h_in);
+			::close(h_out);
+			::close(hm);
+			::close(hs);
+			for (int i = 0; i < had.size(); ++i) {
+				if (had[i].isNull()) qunsetenv(names[i]);
+				else qputenv(names[i], had[i]);
+			}
+		}
+	}
+
 	// Sound to the terminal (8.816), in the terminal stream: opened, sent in
 	// pieces of at most 4096 base64 bytes, paced a second ahead, stamped on
 	// a frame, closed.

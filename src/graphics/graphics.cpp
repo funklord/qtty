@@ -1,6 +1,7 @@
 // src/graphics/graphics.cpp -- encoders, negotiation, rasterizer, halfblocks.
 #include "qtty/graphics.h"
 #include "kitty_diacritics.h"
+#include <cstring>
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QHash>
@@ -276,7 +277,12 @@ static QByteArray kitty_chunks(const QByteArray &ctrl, const QByteArray &payload
 // is replaced by the next one, and 3 took a third to a half of the time for
 // 1.05 to 1.8 times the bytes (8.822).
 static QByteArray kitty_pixels(const QImage &img, bool zlib, QByteArray &ctrl,
-                               int level = 6) {
+                               int level = 6,
+                               const QByteArray &shared = QByteArray()) {
+	if (!shared.isEmpty()) {
+		ctrl += ",t=s,S=" + QByteArray::number(qint64(img.sizeInBytes()));
+		return shared.toBase64();
+	}
 	const QByteArray raw(reinterpret_cast<const char *>(img.constBits()),
 	                     int(img.sizeInBytes()));
 	if (!zlib || raw.isEmpty()) return raw.toBase64();
@@ -292,7 +298,8 @@ static QByteArray kitty_span(const QSize &cells) {
 }
 
 QByteArray encode_kitty_image(quint32 id, const QImage &src, int z, bool zlib,
-                              bool answered, const QSize &cells, bool show) {
+                              bool answered, const QSize &cells, bool show,
+                              const QByteArray &shared) {
 	const QImage img = src.convertToFormat(QImage::Format_RGBA8888);
 	QByteArray ctrl = QByteArray(show ? "a=T" : "a=t")
 	    + (answered ? ",f=32,C=1" : ",f=32,q=2,C=1")
@@ -301,12 +308,13 @@ QByteArray encode_kitty_image(quint32 id, const QImage &src, int z, bool zlib,
 	    + ",v=" + QByteArray::number(img.height());
 	if (z) ctrl += ",z=" + QByteArray::number(z);
 	ctrl += kitty_span(cells);
-	const QByteArray payload = kitty_pixels(img, zlib, ctrl);
+	const QByteArray payload = kitty_pixels(img, zlib, ctrl, 6, shared);
 	return kitty_chunks(ctrl, payload);
 }
 
 QByteArray encode_kitty_frame_edit(quint32 id, const QImage &part, QPoint at,
-                                   bool zlib, bool answered) {
+                                   bool zlib, bool answered,
+                                   const QByteArray &shared) {
 	const QImage img = part.convertToFormat(QImage::Format_RGBA8888);
 	QByteArray ctrl = QByteArray(answered ? "a=f,r=1,X=1,f=32" : "a=f,r=1,X=1,f=32,q=2")
 	    + ",i=" + QByteArray::number(id)
@@ -314,7 +322,7 @@ QByteArray encode_kitty_frame_edit(quint32 id, const QImage &part, QPoint at,
 	    + ",y=" + QByteArray::number(at.y())
 	    + ",s=" + QByteArray::number(img.width())
 	    + ",v=" + QByteArray::number(img.height());
-	const QByteArray payload = kitty_pixels(img, zlib, ctrl, 3);
+	const QByteArray payload = kitty_pixels(img, zlib, ctrl, 3, shared);
 	return kitty_chunks(ctrl, payload);
 }
 
@@ -323,15 +331,21 @@ QRect changed_rect(const QImage &a0, const QImage &b0) {
 		return QRect(QPoint(0, 0), b0.size());
 	const QImage a = a0.convertToFormat(QImage::Format_RGBA8888);
 	const QImage b = b0.convertToFormat(QImage::Format_RGBA8888);
-	int x0 = a.width(), x1 = -1, y0 = a.height(), y1 = -1;
-	for (int y = 0; y < a.height(); ++y) {
+	// Whole rows first, and only the part of a row outside what has changed
+	// already: this runs over every pixel of every frame of a game, and
+	// comparing them one by one was a fifth of all the work of showing one
+	// (8.825, callgrind on example/raster at 1600x1000).
+	const int w = a.width(), h = a.height();
+	const size_t row = size_t(w) * sizeof(quint32);
+	int x0 = w, x1 = -1, y0 = h, y1 = -1;
+	for (int y = 0; y < h; ++y) {
 		const quint32 *pa = reinterpret_cast<const quint32 *>(a.constScanLine(y));
 		const quint32 *pb = reinterpret_cast<const quint32 *>(b.constScanLine(y));
+		if (std::memcmp(pa, pb, row) == 0) continue;
 		int l = 0;
-		while (l < a.width() && pa[l] == pb[l]) ++l;
-		if (l == a.width()) continue;
-		int r = a.width() - 1;
-		while (pa[r] == pb[r]) --r;
+		while (l < x0 && pa[l] == pb[l]) ++l;
+		int r = w - 1;
+		while (r > x1 && pa[r] == pb[r]) --r;
 		x0 = qMin(x0, l);
 		x1 = qMax(x1, r);
 		if (y0 > y) y0 = y;

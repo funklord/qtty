@@ -1,5 +1,6 @@
 #include "ansi_backend.h"
 #include "key_codes.h"
+#include "shared_pixels.h"
 #include <algorithm>
 #include <cstdlib>
 #include "../../runtime/terminal_owner.h"
@@ -337,6 +338,12 @@ AnsiBackend::AnsiBackend() {
 AnsiBackend::~AnsiBackend() {
 	suspend();
 	if (audio_fd_ >= 0) ::close(audio_fd_);
+	// What was sent last may not have been read yet: the terminal still has
+	// the sequence naming it to come to, and removes it then. One that has
+	// been silent past the wait will not; one that has gone, terminal_gone()
+	// and the end of input have seen to.
+	if (clock_.elapsed() - awaiting_since_ >= kAnswerWaitMs)
+		drop_all_shared();
 }
 
 QColor AnsiBackend::reported_fg() const {
@@ -881,6 +888,7 @@ void enter_terminal() {
 
 extern "C" void qtty_fatal_handler(int sig) {
 	leave_terminal();
+	unshare_from_signal();
 	g_restore.armed = 0;                 // once, however many signals arrive
 	// Back to the default and re-raise, so the exit status, the core dump and
 	// whatever the shell reports are what they would have been. Restoring the
@@ -1409,6 +1417,7 @@ void AnsiBackend::write_out(const QByteArray &bytes) {
 // leave a real one with nothing left to fire. With no sink the error
 // indicator stays set and the next write asks again.
 void AnsiBackend::terminal_gone() {
+	drop_all_shared();                     // nobody is left to read them
 	if (gone_ || !sink_) return;
 	gone_ = true;
 	clearerr(stdout);
@@ -1435,7 +1444,7 @@ quint32 AnsiBackend::wire_id_for(const ImageEncodeKey &ek, bool *minted) {
 		if (minted) *minted = false;
 		return *it;
 	}
-	// Never 31 to 34, the ids caps_query() asks under: a picture's answer
+	// Never 31 to 35, the ids caps_query() asks under: a picture's answer
 	// is then never one of the query's, however late it comes.
 	if (next_wire_id_ >= kFirstQueryId && next_wire_id_ <= kLastQueryId)
 		next_wire_id_ = kLastQueryId + 1;
@@ -1977,10 +1986,13 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 						const int at = upload_order_.indexOf(s.key);
 						if (at >= 0) upload_order_[at] = ek;
 						const QRect changed = changed_rect(s.stored, sent);
-						if (!changed.isEmpty())
+						if (!changed.isEmpty()) {
+							const QImage part = sent.copy(changed);
 							edit_bytes = encode_kitty_frame_edit(
-							    s.id, sent.copy(changed), changed.topLeft(),
-							    caps_.kitty_zlib, pace);
+							    s.id, part, changed.topLeft(),
+							    caps_.kitty_zlib, pace,
+							    share_picture(s.id, part, pace));
+						}
 						qCDebug(lc_kitty_trace,
 						        "picture %u edited in place: %d,%d %dx%d of"
 						        " %dx%d changed", s.id, changed.x(),
@@ -2031,11 +2043,13 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 					if (pace && !edit_bytes.isEmpty()) note_awaiting(id);
 					out += kitty_place(id, ci.z, src, span);
 				} else if (minted) {
+					if (sent.isNull())
+						sent = for_kitty(img, ci.drawn_px())
+						           .convertToFormat(QImage::Format_RGBA8888);
 					out += encode_kitty_image(
-					    id, sent.isNull() ? for_kitty(img, ci.drawn_px())
-					                      : sent,
+					    id, sent,
 					    ci.z, caps_.kitty_zlib, pace, whole ? span : QSize(),
-					    whole);
+					    whole, share_picture(id, sent, pace));
 					if (pace) note_awaiting(id);
 					if (!whole) out += kitty_place(id, ci.z, src, span);
 				} else {
@@ -2508,6 +2522,38 @@ void AnsiBackend::note_awaiting(quint32 id) {
 	++awaiting_count_;
 }
 
+QByteArray AnsiBackend::share_picture(quint32 id, const QImage &rgba, bool pace) {
+	if (!pace || !caps_.kitty_shared || rgba.sizeInBytes() < kShareFrom
+	    || shared_.size() >= kMostShared - 1)     // one for another's query
+		return QByteArray();
+	const QByteArray name = share_bytes(rgba.constBits(), size_t(rgba.sizeInBytes()));
+	if (name.isEmpty()) {
+		// No room once is likely no room again, and the pixels can go in
+		// the stream.
+		caps_.kitty_shared = false;
+		return name;
+	}
+	shared_.append({id, name});
+	qCDebug(lc_kitty_trace, "picture %u shared as %s: %dx%d px", id,
+	        name.constData(), rgba.width(), rgba.height());
+	return name;
+}
+
+bool AnsiBackend::drop_shared(quint32 id) {
+	for (int i = 0; i < shared_.size(); ++i) {
+		if (shared_[i].first != id) continue;
+		unshare_bytes(shared_[i].second);
+		shared_.remove(i);
+		return true;
+	}
+	return false;
+}
+
+void AnsiBackend::drop_all_shared() {
+	for (const auto &s : std::as_const(shared_)) unshare_bytes(s.second);
+	shared_.clear();
+}
+
 void AnsiBackend::expire_awaiting() {
 	if (awaiting_count_ == 0
 	    || clock_.elapsed() - awaiting_since_ < kAnswerWaitMs)
@@ -2526,6 +2572,7 @@ void AnsiBackend::expire_awaiting() {
 	}
 	awaiting_.clear();
 	awaiting_count_ = 0;
+	drop_all_shared();
 }
 
 bool AnsiBackend::take_picture_answer(const QByteArray &apc) {
@@ -2550,10 +2597,17 @@ bool AnsiBackend::take_picture_answer(const QByteArray &apc) {
 		        " (taken as lost, or sent before a handover)", id);
 	}
 	answered_any_ = true;
+	const bool was_shared = drop_shared(id);
 	int end = apc.indexOf('\033', semi);
 	if (end < 0) end = apc.size();
 	const QByteArray status = apc.mid(semi + 1, end - semi - 1);
 	if (status != "OK") {
+		// A session picked up by a terminal elsewhere reads nothing here.
+		if (was_shared) {
+			qCInfo(lc_kitty, "a picture in shared memory was refused; sending"
+			       " pictures in the terminal stream from now on");
+			caps_.kitty_shared = false;
+		}
 		// The terminal does not hold what this backend thinks it does, so
 		// every picture goes out whole again on the next frame.
 		qCWarning(lc_kitty,
@@ -3008,6 +3062,7 @@ void AnsiBackend::read_input() {
 		// report match write_out()'s, which latches on gone_ for the same
 		// reason: a terminal goes away once.
 		if (notifier_) notifier_->setEnabled(false);
+		drop_all_shared();
 		if (sink_) sink_->on_terminal_lost();
 		return;
 	}

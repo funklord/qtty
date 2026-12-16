@@ -107,6 +107,12 @@ struct TermCaps {
 	quint16 media_port = 0;
 	QByteArray media_token;
 
+	// The terminal read a pixel out of this machine's shared memory, kitty's
+	// t=s (project.md 8.825): it is on this machine, and a picture can be
+	// handed to it without being compressed, encoded or written to the
+	// terminal at all.
+	bool kitty_shared = false;
+
 	// The terminal answered kitty's notification query, OSC 99 with p=?
 	// (project.md 8.823), and whether it reports a notification activated,
 	// `report` among the actions it names.
@@ -150,6 +156,10 @@ QByteArray caps_query(bool tmux_answers = true);
 
 // The text area and the cell in pixels, CSI 14t and 16t.
 QByteArray size_query();
+
+// Whether the terminal reads the shared memory object `name`, which holds one
+// RGB pixel: the kitty query again, its pixel named rather than sent.
+QByteArray shared_query(const QByteArray &name);
 
 // The two halves of it that a HANDOVER asks again, each named rather than
 // spelled a second time at the second caller. A terminal's colours are not

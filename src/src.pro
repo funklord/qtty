@@ -35,6 +35,7 @@ HEADERS += \
     core/bidi.h \
     core/wide_table.h \
     backend/ansi/ansi_backend.h \
+    backend/ansi/shared_pixels.h \
     backend/ansi/term_caps.h \
     backend/ansi/scroll_settle.h \
     graphics/kitty_diacritics.h \
@@ -59,4 +60,5 @@ SOURCES += \
     graphics/graphics.cpp \
     graphics/overlay.cpp \
     backend/ansi/ansi_backend.cpp \
-    backend/ansi/term_caps.cpp
+    backend/ansi/term_caps.cpp \
+    backend/ansi/shared_pixels.cpp
