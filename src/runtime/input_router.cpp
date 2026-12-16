@@ -5,6 +5,7 @@
 //       stamp every one from a global filter, popup and modal dialog alike,
 //       and track the popups' z-order for the compositor.
 //   section 8.3: input outside activeModalWidget() is dropped before dispatch.
+#include "frame_request.h"
 #include "qtty/runtime.h"
 #include "late_font.h"
 #include "handover.h"
@@ -26,7 +27,10 @@ namespace Qtty {
 // because an application using exec() never holds the router, which is
 // the same reason set_wide_clusters() and set_terminal_palette() are.
 static bool s_conventions = false;
-void set_keyboard_conventions(bool on) { s_conventions = on; }
+void set_keyboard_conventions(bool on) {
+	s_conventions = on;
+	request_frames();                      // the marks they draw come and go
+}
 bool keyboard_conventions() { return s_conventions; }
 
 QVector<QPair<QString, QString>> keyboard_conventions_help() {

@@ -963,8 +963,8 @@ check = "a control that takes the key keeps it"
 [[sabotage]]
 name = "asking for the conventions does nothing"
 file = "src/runtime/input_router.cpp"
-find = "void set_keyboard_conventions(bool on) { s_conventions = on; }"
-into = "void set_keyboard_conventions(bool) { s_conventions = false; }"
+find = "void set_keyboard_conventions(bool on) {\n\ts_conventions = on;"
+into = "void set_keyboard_conventions(bool) {\n\ts_conventions = false;"
 count = 1
 check = "Down moves to the next control"
 
@@ -1617,8 +1617,8 @@ check = "but asking again after a handover writes it"
 # that program had never made. 8.127.
 name = "every frame drops placements a text-only program never made"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t\tif (!frame.images.isEmpty() || kitty_placed_)\n\t\t\t\tout += kitty_delete_all();"
-into = "\t\t\tout += kitty_delete_all();"
+find = "\t\t\tif (!frame.images.isEmpty() || kitty_placed_) {\n\t\t\t\tout += kitty_delete_all();"
+into = "\t\t\tif (true) {\n\t\t\t\tout += kitty_delete_all();"
 count = 1
 check = "a frame with no pictures does not tell the terminal"
 
@@ -3870,8 +3870,8 @@ check = "is not told it has the focus"
 # whether the check can see it.
 name = "the scheduler's idle tick asks for a frame whatever its window says"
 file = "src/runtime/compositor.cpp"
-find = "\t\tif (win_ && win_->isVisible()) request_frame();"
-into = "\t\tif (true) request_frame();"
+find = "\t\tif (win_ && win_->isVisible()) {\n\t\t\tticked_ = true;"
+into = "\t\tif (true) {\n\t\t\tticked_ = true;"
 count = 1
 check = "asks for no frame"
 
@@ -3881,8 +3881,8 @@ check = "asks for no frame"
 # the check that the tick is alive has to be able to fail on its own. 8.246.
 name = "the scheduler's idle tick never asks for anything"
 file = "src/runtime/compositor.cpp"
-find = "\t\tif (win_ && win_->isVisible()) request_frame();"
-into = "\t\tif (false && win_ && win_->isVisible()) request_frame();"
+find = "\t\tif (win_ && win_->isVisible()) {\n\t\t\tticked_ = true;"
+into = "\t\tif (false) {\n\t\t\tticked_ = true;"
 count = 1
 check = "the idle tick is live"
 
@@ -6224,8 +6224,8 @@ check = "the settle owes a frame from the move until the one that draws the pixe
 [[sabotage]]
 name = "a frame is worth sending only for what the compositor can see"
 file = "src/runtime/compositor.cpp"
-find = "\t           || !overlays.isEmpty() || overlays_retired || deferred) {"
-into = "\t           || !overlays.isEmpty() || overlays_retired) {"
+find = "\t                && !overlays_retired && !overlays_changed && !deferred\n"
+into = "\t                && !overlays_retired && !overlays_changed\n"
 count = 1
 check = "a backend that still owes the screen something is handed a frame"
 
@@ -7483,8 +7483,8 @@ check = "a full row of wide clusters occupies exactly the row"
 # The condition is an OR, so dropping the guard means presenting always.
 name = "the absence of a change presents anyway"
 file = "src/runtime/compositor.cpp"
-find = "\t} else if (!damage.isEmpty() || images_changed || !prev_\n\t           || !overlays.isEmpty() || overlays_retired || deferred) {"
-into = "\t} else if (true) {"
+find = "\tif (still) {\n"
+into = "\tif (false) {\n"
 count = 1
 check = "and an unchanged tree is not presented again"
 
@@ -8494,8 +8494,8 @@ check = "a title past the cap is cut at 256 CHARACTERS and not at 256 bytes, so 
 # with the ordinary placement ids it was offset to avoid. 8.551.
 name = "an overlay transmits outside its id space"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tout += encode_kitty_image(0xFFFFE00u + quint32(id), for_terminal(rgba),\n"
-into = "\tout += encode_kitty_image(0xFFFFD00u + quint32(id), for_terminal(rgba),\n"
+find = "\tconst quint32 wire = 0xFFFFE00u + quint32(id);\n"
+into = "\tconst quint32 wire = 0xFFFFD00u + quint32(id);\n"
 count = 1
 check = "the real backend's overlay emitter transmits at its own id offset, defaults z to 1 where every other placement reads 0 as unstacked, moves the cursor to the cell first, and deletes by id"
 
@@ -8504,8 +8504,8 @@ check = "the real backend's overlay emitter transmits at its own id offset, defa
 # sits unstacked -- where this emitter alone means "above" by default. 8.551.
 name = "an overlay loses its z default"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t                          z > 0 ? z : 1, caps_.kitty_zlib);\n"
-into = "\t                          z, caps_.kitty_zlib);\n"
+find = "\tconst int at_z = z > 0 ? z : 1;\n"
+into = "\tconst int at_z = z;\n"
 count = 1
 check = "the real backend's overlay emitter transmits at its own id offset, defaults z to 1 where every other placement reads 0 as unstacked, moves the cursor to the cell first, and deletes by id"
 
@@ -11292,3 +11292,35 @@ find = "\tunshare_from_signal();\n"
 into = "\n"
 count = 1
 check = "and a program killed by a signal leaves none behind"
+
+[[sabotage]]
+name = "idle: the tick never backs off"
+file = "src/runtime/compositor.cpp"
+find = "\t\tconst int next = qMin(idle_.interval() * 2, kIdleLateMs);\n"
+into = "\t\tconst int next = idle_.interval();\n"
+count = 1
+check = "an idle program is looked at less and less often, not ten times a second"
+
+[[sabotage]]
+name = "idle: an event does not bring the tick back"
+file = "src/runtime/compositor.cpp"
+find = "\tif (!rendering_ && e->type() != QEvent::Paint && o->isWidgetType())\n"
+into = "\tif (false)\n"
+count = 1
+check = "and soon again once a widget has had an event"
+
+[[sabotage]]
+name = "overlay: a still one makes every frame one to send"
+file = "src/runtime/compositor.cpp"
+find = "\tconst bool overlays_changed = overlays_now != shown_overlays_;\n"
+into = "\tconst bool overlays_changed = !overlays.isEmpty();\n"
+count = 1
+check = "and a frame in which nothing moved sends none of it again"
+
+[[sabotage]]
+name = "overlay: its picture is sent every time"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "had.picture == rgba.cacheKey()) {"
+into = "false) {"
+count = 1
+check = "an overlay the terminal holds is not sent again: nothing where it is as it was, a placement where it moved, and the picture where it is another"

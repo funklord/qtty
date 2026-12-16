@@ -1938,6 +1938,14 @@ event loop comes back*; a negative interval is refused rather than
 treated as 0, because that would paint as fast as your loop allows and
 on a slow link that is the thing the budget exists to prevent.
 
+**Call `update()` when what a widget draws has changed**, as on a
+desktop, and it is on the screen with the next frame. One that changes its
+state and says nothing is still noticed, by a look that gets rarer while
+nothing happens in your program: within a tenth of a second while its
+widgets get events, within a second once they get none. It is not ten times
+a second for ever because that cost an untouched program 8% of a processor
+core.
+
 **A quit key asks your window to close, and takes no for an answer.**
 `Ctrl+C` is the close gesture a terminal has -- there is no title bar to
 click -- so it goes through `QWidget::close()` and your `closeEvent()`

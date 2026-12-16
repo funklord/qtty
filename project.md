@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2784 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
+2788 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64783,3 +64783,49 @@ has changed already. A tenth less CPU for each picture sent. Held to a
 pixel by pixel search on 300 random pairs.
 
 Ten checks, seven sabotage entries.
+
+### 8.826 An idle program draws nothing, and a still overlay is sent once (2026-12-16)
+
+**Found by measuring a program nobody was using.** The scheduler's idle tick
+asked for a frame every 100 ms for as long as a window was visible, and a
+frame is composed whole before it is found to be the last one again. A form
+of a table and three controls, 160x50 cells, cost 8% of a core doing
+nothing, and a still `RasterWidget` 21% -- in every terminal and every tmux
+window one is left open in.
+
+The tick is kept, because it is what shows a widget that changes what it
+would draw and calls no `update()`, which the suite holds. It **backs off**:
+each tick whose frame is the one before it doubles the wait, 100 ms to one
+second, and the first event any widget gets puts it back, a widget's own
+timer included. So such a widget is seen within a tenth of a second while
+its program is doing anything and within a second when nothing at all
+happens to it. Rejected: stopping the tick, which would end that promise; and
+asking only where a widget registers for it, which no program written
+against this does.
+
+**What the tick had been quietly delivering now asks for itself.** An
+`Overlay`'s setters, `set_theme()`, `set_icon_glyph()`,
+`set_keyboard_conventions()` and `set_current_window()` change the screen and
+belong to no widget, so no event says so: they call `request_frames()`
+(`src/runtime/frame_request.h`), which is also sooner than the tick was.
+
+**A visible overlay made every frame one worth sending.** The scheduler sent
+whenever there was one, and `present_overlay()` sent its whole picture each
+time, so a still overlay on kitty went up ten times a second, over ssh too;
+on sixel the region under it did. The scheduler now knows which overlays it
+showed -- picture, cells, z -- and a frame with nothing different sends
+nothing on any tier; and the kitty backend places a picture the terminal
+holds rather than sending it, having deleted the placement it moves from,
+since neither command names one (8.822).
+
+Measured 2026-12-16 on a pty answering as kitty, ten seconds each, twice,
+load about 50:
+
+                        before      after
+    a form              7-8%        1%
+    a still picture     20-22%      2%
+
+Four checks, four sabotage entries; seven older entries follow the code they
+break. The condition on presenting a frame was written out twice once `still`
+existed, and the second was dropped: two guards for one property cannot each
+be seen to fail.

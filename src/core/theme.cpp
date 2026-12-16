@@ -1,12 +1,16 @@
 // src/core/theme.cpp -- the role tables, quantisation and SGR emission (section 6).
+#include "../runtime/frame_request.h"
 #include "qtty/theme.h"
 #include <QLoggingCategory>
 #include "../qt_compat.h"
 
-// Colours the theme resolves that a terminal will not show legibly.
+// Colours the theme resolves that a terminal will not show legibly. Said by
+// a debug build only, as the check that says it is.
+#ifndef QT_NO_DEBUG
 namespace {
 Q_LOGGING_CATEGORY(lc_theme, "qtty.theme", QtInfoMsg)
 }
+#endif
 
 namespace Qtty {
 
@@ -265,7 +269,10 @@ Color CellTheme::background(QPalette::ColorRole r) const {
 
 static CellTheme s_theme = CellTheme::terminal_default();
 const CellTheme &theme() { return s_theme; }
-void set_theme(const CellTheme &t) { s_theme = t; }
+void set_theme(const CellTheme &t) {
+	s_theme = t;
+	request_frames();
+}
 
 // ---- quantisation and emission (section 6) ---------------------------------
 

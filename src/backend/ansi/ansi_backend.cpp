@@ -1475,6 +1475,7 @@ void AnsiBackend::forget_partial_input() {
 }
 
 void AnsiBackend::forget_uploads() {
+	sent_overlays_.clear();
 	for (const quint32 id : std::as_const(wire_id_)) free_wire_ids_.append(id);
 	wire_id_.clear();
 	upload_order_.clear();
@@ -1856,8 +1857,10 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 			// is exactly the frame that has to say so. Dropping the delete
 			// whenever frame.images is empty would leave the last picture on
 			// the screen for the rest of the run.
-			if (!frame.images.isEmpty() || kitty_placed_)
+			if (!frame.images.isEmpty() || kitty_placed_) {
 				out += kitty_delete_all();
+				for (SentOverlay &o : sent_overlays_) o.placed = false;
+			}
 			kitty_placed_ = !frame.images.isEmpty();
 			// The identities this frame shows, so a slot is taken over only
 			// from a picture that has gone, never from one shown twice.
@@ -2851,14 +2854,32 @@ void AnsiBackend::present_pixels(const QImage &frame, const QRegion &damage) {
 
 void AnsiBackend::present_overlay(int id, const QImage &rgba, QPoint cell, int z) {
 	if (mode_ != Capabilities::KittyAlpha) return;
+	const quint32 wire = 0xFFFFE00u + quint32(id);
+	const int at_z = z > 0 ? z : 1;
+	// Sent once and placed after that, as a picture in the cells is. A
+	// placement is gone where a frame with pictures began by deleting every
+	// one there was, or where this overlay moved.
+	SentOverlay &had = sent_overlays_[id];
+	if (had.picture != 0 && had.picture == rgba.cacheKey()) {
+		if (had.placed && had.cell == cell && had.z == at_z) return;
+		QByteArray out;
+		if (had.placed) out += "\033_Ga=d,d=i,q=2,i=" + QByteArray::number(wire) + ";\033\\";
+		out += moveTo(cell) + kitty_place(wire, at_z);
+		had.cell = cell;
+		had.z = at_z;
+		had.placed = true;
+		write_out(out);
+		return;
+	}
+	had = {rgba.cacheKey(), cell, at_z, true};
 	QByteArray out = moveTo(cell);
-	out += encode_kitty_image(0xFFFFE00u + quint32(id), for_terminal(rgba),
-	                          z > 0 ? z : 1, caps_.kitty_zlib);
+	out += encode_kitty_image(wire, for_terminal(rgba), at_z, caps_.kitty_zlib);
 	write_out(out);
 }
 
 void AnsiBackend::clear_overlay(int id) {
 	if (mode_ != Capabilities::KittyAlpha) return;
+	sent_overlays_.remove(id);
 	QByteArray out = "\033_Ga=d,d=i,q=2,i="
 	               + QByteArray::number(0xFFFFE00u + quint32(id)) + ";\033\\";
 	write_out(out);

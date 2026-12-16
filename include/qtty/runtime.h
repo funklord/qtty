@@ -818,7 +818,8 @@ private:
 // Coalesces frame production (section 5.4): renders through the Compositor at most
 // once per interval, diffs, presents. Frames are requested by the router
 // after input and by a global UpdateRequest watcher; a coarse idle tick
-// catches timer-driven model updates.
+// catches timer-driven model updates, within a tenth of a second while the
+// program's widgets get events and within a second once they get none.
 class FrameScheduler : public QObject {
 public:
 	FrameScheduler(ITerminalBackend *backend, Compositor *compositor, QWidget *window);
@@ -900,11 +901,31 @@ private:
 	int frame_ms_;
 	QTimer coalesce_;
 	QTimer idle_;
+	// The idle tick backs off while it finds nothing: 100 ms, doubled by
+	// each tick whose frame was the one before it, to a second, and back to
+	// 100 by the first event any widget gets. At a steady 100 ms a program
+	// nobody had touched composed ten frames a second for as long as it was
+	// left open: 8% of a core for a form, 21% for a still picture (8.826).
+	static constexpr int kIdleSoonMs = 100, kIdleLateMs = 1000;
+	void idle_soon();
+	bool ticked_ = false;          // the frame being asked for is a tick's
+	bool rendering_ = false;       // events seen now are the frame's own
 	QElapsedTimer since_last_;
 	std::unique_ptr<CellBuffer> prev_;
 	// Where the overlays were last frame, in cells. Kept because nothing
 	// else remembers it and pixel_damage() cannot be computed without it.
 	QVector<QRect> prev_overlays_;
+	// And which they were: the picture, where, and how high. An overlay that
+	// is none of them different is on the screen already (8.826).
+	struct ShownOverlay {
+		qint64 picture = 0;
+		QRect cells;
+		int z = 0;
+		bool operator==(const ShownOverlay &o) const {
+			return picture == o.picture && cells == o.cells && z == o.z;
+		}
+	};
+	QVector<ShownOverlay> shown_overlays_;
 	// How many overlay ids the terminal is currently holding. Overlay ids
 	// are indices into the z-sorted visible list, so when that list shrinks
 	// the tail has to be deleted explicitly -- nothing about a smaller list

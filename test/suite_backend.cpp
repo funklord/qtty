@@ -6917,7 +6917,7 @@ int suite_backend() {
 			AnsiBackend ob;
 			QImage rgba(4, 2, QImage::Format_ARGB32);
 			rgba.fill(QColor(0, 0, 255, 128));
-			QByteArray got;
+			QByteArray got, over_same, over_moved, over_new;
 			if (piped) {
 				const int keep1 = ::dup(1);
 				fflush(stdout);
@@ -6925,6 +6925,24 @@ int suite_backend() {
 				ob.present_overlay(7, rgba, QPoint(3, 4), 0);
 				ob.present_overlay(8, rgba, QPoint(0, 0), 5);
 				ob.clear_overlay(7);
+				// Number 8 again: as it is, moved, and with a new picture.
+				fflush(stdout);
+				const auto sofar = [&] {
+					char b[8192];
+					ssize_t n;
+					QByteArray out;
+					while ((n = ::read(cap[0], b, sizeof(b))) > 0)
+						out.append(b, int(n));
+					return out;
+				};
+				got = sofar();
+				ob.present_overlay(8, rgba, QPoint(0, 0), 5);
+				over_same = sofar();
+				ob.present_overlay(8, rgba, QPoint(1, 0), 5);
+				over_moved = sofar();
+				rgba.fill(QColor(0, 255, 0, 128));
+				ob.present_overlay(8, rgba, QPoint(1, 0), 5);
+				over_new = sofar();
 				fflush(stdout);
 				::dup2(keep1, 1);
 				::close(keep1);
@@ -6957,6 +6975,16 @@ int suite_backend() {
 			// without the move it lands wherever the last write left it.
 			const bool moved = got.contains("\033[5;4H");
 			const bool cleared = got.contains("a=d,d=i,q=2,i=268434951");
+			CHECK(over_same.isEmpty()
+			      && !over_moved.contains("a=T")
+			      && over_moved.indexOf("a=d,d=i,q=2,i=268434952") >= 0
+			      && over_moved.indexOf("a=p,q=2,C=1,i=268434952,z=5")
+			             > over_moved.indexOf("a=d,d=i,")
+			      && over_moved.contains("\033[1;2H")
+			      && over_new.contains("a=T,"),
+			      "an overlay the terminal holds is not sent again: nothing"
+			      " where it is as it was, a placement where it moved, and the"
+			      " picture where it is another");
 			CHECK(one && zgiven && moved && cleared,
 			      "the real backend's overlay emitter transmits at its own id"
 			      " offset, defaults z to 1 where every other placement reads"

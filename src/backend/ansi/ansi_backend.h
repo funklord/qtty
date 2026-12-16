@@ -410,6 +410,15 @@ private:
 		QImage stored;
 	};
 	QVector<KittySlot> kitty_slots_;
+	// The overlays the terminal holds, by overlay id: which picture, and
+	// where it is placed, if it still is. Zero is no picture's cacheKey().
+	struct SentOverlay {
+		qint64 picture = 0;
+		QPoint cell;
+		int z = 0;
+		bool placed = false;
+	};
+	QHash<int, SentOverlay> sent_overlays_;
 	// Pacing by the terminal's answers (8.813). Pictures and edits go out
 	// without q=2 where the terminal answered the graphics query, so it
 	// answers each once it has decoded it; while kMaxAwaiting are

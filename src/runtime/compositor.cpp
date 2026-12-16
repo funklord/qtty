@@ -3,6 +3,7 @@
 // beats damage tracking at these sizes).
 #include "qtty/runtime.h"
 #include "../render/root_paint.h"
+#include "frame_request.h"
 #include "late_font.h"
 #include "handover.h"
 #include "qtty/windows.h"
@@ -15,6 +16,7 @@
 #include "placement_paint.h"
 #include "../cell_geometry.h"
 #include "../core/bidi.h"
+#include <QScopedValueRollback>
 #include <QtWidgets>
 #include <QWindow>
 #include <algorithm>
@@ -1042,6 +1044,7 @@ void set_current_window(QWidget *w)
 	if (w) g_chosen = true;
 	if (!w || w == g_current.data()) return;
 	enter_window(w);
+	request_frames();
 }
 
 void next_window()
@@ -1824,6 +1827,12 @@ void redraw() {
 	for (FrameScheduler *f : std::as_const(s_live_schedulers)) f->redraw();
 }
 
+void request_frames() {
+	// An Overlay may outlive the application, and this list with it.
+	if (!QCoreApplication::instance()) return;
+	for (FrameScheduler *f : std::as_const(s_live_schedulers)) f->request_frame();
+}
+
 int frame_interval() {
 	return s_frame_ms_default >= 0 ? s_frame_ms_default : default_frame_ms();
 }
@@ -1848,14 +1857,17 @@ FrameScheduler::FrameScheduler(ITerminalBackend *backend, Compositor *compositor
 	coalesce_.setSingleShot(true);
 	coalesce_.setInterval(0);
 	QObject::connect(&coalesce_, &QTimer::timeout, this, [this] { render_now(); });
-	idle_.setInterval(100);                       // catches timer-driven updates
+	idle_.setInterval(kIdleSoonMs);               // catches timer-driven updates
 	QObject::connect(&idle_, &QTimer::timeout, this, [this] {
 		// `win_ &&` FIRST, and it is the whole of 8.246's third instance.
 		// This timer is started in the constructor and stopped by nothing, so
 		// a destroyed window is read here a tenth of a second later with no
 		// other event required -- see win_ in runtime.h. An absent window is
 		// not a visible one, so there is nothing to ask for.
-		if (win_ && win_->isVisible()) request_frame();
+		if (win_ && win_->isVisible()) {
+			ticked_ = true;
+			request_frame();
+		}
 	});
 	idle_.start();
 	since_last_.start();
@@ -1867,7 +1879,16 @@ FrameScheduler::~FrameScheduler() {
 	if (s_live_schedulers.isEmpty()) set_pixel_surfaces(true);
 }
 
+void FrameScheduler::idle_soon() {
+	if (idle_.interval() != kIdleSoonMs) idle_.setInterval(kIdleSoonMs);
+}
+
 bool FrameScheduler::eventFilter(QObject *o, QEvent *e) {
+	// Something is happening in the program, so what it changes without
+	// asking for a paint is worth looking for soon. A widget's own timer
+	// counts: a clock that only sets its state is the case the tick is for.
+	if (!rendering_ && e->type() != QEvent::Paint && o->isWidgetType())
+		idle_soon();
 	if (e->type() == QEvent::UpdateRequest || e->type() == QEvent::LayoutRequest)
 		if (qobject_cast<QWidget *>(o)) request_frame();
 	// Qt answers this one by painting every dirty widget into the backing
@@ -1947,6 +1968,9 @@ void FrameScheduler::redraw() {
 }
 
 void FrameScheduler::render_now() {
+	const bool tick = ticked_;
+	ticked_ = false;
+	const QScopedValueRollback<bool> drawing(rendering_, true);
 	// The terminal was handed over and taken back since the last frame, so
 	// everything remembered about what is ON it is worthless. ESC[?1049h
 	// switches to the alternate screen and CLEARS it, and prev_ is the frame
@@ -2083,8 +2107,29 @@ void FrameScheduler::render_now() {
 	// else is happening, which is what it was put there for; what was
 	// missing is a reason for that frame to reach the terminal.
 	const bool deferred = backend_->deferred_ms() > 0;
+	QVector<ShownOverlay> overlays_now;
+	for (Overlay *o : overlays)
+		overlays_now.append({o->image().cacheKey(), overlay_cell_rect(o), o->z()});
+	const bool overlays_changed = overlays_now != shown_overlays_;
+	// Nothing on the screen would be different: nothing is sent, on any
+	// tier. Overlays used to make every frame one worth sending, so a still
+	// one had its whole picture sent by every idle tick, ten a second for as
+	// long as it was shown (8.826).
+	const bool still = prev_ && damage.isEmpty() && !images_changed
+	                && !overlays_retired && !overlays_changed && !deferred
+	                && !(software_composite && pixels_ground_ != ground.default_bg);
+	// A tick that found the frame it last sent looks again later. Anything
+	// else, and anything still owed, is looked at soon.
+	if (tick && still) {
+		const int next = qMin(idle_.interval() * 2, kIdleLateMs);
+		if (next != idle_.interval()) idle_.setInterval(next);
+	} else {
+		idle_soon();
+	}
 
-	if (software_composite) {
+	if (still) {
+		// Only the cursor below, which may have moved by itself.
+	} else if (software_composite) {
 		// One finished picture, kept between frames and repainted only where
 		// the damage says. The placements and overlays are drawn every frame
 		// but CLIPPED to the same region: they are composited over cells that
@@ -2144,8 +2189,7 @@ void FrameScheduler::render_now() {
 		}
 		p.end();
 		gfx->present_pixels(px, pix);
-	} else if (!damage.isEmpty() || images_changed || !prev_
-	           || !overlays.isEmpty() || overlays_retired || deferred) {
+	} else {
 		backend_->present(frame, damage);
 		if (gmode == Capabilities::KittyAlpha && gfx) {   // terminal-blended alpha
 			int id = 0;
@@ -2178,6 +2222,7 @@ void FrameScheduler::render_now() {
 	// be computed from this one's geometry alone.
 	prev_overlays_.clear();
 	for (Overlay *o : overlays) prev_overlays_.append(overlay_cell_rect(o));
+	shown_overlays_ = overlays_now;
 	since_last_.restart();
 }
 

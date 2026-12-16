@@ -1,4 +1,5 @@
 // src/grid/grid_style.cpp -- GridMetrics, GridStyle, focus ownership (sections 5.3-5.5).
+#include "../runtime/frame_request.h"
 #include "qtty/grid.h"
 #include <QLoggingCategory>
 #include "qtty/delegate.h"
@@ -5090,6 +5091,7 @@ static QHash<QString, QString> &glyph_registry() {
 void set_icon_glyph(const QString &icon_name, const QString &glyph) {
 	if (icon_name.isEmpty()) return;             // nothing to key on
 	glyph_registry().insert(icon_name, glyph);
+	request_frames();
 }
 
 QString icon_glyph(const QString &icon_name) {

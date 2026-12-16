@@ -1,4 +1,5 @@
 // src/graphics/overlay.cpp -- Overlay registry + GUI twin (section 5.7).
+#include "../runtime/frame_request.h"
 #include "qtty/overlay.h"
 #include <QLoggingCategory>
 #include "qtty/grid.h"
@@ -34,6 +35,7 @@ Overlay::Overlay(QObject *parent) : QObject(parent) { registry().append(this); }
 Overlay::~Overlay() {
 	registry().removeAll(this);
 	delete gui_twin_;
+	request_frames();
 }
 
 // BOTH SETTERS DROP THE CACHE, which is belt and braces beside the key and
@@ -132,7 +134,10 @@ QVector<Overlay *> Overlay::visible_overlays() {
 }
 
 void Overlay::sync_gui_twin() {
-	if (is_tui_active()) return;                 // runtime composites in TUI mode
+	if (is_tui_active()) {                       // runtime composites in TUI mode
+		request_frames();
+		return;
+	}
 	if (!visible_ || img_.isNull()) {
 		if (gui_twin_) gui_twin_->hide();
 		return;

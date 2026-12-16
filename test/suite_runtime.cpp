@@ -1881,6 +1881,49 @@ int suite_runtime() {
 		      "an idle tick redraws a widget that changed with no event to say so");
 	}
 
+	// And it backs off while it finds nothing (8.826): a program nobody
+	// touches composes a frame a second, not ten. Any event a widget gets
+	// brings it back.
+	{
+		struct Still : QWidget {
+			int paints = 0;
+			using QWidget::QWidget;
+			void paintEvent(QPaintEvent *) override { ++paints; }
+		};
+		NullBackend backend(QSize(20, 4));
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		auto *still = new Still(&win);
+		still->setGeometry(0, 0, cw * 4, ch);
+		win.resize(GridMetrics::cells(20, 4));
+		win.show();
+		QCoreApplication::processEvents();
+		InputRouter router(&win);
+		Compositor comp(&win, &router);
+		FrameScheduler sched(&backend, &comp, &win);
+		sched.render_now();
+		still->paints = 0;
+		QElapsedTimer clock;
+		const auto turn = [&](int ms, int until) {
+			clock.start();
+			while (clock.elapsed() < ms && still->paints < until)
+				QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
+			return int(clock.elapsed());
+		};
+		turn(1700, 1000);              // ticks at 100, 300, 700 and 1500 ms
+		const int quiet = still->paints;
+		QEvent nudge(QEvent::User);
+		QCoreApplication::sendEvent(still, &nudge);
+		const int waited = turn(2000, quiet + 1);
+		printf("info: %d idle frame(s) in 1.7 s, the next %d ms after an event\n",
+		       quiet, waited);
+		CHECK(quiet >= 1 && quiet <= 6,
+		      "an idle program is looked at less and less often, not ten times"
+		      " a second");
+		CHECK(still->paints == quiet + 1 && waited < 600,
+		      "and soon again once a widget has had an event");
+	}
+
 	// ------------------------------------------------- section 7.8: GridSnap
 	// The guard's other half. Its policy is a proof rather than a preference,
 	// so the proof is asserted directly on rectangles before any widget is

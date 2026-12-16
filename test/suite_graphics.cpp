@@ -2172,6 +2172,7 @@ int suite_graphics() {
 				++overlays; last_overlay = i; last_cell = c; last_z = z;
 			}
 			void clear_overlay(int) override { ++cleared; }
+			int again = -1;
 		};
 
 		// Reap anything an earlier case left to deleteLater() before
@@ -2201,6 +2202,14 @@ int suite_graphics() {
 				QCoreApplication::processEvents();
 			}
 			sched.render_now();
+			// A frame in which nothing moved sends nothing, an overlay's
+			// picture included (8.826); one whose overlay has a new picture
+			// does, and that is what the rest of this waits for.
+			const int once = rec.frames + rec.pixels + rec.overlays;
+			sched.render_now();
+			rec.again = rec.frames + rec.pixels + rec.overlays - once;
+			const auto shown = Overlay::visible_overlays();
+			for (Overlay *o : shown) o->set_image(o->image().copy());
 			// The coalescing path, which render_now() bypasses. A frame ASKED
 			// for rather than taken is how every frame after the first one
 			// arrives, and it was the other half of this file's coverage gap.
@@ -2251,6 +2260,8 @@ int suite_graphics() {
 		// the idle tick and is not a fault.
 		CHECK(alpha.overlays >= 2 && alpha.pixels == 0,
 		      "KittyAlpha ships the overlay to the terminal, unrasterised");
+		CHECK(alpha.again == 0,
+		      "and a frame in which nothing moved sends none of it again");
 		CHECK(alpha.last_cell == QPoint(1, 1) && alpha.last_z == 3,
 		      "with its own cell position and z");
 
