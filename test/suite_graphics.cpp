@@ -3458,6 +3458,51 @@ int suite_graphics() {
 		Qtty::set_pixel_surfaces(pictures);
 	}
 
+	// ---- and so does what one window draws over its own picture (8.833) ----
+	{
+		const bool pictures = Qtty::pixel_surfaces();
+		Qtty::set_pixel_surfaces(true);
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		struct Film : Qtty::PixelSurface {
+			using PixelSurface::PixelSurface;
+			void paintEvent(QPaintEvent *) override {
+				QPainter p(this);
+				p.fillRect(rect(), Qt::red);
+			}
+		};
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(GridMetrics::cells(20, 6));
+		auto *before = new QLabel(QStringLiteral("under"), &win);
+		before->setGeometry(0, 4 * ch, 5 * cw, ch);
+		auto *film = new Film(&win);
+		film->setGeometry(0, 0, 20 * cw, 6 * ch);
+		auto *holder = new QWidget(&win);      // over all of it, drawing nothing
+		holder->setGeometry(0, 0, 20 * cw, 6 * ch);
+		auto *caption = new QLabel(QStringLiteral("a cap"), holder);
+		caption->setGeometry(4 * cw, 2 * ch, 5 * cw, ch);
+		win.show();
+		QCoreApplication::processEvents();
+		const auto covered = [&] {
+			Qtty::CellBuffer f(20, 6);
+			QVector<Qtty::CellImage> images;
+			Qtty::render_once(win, f, &images);
+			QRegion r;
+			for (const Qtty::CellImage &ci : std::as_const(images))
+				r += ci.has_clip ? ci.clip & ci.cell_rect : ci.cell_rect;
+			return r;
+		};
+		const QRegion all(0, 0, 20, 6);
+		CHECK(covered() == all.subtracted(QRect(4, 2, 5, 1)),
+		      "a caption over a picture in the same window is seen, the"
+		      " transparent widget holding it hides nothing, and what the"
+		      " picture was drawn over stays under it");
+		caption->hide();
+		QCoreApplication::processEvents();
+		CHECK(covered() == all, "and the picture is whole without it");
+		Qtty::set_pixel_surfaces(pictures);
+	}
+
 	// ---- a window over a picture hides it (8.829) ----
 	//
 	// A picture goes over the cells, so one in a window showed through a

@@ -11359,7 +11359,7 @@ check = "a picture is not drawn over a dialog above it, nor over its frame, whil
 
 [[sabotage]]
 name = "cut: a window above hides a picture altogether"
-file = "src/runtime/compositor.cpp"
+file = "src/render/cell_paint.cpp"
 find = "\t\t\tif (r.isEmpty()) continue;\n\t\t\tCellImage part = ci;\n"
 into = "\t\t\tcontinue;\n\t\t\tCellImage part = ci;\n"
 count = 1
@@ -11388,3 +11388,19 @@ find = "\t\tif (text.isEmpty() && w) text = strip_mnemonic(w->accessibleName());
 into = "\n"
 count = 1
 check = "and one showing the application's own has the name it gave for a screen reader"
+
+[[sabotage]]
+name = "over: what a window draws over its picture is hidden"
+file = "src/runtime/application.cpp"
+find = "\tdev.settle_placements();\n"
+into = "\n"
+count = 1
+check = "a caption over a picture in the same window is seen, the transparent widget holding it hides nothing, and what the picture was drawn over stays under it"
+
+[[sabotage]]
+name = "over: what was under a picture is taken for over it"
+file = "src/render/cell_paint.cpp"
+find = "now.bg == was.bg && (now.ch == was.ch || now.ch == blank)"
+into = "now.bg == was.bg && now.ch == blank"
+count = 1
+check = "a caption over a picture in the same window is seen, the transparent widget holding it hides nothing, and what the picture was drawn over stays under it"

@@ -4,6 +4,7 @@
 #include "qtty/runtime.h"
 #include "../render/root_paint.h"
 #include "frame_request.h"
+#include "../render/placement_cut.h"
 #include "late_font.h"
 #include "handover.h"
 #include "qtty/windows.h"
@@ -1140,37 +1141,6 @@ Compositor::~Compositor()
 	g_switch_routers.removeAll(router_);
 }
 
-// The pictures among the first `below` no longer shown inside `hole`.
-//
-// A picture is put over the cells after every window has been drawn into
-// them, so one in a window showed through whatever was opened above it: a
-// menu, a dialog, the strip of windows (8.829, seen in qtview). A placement
-// has one clip, so what is left around the hole is up to four placements of
-// the one picture, sharing its upload.
-static void cut_placements(QVector<CellImage> &images, int below, const QRect &hole) {
-	QVector<CellImage> kept;
-	for (int i = 0; i < images.size(); ++i) {
-		const CellImage &ci = images.at(i);
-		const QRect seen = ci.has_clip ? ci.clip & ci.cell_rect : ci.cell_rect;
-		const QRect gone = seen & hole;
-		if (i >= below || gone.isEmpty()) { kept.append(ci); continue; }
-		const QRect around[4] = {
-			{QPoint(seen.left(), seen.top()), QPoint(seen.right(), gone.top() - 1)},
-			{QPoint(seen.left(), gone.bottom() + 1), QPoint(seen.right(), seen.bottom())},
-			{QPoint(seen.left(), gone.top()), QPoint(gone.left() - 1, gone.bottom())},
-			{QPoint(gone.right() + 1, gone.top()), QPoint(seen.right(), gone.bottom())},
-		};
-		for (const QRect &r : around) {
-			if (r.isEmpty()) continue;
-			CellImage part = ci;
-			part.has_clip = true;
-			part.clip = r;
-			kept.append(part);
-		}
-	}
-	images = kept;
-}
-
 void Compositor::compose(CellBuffer &out) {
 	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
 	out.images.clear();
@@ -1179,7 +1149,7 @@ void Compositor::compose(CellBuffer &out) {
 	// A window drawn over others, in cells, and how many pictures they have:
 	// its own come after, and are over it.
 	auto covers = [&](const QRect &cells, int below) {
-		cut_placements(dev.placements, below, cells);
+		cut_placements(dev.placements, 0, below, cells);
 	};
 	auto cells_at = [&](const QWidget *w, QPoint at) {
 		const QPoint first(qFloor(double(at.x()) / cw), qFloor(double(at.y()) / ch));
@@ -1197,6 +1167,7 @@ void Compositor::compose(CellBuffer &out) {
 		w->render(&p, QPoint(), QRegion(),
 		          QWidget::RenderFlags(QWidget::DrawWindowBackground | QWidget::DrawChildren));
 		p.end();
+		dev.settle_placements();
 		// Inside the lambda rather than after the walk, because the origin
 		// is per-window: every top-level is drawn at its own position and
 		// apply_blink() maps a widget rectangle into the buffer through that

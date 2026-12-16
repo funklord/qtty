@@ -1097,6 +1097,7 @@ void render_once(QWidget &win, CellBuffer &buf, QVector<CellImage> *placements) 
 	// widget's own background fill writes whole Cells, so the attribute has
 	// to be laid on top of the frame rather than under it.
 	apply_blink(win, buf, dev.origin);
+	dev.settle_placements();
 	buf.images = dev.placements;
 	if (placements) *placements = dev.placements;
 }

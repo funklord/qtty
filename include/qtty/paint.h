@@ -122,7 +122,19 @@ public:
 	QPoint origin;                              // widget-space offset, px
 	mutable QVector<CellImage> placements;      // section 5.7 funnel output, per frame
 
+	// Adds a picture, remembering the cells under it; and, once a window is
+	// drawn, cuts out of its pictures what it drew over them since. One
+	// appended to `placements` directly is never cut.
+	void place(const CellImage &image) const;
+	void settle_placements();
+
 private:
+	struct Under {
+		int index = 0;                          // in `placements`
+		QRect cells;
+		QVector<Cell> was;
+	};
+	mutable QVector<Under> under_;
 	CellBuffer &buf_;
 	CellPaintEngine *eng_;
 	CellPaintDevice *outer_;                    // restored on destruction

@@ -661,7 +661,7 @@ void RasterWidget::paint_terminal(CellPaintDevice *dev, const Paint &how) {
 		if (replay && d->picture.has_value()) {
 			CellImage again = *d->picture;
 			again.cell_rect = how.cells;
-			dev->placements.append(again);
+			dev->place(again);
 			return;
 		}
 		d->since.restart();

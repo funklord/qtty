@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2799 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
+2801 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64930,3 +64930,17 @@ picture is one of Qt's own standard icons, which the style's icon engine
 already knew, and otherwise the accessible name, which a program writes for
 whoever cannot see the picture. The marks are for what a button does: the
 severity icons stay section 0b's question.
+
+### 8.833 What a window draws over its own picture is seen (2026-12-16)
+
+8.829 left this out and named it: a caption on a film, a button raised over a
+game's screen, a badge on a thumbnail are drawn after the picture, and the
+picture goes over the cells in the end and hid them. `CellPaintDevice::place()`
+remembers the cells a picture covers, and `settle_placements()`, once the
+window is drawn, cuts out those with another glyph or another ground, by the
+function that cuts round a window above.
+
+By cells, not widgets: the transparent widget that holds a player's controls
+covers the whole film and draws nothing, and cutting its rectangle would blank
+it. So an opaque panel whose ground is the terminal's own is seen through
+between its letters. More than 32 holes in one picture become one.

@@ -36,6 +36,7 @@ HEADERS += \
     core/wide_table.h \
     backend/ansi/ansi_backend.h \
     runtime/frame_request.h \
+    render/placement_cut.h \
     backend/ansi/shared_pixels.h \
     backend/ansi/term_caps.h \
     backend/ansi/scroll_settle.h \

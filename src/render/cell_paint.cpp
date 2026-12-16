@@ -4,6 +4,7 @@
 #include "qtty/application.h"
 #include "qtty/raster_widget.h"
 #include "root_paint.h"
+#include "placement_cut.h"
 #include <QPointer>
 #include <algorithm>
 #include <cmath>
@@ -754,7 +755,7 @@ private:
 		if (at != w->size()) placement.drawn = w->size();
 		placement.has_clip = has_clip;
 		placement.clip = clip;
-		dev->placements.append(placement);
+		dev->place(placement);
 		return true;                               // consumed: no Channel B pass
 	}
 };
@@ -763,6 +764,105 @@ private:
 // windows one after another, never one inside another.
 static QPointer<QWidget> s_root;
 static QImage s_root_image;
+
+// A picture is put over the cells after every window has been drawn into
+// them, so one in a window showed through whatever was opened above it: a
+// menu, a dialog, the strip of windows (8.829, seen in qtview). A placement
+// has one clip, so what is left around the hole is up to four placements of
+// the one picture, sharing its upload.
+void cut_placements(QVector<CellImage> &images, int from, int to, const QRect &hole) {
+	QVector<CellImage> kept;
+	for (int i = 0; i < images.size(); ++i) {
+		const CellImage &ci = images.at(i);
+		const QRect seen = ci.has_clip ? ci.clip & ci.cell_rect : ci.cell_rect;
+		const QRect gone = seen & hole;
+		if (i < from || i >= to || gone.isEmpty()) { kept.append(ci); continue; }
+		const QRect around[4] = {
+			{QPoint(seen.left(), seen.top()), QPoint(seen.right(), gone.top() - 1)},
+			{QPoint(seen.left(), gone.bottom() + 1), QPoint(seen.right(), seen.bottom())},
+			{QPoint(seen.left(), gone.top()), QPoint(gone.left() - 1, gone.bottom())},
+			{QPoint(gone.right() + 1, gone.top()), QPoint(seen.right(), gone.bottom())},
+		};
+		for (const QRect &r : around) {
+			if (r.isEmpty()) continue;
+			CellImage part = ci;
+			part.has_clip = true;
+			part.clip = r;
+			kept.append(part);
+		}
+	}
+	images = kept;
+}
+
+// WITHIN ONE WINDOW, what was drawn after a picture is over it: a caption on
+// a film, a button on a game's screen, a badge on a thumbnail. The picture
+// goes over the cells in the end, so it hid them all (8.833). The cells it
+// covers are remembered as it is placed, and one that has another glyph or
+// another ground once the window is done was drawn on top.
+//
+// By cells and not by widgets: a transparent container laid over the whole
+// picture, which is how such controls are held, draws nothing and hides
+// nothing. An attribute alone is not something drawn.
+void CellPaintDevice::place(const CellImage &image) const {
+	Under u;
+	u.index = placements.size();
+	u.cells = (image.has_clip ? image.clip & image.cell_rect : image.cell_rect)
+	          & QRect(0, 0, buf_.cols(), buf_.rows());
+	for (int y = u.cells.top(); y <= u.cells.bottom(); ++y)
+		for (int x = u.cells.left(); x <= u.cells.right(); ++x)
+			u.was.append(buf_.at(x, y));
+	under_.append(u);
+	placements.append(image);
+}
+
+void CellPaintDevice::settle_placements() {
+	const QString blank = QStringLiteral(" ");
+	// From the last, so that a picture cut into several moves only those
+	// already seen to.
+	for (int n = under_.size() - 1; n >= 0; --n) {
+		const Under &u = under_.at(n);
+		QVector<QRect> over;
+		int i = 0;
+		for (int y = u.cells.top(); y <= u.cells.bottom(); ++y) {
+			QRect run;
+			const auto keep = [&] {
+				if (run.isNull()) return;
+				// The same columns as the row above: one rectangle, which
+				// is fewer pieces.
+				if (!over.isEmpty() && over.last().bottom() == y - 1
+				    && over.last().left() == run.left()
+				    && over.last().right() == run.right())
+					over.last().setBottom(y);
+				else
+					over.append(run);
+				run = QRect();
+			};
+			for (int x = u.cells.left(); x <= u.cells.right(); ++x, ++i) {
+				const Cell &was = u.was.at(i), &now = buf_.at(x, y);
+				if (now.bg == was.bg && (now.ch == was.ch || now.ch == blank))
+					continue;
+				// A space or two between words is part of the text.
+				if (!run.isNull() && x - run.right() > 3) keep();
+				if (run.isNull()) run = QRect(x, y, 1, 1);
+				else              run.setRight(x);
+			}
+			keep();
+		}
+		// A page of text is one thing and not a hundred holes.
+		if (over.size() > 32) {
+			QRect all;
+			for (const QRect &r : std::as_const(over)) all |= r;
+			over = {all};
+		}
+		int last = u.index + 1;
+		for (const QRect &r : std::as_const(over)) {
+			const int before = placements.size();
+			cut_placements(placements, u.index, last, r);
+			last += placements.size() - before;
+		}
+	}
+	under_.clear();
+}
 
 QSize capped_size(const QSize &at, int max_pixels) {
 	if (max_pixels <= 0 || qint64(at.width()) * at.height() <= max_pixels) return at;
@@ -1581,7 +1681,7 @@ void CellPaintEngine::drawPixmap(const QRectF &r, const QPixmap &whole,
 		        " painter's clip, cells %d,%d %dx%d", c.x(), c.y(), c.width(),
 		        c.height(), clip->x(), clip->y(), clip->width(), clip->height());
 	}
-	dev_->placements.append(tiled);
+	dev_->place(tiled);
 }
 
 // TILED, as ONE placement rather than one per tile. QPaintEngine's own
