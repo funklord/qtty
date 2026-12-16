@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2794 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
+2796 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64899,3 +64899,20 @@ placements of one picture; they share its upload, and every tier reads the
 clip already (8.502, 8.819). A translucent window cuts nothing, being made
 to be seen through. Not covered: a widget raised over a picture *within* one
 window, which still lies under it.
+
+### 8.830 An item's picture keeps its shape, and its row (2026-12-16)
+
+Both writers of an item drew its picture over the whole box the view asked
+for, so a 1600x300 photo had a square thumbnail. `decoration_rect()` gives it
+its share of the box in whole cells, centred, as Qt does; a picture that
+fills its box is where it was. And it is clipped to the item, as
+QCommonStyle clips it: thumbnails taller than their rows lay over the rows
+below.
+
+### 8.831 A table asks its separator by name last (2026-12-16)
+
+callgrind on a form with a table: `grid_sep_cells()` was 24% of composing a
+frame, 350 calls in each, all but the last line of it a `QObject::property()`
+search by name through every property of the class. The two questions that
+are nearly free, is it a table and is the column sized to its contents, are
+asked first. A table whose columns are sized to their contents still pays.

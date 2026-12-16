@@ -11364,3 +11364,11 @@ find = "\t\t\tif (r.isEmpty()) continue;\n\t\t\tCellImage part = ci;\n"
 into = "\t\t\tcontinue;\n\t\t\tCellImage part = ci;\n"
 count = 1
 check = "a picture is not drawn over a dialog above it, nor over its frame, while the dialog's own picture is"
+
+[[sabotage]]
+name = "decoration: a picture is pulled to its whole box"
+file = "src/cell_geometry.h"
+find = "\tif (has.isEmpty() || asked.isEmpty()) return box;\n"
+into = "\tif (!has.isEmpty()) return box;\n"
+count = 1
+check = "an item's picture keeps its shape in the size the view asked for, centred"

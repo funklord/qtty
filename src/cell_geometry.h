@@ -365,6 +365,23 @@ constexpr QStyle::StyleHint kGridStyleHint =
     QStyle::StyleHint(uint(QStyle::SH_CustomBase) + 0x7174);
 constexpr int kGridStyleAnswer = 0x71747479;                  // "qtty"
 
+// Where in its box an item's picture goes, in whole cells. The box is the size
+// the view asked for, and an icon gives what it has: a wide photo's thumbnail
+// is 128x24 of the 128x128 asked for. Drawn over the whole box it was pulled
+// square (8.830, qtview's thumbnails); Qt draws it at its size, centred. The
+// two writers of an item share this for the reason the separator below gives.
+inline QRect decoration_rect(const QRect &box, const QPixmap &pixmap,
+                             const QSize &asked) {
+	const QSizeF has = QSizeF(pixmap.size()) / pixmap.devicePixelRatio();
+	if (has.isEmpty() || asked.isEmpty()) return box;
+	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+	const int cols = box.width() / cw, rows = box.height() / ch;
+	const int w = qBound(1, qRound(cols * has.width() / asked.width()), qMax(1, cols));
+	const int h = qBound(1, qRound(rows * has.height() / asked.height()), qMax(1, rows));
+	return QRect(box.left() + (cols - w) / 2 * cw, box.top() + (rows - h) / 2 * ch,
+	             w * cw, h * ch);
+}
+
 // A TABLE'S COLUMN SEPARATOR, AND THE CELL IT COSTS. Shared because this
 // tree has two writers of an item's layout -- GridStyle's CE_ItemViewItem
 // and CellItemDelegate -- and the suite asserts they agree. The file that
@@ -394,12 +411,17 @@ constexpr int kGridStyleAnswer = 0x71747479;                  // "qtty"
 // columns fixes the measured defect and leaves that decision intact, so the
 // two are not in conflict and nothing has to be chosen between them.
 inline int grid_sep_cells(const QWidget *view, int column) {
-	if (!view || column < 0) return 0;
-	if (!view->property("_qtty_grid").toBool()) return 0;
+	// The property LAST: it is a search by name through every property of
+	// the class, and this is asked for each cell of a table. Asked first, it
+	// was a quarter of composing a window with a table in it (8.831), where
+	// most columns are not sized to their contents and most views are not
+	// tables.
 	const auto *table = qobject_cast<const QTableView *>(view);
-	if (!table) return 0;
-	return table->horizontalHeader()->sectionResizeMode(column)
-	           == QHeaderView::ResizeToContents ? 1 : 0;
+	if (!table || column < 0) return 0;
+	if (table->horizontalHeader()->sectionResizeMode(column)
+	    != QHeaderView::ResizeToContents)
+		return 0;
+	return table->property("_qtty_grid").toBool() ? 1 : 0;
 }
 
 // The glyph, down the item's own rows at `at`, carrying `ink`.

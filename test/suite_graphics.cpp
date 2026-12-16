@@ -3359,6 +3359,71 @@ int suite_graphics() {
 		      " pixel search finds");
 	}
 
+	// ---- an item's picture keeps its shape (8.830) ----
+	{
+		const bool pictures = Qtty::pixel_surfaces();
+		Qtty::set_pixel_surfaces(true);
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		// A delegate that keeps the size the view asked for, as one laying
+		// out a grid of thumbnails does. Qt's own brings it down to the
+		// icon's, and then the box and the picture are one size.
+		const QSize asked(8 * cw, 4 * ch);
+		struct Keeps : QStyledItemDelegate {
+			QSize size;
+			void initStyleOption(QStyleOptionViewItem *o,
+			                     const QModelIndex &i) const override {
+				QStyledItemDelegate::initStyleOption(o, i);
+				o->decorationSize = size;
+			}
+		};
+		struct CellKeeps : Qtty::CellItemDelegate {
+			using CellItemDelegate::CellItemDelegate;
+			QSize size;
+			void initStyleOption(QStyleOptionViewItem *o,
+			                     const QModelIndex &i) const override {
+				Qtty::CellItemDelegate::initStyleOption(o, i);
+				o->decorationSize = size;
+			}
+		};
+		const auto placed = [&](bool delegate, const QSize &px) {
+			QWidget win;
+			win.setAttribute(Qt::WA_DontShowOnScreen);
+			win.resize(GridMetrics::cells(30, 12));
+			Keeps plain;
+			plain.size = asked;
+			CellKeeps ours;
+			ours.size = asked;
+			QListWidget list(&win);
+			list.setFrameShape(QFrame::NoFrame);
+			list.setGeometry(0, 0, 30 * cw, 12 * ch);
+			list.setViewMode(QListView::IconMode);
+			list.setIconSize(asked);
+			list.setItemDelegate(delegate ? static_cast<QAbstractItemDelegate *>(&ours)
+			                              : &plain);
+			QPixmap pm(px);
+			pm.fill(Qt::red);
+			list.addItem(new QListWidgetItem(QIcon(pm), QStringLiteral("wide")));
+			win.show();
+			QCoreApplication::processEvents();
+			Qtty::CellBuffer f(30, 12);
+			QVector<Qtty::CellImage> images;
+			Qtty::render_once(win, f, &images);
+			return images.size() == 1 ? images.first().cell_rect : QRect();
+		};
+		for (const bool delegate : { false, true }) {
+			const QRect full = placed(delegate, QSize(8 * cw, 4 * ch));
+			const QRect wide = placed(delegate, QSize(8 * cw, 2 * ch));
+			const QRect tall = placed(delegate, QSize(2 * cw, 4 * ch));
+			CHECK(full.size() == QSize(8, 4) && wide.size() == QSize(8, 2)
+			      && wide.top() == full.top() + 1 && tall.size() == QSize(2, 4)
+			      && tall.left() == full.left() + 3,
+			      delegate ? "and drawn by the delegate too"
+			               : "an item's picture keeps its shape in the size the"
+			                 " view asked for, centred");
+		}
+		Qtty::set_pixel_surfaces(pictures);
+	}
+
 	// ---- a window over a picture hides it (8.829) ----
 	//
 	// A picture goes over the cells, so one in a window showed through a

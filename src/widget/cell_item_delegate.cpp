@@ -186,7 +186,11 @@ void CellItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
 		const QRect px(opt.rect.left() + (deco_at - c.left()) * cw,
 		               opt.rect.top() + (beside ? (row - c.top()) : 0) * ch,
 		               dw * cw, dh * ch);
-		painter->drawPixmap(px, opt.icon.pixmap(opt.decorationSize));
+		const QPixmap pm = opt.icon.pixmap(opt.decorationSize);
+		painter->save();
+		painter->setClipRect(opt.rect, Qt::IntersectClip);
+		painter->drawPixmap(decoration_rect(px, pm, opt.decorationSize), pm);
+		painter->restore();
 		if (beside) used += dw + 1;
 		else        row = c.top() + dh;
 	}

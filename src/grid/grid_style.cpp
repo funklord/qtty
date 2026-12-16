@@ -3894,9 +3894,15 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 					                   vi->direction)
 					    : leading_edge(c.left(), c.right(), 0, dw,
 					                   vi->direction);
-					p->drawPixmap(QRect(opt->rect.left() + (at - c.left()) * dcw,
-					                    opt->rect.top(), dw * dcw, dh * dch),
-					              vi->icon.pixmap(vi->decorationSize));
+					const QPixmap pm = vi->icon.pixmap(vi->decorationSize);
+					const QRect box(opt->rect.left() + (at - c.left()) * dcw,
+					                opt->rect.top(), dw * dcw, dh * dch);
+					// Inside the item, as QCommonStyle has it: a picture
+					// taller than its row lay over the rows below.
+					p->save();
+					p->setClipRect(opt->rect, Qt::IntersectClip);
+					p->drawPixmap(decoration_rect(box, pm, vi->decorationSize), pm);
+					p->restore();
 					if (beside) used += dw + 1;    // the picture and one space
 					else        caption_row = c.top() + dh;
 				}
