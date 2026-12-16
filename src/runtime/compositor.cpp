@@ -16,6 +16,7 @@
 #include "placement_paint.h"
 #include "../cell_geometry.h"
 #include "../core/bidi.h"
+#include <QtMath>
 #include <QScopedValueRollback>
 #include <QtWidgets>
 #include <QWindow>
@@ -1139,12 +1140,57 @@ Compositor::~Compositor()
 	g_switch_routers.removeAll(router_);
 }
 
+// The pictures among the first `below` no longer shown inside `hole`.
+//
+// A picture is put over the cells after every window has been drawn into
+// them, so one in a window showed through whatever was opened above it: a
+// menu, a dialog, the strip of windows (8.829, seen in qtview). A placement
+// has one clip, so what is left around the hole is up to four placements of
+// the one picture, sharing its upload.
+static void cut_placements(QVector<CellImage> &images, int below, const QRect &hole) {
+	QVector<CellImage> kept;
+	for (int i = 0; i < images.size(); ++i) {
+		const CellImage &ci = images.at(i);
+		const QRect seen = ci.has_clip ? ci.clip & ci.cell_rect : ci.cell_rect;
+		const QRect gone = seen & hole;
+		if (i >= below || gone.isEmpty()) { kept.append(ci); continue; }
+		const QRect around[4] = {
+			{QPoint(seen.left(), seen.top()), QPoint(seen.right(), gone.top() - 1)},
+			{QPoint(seen.left(), gone.bottom() + 1), QPoint(seen.right(), seen.bottom())},
+			{QPoint(seen.left(), gone.top()), QPoint(gone.left() - 1, gone.bottom())},
+			{QPoint(gone.right() + 1, gone.top()), QPoint(seen.right(), gone.bottom())},
+		};
+		for (const QRect &r : around) {
+			if (r.isEmpty()) continue;
+			CellImage part = ci;
+			part.has_clip = true;
+			part.clip = r;
+			kept.append(part);
+		}
+	}
+	images = kept;
+}
+
 void Compositor::compose(CellBuffer &out) {
 	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
 	out.images.clear();
 
 	CellPaintDevice dev(out);
+	// A window drawn over others, in cells, and how many pictures they have:
+	// its own come after, and are over it.
+	auto covers = [&](const QRect &cells, int below) {
+		cut_placements(dev.placements, below, cells);
+	};
+	auto cells_at = [&](const QWidget *w, QPoint at) {
+		const QPoint first(qFloor(double(at.x()) / cw), qFloor(double(at.y()) / ch));
+		return QRect(first, QSize(qMax(1, (w->width() + cw - 1) / cw),
+		                          qMax(1, (w->height() + ch - 1) / ch)));
+	};
 	auto draw = [&](QWidget *w, QPoint at) {
+		// Not a translucent one, which is drawn to be seen through: a
+		// caption over a film does not blank the film it lies on.
+		if (!w->testAttribute(Qt::WA_TranslucentBackground))
+			covers(cells_at(w, at), dev.placements.size());
 		dev.origin = at;
 		const RootPrerender root(w);           // a window that is a surface
 		QPainter p(&dev);
@@ -1314,6 +1360,7 @@ void Compositor::compose(CellBuffer &out) {
 		// and loses to the modals and popups drawn after it, which is the
 		// layering the rest of this function already has.
 		draw_window_tabs(out, tabs, shown);
+		covers(QRect(0, 0, out.cols(), 1), dev.placements.size());
 	} else {
 		// No strip means no tab to click, and the record of the last one has
 		// to go with it. It is a file static, so without this it outlived the
@@ -1410,6 +1457,8 @@ void Compositor::compose(CellBuffer &out) {
 			place_window(w, at);
 		}
 		if (ours) mine.insert(w, at);
+		// With the ring frame_layer() draws around it.
+		covers(cells_at(w, at).adjusted(-1, -1, 1, 1), dev.placements.size());
 		draw(w, at);
 		// AFTER the layer, because the ring is cells the window behind
 		// drew and the modal did not: drawn first, the dialog's own

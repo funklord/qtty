@@ -3359,6 +3359,81 @@ int suite_graphics() {
 		      " pixel search finds");
 	}
 
+	// ---- a window over a picture hides it (8.829) ----
+	//
+	// A picture goes over the cells, so one in a window showed through a
+	// menu or a dialog opened above it.
+	{
+		const bool pictures = Qtty::pixel_surfaces();
+		Qtty::set_pixel_surfaces(true);
+		struct Red : Qtty::PixelSurface {
+			using PixelSurface::PixelSurface;
+			void paintEvent(QPaintEvent *) override {
+				QPainter p(this);
+				p.fillRect(rect(), Qt::red);
+			}
+		};
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(GridMetrics::cells(30, 12));
+		auto *red = new Red(&win);
+		red->setGeometry(0, 0, 30 * GridMetrics::cw(), 12 * GridMetrics::ch());
+		win.show();
+		QCoreApplication::processEvents();
+		Qtty::InputRouter router(&win);
+		Qtty::Compositor comp(&win, &router);
+		// Which cells a frame's pictures are drawn on.
+		const auto covered = [&](int *count = nullptr) {
+			Qtty::CellBuffer f(30, 12);
+			comp.compose(f);
+			QRegion r;
+			for (const Qtty::CellImage &ci : std::as_const(f.images))
+				r += ci.has_clip ? ci.clip & ci.cell_rect : ci.cell_rect;
+			if (count) *count = f.images.size();
+			return r;
+		};
+		const QRegion all(0, 0, 30, 12);
+		const QRegion alone = covered();
+		QDialog box(&win);
+		box.setAttribute(Qt::WA_DontShowOnScreen);
+		box.setModal(true);
+		auto *own = new Red(&box);
+		own->setGeometry(0, 0, 2 * GridMetrics::cw(), GridMetrics::ch());
+		box.setGeometry(QRect(GridMetrics::cells(5, 3).width(),
+		                      GridMetrics::cells(5, 3).height(),
+		                      10 * GridMetrics::cw(), 4 * GridMetrics::ch()));
+		box.show();
+		QCoreApplication::processEvents();
+		int parts = 0;
+		const QRegion under = covered(&parts);
+		const QRect at(box.x() / GridMetrics::cw(), box.y() / GridMetrics::ch(), 10, 4);
+		const QRegion want = all.subtracted(at.adjusted(-1, -1, 1, 1))
+		                         .united(QRect(at.topLeft(), QSize(2, 1)));
+		printf("info: a dialog at %d,%d over a picture leaves %d part(s)\n",
+		       at.x(), at.y(), parts);
+		CHECK(alone == all && under == want,
+		      "a picture is not drawn over a dialog above it, nor over its"
+		      " frame, while the dialog's own picture is");
+		box.hide();
+		QCoreApplication::processEvents();
+		CHECK(covered() == all, "and is whole again once the dialog has gone");
+		QMenu menu(&win);
+		menu.addAction(QStringLiteral("Open"));
+		menu.addAction(QStringLiteral("Close"));
+		menu.popup(QPoint(3 * GridMetrics::cw(), 2 * GridMetrics::ch()));
+		QCoreApplication::processEvents();
+		(void)covered();
+		const QRegion below = covered();
+		const QRect m(menu.x() / GridMetrics::cw(), menu.y() / GridMetrics::ch(),
+		              menu.width() / GridMetrics::cw(), menu.height() / GridMetrics::ch());
+		CHECK(!m.isEmpty() && below == all.subtracted(m),
+		      "nor over a menu");
+		menu.hide();
+		win.hide();
+		QCoreApplication::processEvents();
+		Qtty::set_pixel_surfaces(pictures);
+	}
+
 	// ---- RasterWidget: a painted picture on every terminal (8.803) ----
 	{
 		struct Terminal : Qtty::NullBackend {

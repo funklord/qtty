@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2791 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
+2794 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64883,3 +64883,19 @@ them. `mnemonic_conflicts()` names the title first, as the one that wins.
 **The row in 0b is untouched**: whether an item answers at all while its menu
 is closed is still the holder's, and an item whose letter no title claims
 still does.
+
+### 8.829 A picture does not show through the window above it (2026-12-16)
+
+Pictures go over the cells once every window has been drawn into them, so a
+picture in a window lay over whatever was opened above it: in qtview half
+the View menu and most of the Preferences dialog were photograph, on every
+tier. Any program with a picture in its window had it, a game's screen or a
+plot as much as a viewer.
+
+`compose()` cuts the pictures of the windows below around each window it
+draws, the frame around a dialog and the strip of windows included. A
+placement has one clip, so what is left around a hole is up to four
+placements of one picture; they share its upload, and every tier reads the
+clip already (8.502, 8.819). A translucent window cuts nothing, being made
+to be seen through. Not covered: a widget raised over a picture *within* one
+window, which still lies under it.

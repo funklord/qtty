@@ -11340,3 +11340,27 @@ find = "actions.begin(), actions.end(), [](const QAction *a) { return bar_title(
 into = "actions.begin(), actions.begin(), [](const QAction *a) { return bar_title(a); });"
 count = 1
 check = "and the report of letters claimed twice names the menu first, which is the one that wins"
+
+[[sabotage]]
+name = "cut: a picture shows through the window above it"
+file = "src/runtime/compositor.cpp"
+find = "\t\t\tcovers(cells_at(w, at), dev.placements.size());\n"
+into = "\t\t\t(void)cells_at(w, at);\n"
+count = 1
+check = "nor over a menu"
+
+[[sabotage]]
+name = "cut: a picture shows through a dialog's frame"
+file = "src/runtime/compositor.cpp"
+find = "\t\tcovers(cells_at(w, at).adjusted(-1, -1, 1, 1), dev.placements.size());\n"
+into = "\n"
+count = 1
+check = "a picture is not drawn over a dialog above it, nor over its frame, while the dialog's own picture is"
+
+[[sabotage]]
+name = "cut: a window above hides a picture altogether"
+file = "src/runtime/compositor.cpp"
+find = "\t\t\tif (r.isEmpty()) continue;\n\t\t\tCellImage part = ci;\n"
+into = "\t\t\tcontinue;\n\t\t\tCellImage part = ci;\n"
+count = 1
+check = "a picture is not drawn over a dialog above it, nor over its frame, while the dialog's own picture is"
