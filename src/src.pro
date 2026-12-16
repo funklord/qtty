@@ -28,6 +28,7 @@ HEADERS += \
     ../include/qtty/raster_widget.h \
     ../include/qtty/keyboard.h \
     ../include/qtty/audio.h \
+    ../include/qtty/notify.h \
     backend/ansi/key_codes.h \
     qt_compat.h \
     standard_icons.h \

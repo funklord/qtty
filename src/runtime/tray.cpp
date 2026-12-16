@@ -5,6 +5,7 @@
 // methods it calls when the user does something. Everything here is either
 // that or a reason.
 #include "qtty/tray.h"
+#include "qtty/notify.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -13,6 +14,7 @@
 #include <QDBusMetaType>
 #include <QDBusReply>
 #include <QImage>
+#include <QPointer>
 #include <QSet>
 #include <QStringList>
 #include <QVector>
@@ -278,7 +280,22 @@ void SystemTrayIcon::show()
 	d_->visible = reply.isValid();
 }
 
+// The person's desktop is the terminal's, not this machine's. A session bus
+// may well answer here all the same -- a desktop left logged in -- and a
+// bubble on it is shown to an empty chair (project.md 8.823).
+static bool over_ssh() {
+	return qEnvironmentVariableIsSet("SSH_CONNECTION")
+	    || qEnvironmentVariableIsSet("SSH_TTY");
+}
+
+static bool bus_messages_available();
+
 bool SystemTrayIcon::messages_available()
+{
+	return notifications_available() || bus_messages_available();
+}
+
+static bool bus_messages_available()
 {
 	QDBusConnection bus = QDBusConnection::sessionBus();
 	if (!bus.isConnected()) return false;
@@ -295,6 +312,16 @@ bool SystemTrayIcon::messages_available()
 bool SystemTrayIcon::show_message(const QString &title, const QString &body,
                                   const QString &icon_name, int timeout_ms)
 {
+	if (notifications_available() && (over_ssh() || !bus_messages_available())) {
+		Notification n;
+		n.title = title;
+		n.body = body;
+		n.timeout_ms = timeout_ms;
+		n.replaces = QStringLiteral("tray");   // one balloon, as below
+		const QPointer<SystemTrayIcon> self(this);
+		n.clicked = [self] { if (self) emit self->message_clicked(); };
+		if (notify(n)) return true;
+	}
 	QDBusConnection bus = QDBusConnection::sessionBus();
 	if (!bus.isConnected()) return false;
 	QDBusInterface notifier(QLatin1String(kNotifyService),

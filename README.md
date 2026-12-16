@@ -322,6 +322,12 @@ implementation, qtty's offscreen platform supplies none, and
 healthy the desktop is. The tray belongs to the desktop the terminal runs
 on, not to the terminal.
 
+`Qtty::notify()` (`qtty/notify.h`) puts a notification on the desktop the
+terminal is on, which over ssh is the person's: kitty, foot, BeerSSH, WezTerm,
+Ghostty and iTerm2 show it, and the first three say when it was clicked. The
+tray icon's `show_message()` uses it by itself over ssh, and where the machine
+has no notification service.
+
 `Qtty::set_theme()` replaces the process-wide cell palette that `setup()`
 installs, and `Qtty::ICellPainted` lets a widget paint cells directly
 instead of going through a `QPainter`.

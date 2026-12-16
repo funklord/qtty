@@ -3,6 +3,7 @@
 #include "qtty/application.h"
 #include <QLoggingCategory>
 #include "qtty/audio.h"
+#include "qtty/notify.h"
 #include "../render/root_paint.h"
 #include "terminal_owner.h"
 #include "late_font.h"
@@ -1284,6 +1285,16 @@ static ITerminalBackend *audio_backend() {
 bool audio_available() {
 	const ITerminalBackend *b = audio_backend();
 	return b && b->audio_available();
+}
+
+bool notifications_available() {
+	const ITerminalBackend *b = audio_backend();
+	return b && b->notifications_available();
+}
+
+bool notify(const Notification &n) {
+	ITerminalBackend *b = audio_backend();
+	return b && b->notify(n);
 }
 
 int audio_open(int rate, int channels) {

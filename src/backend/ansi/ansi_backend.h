@@ -16,7 +16,9 @@
 #include <QRect>
 #include <QColor>
 #include <QVector>
+#include <functional>
 #include <optional>
+#include <utility>
 #include "qtty/cell.h"
 #include "../../qt_compat.h"
 
@@ -195,6 +197,8 @@ public:
 	qint64 audio_write(int stream, const QByteArray &pcm) override;
 	void audio_close(int stream) override;
 	void audio_sync_next_frame(int stream, qint64 sample) override;
+	bool notifications_available() const override;
+	bool notify(const Notification &n) override;
 	// What the settle policy still owes the screen -- see the definition,
 	// which mirrors present()'s own tier guards rather than restating them.
 	int deferred_ms() const override;
@@ -383,6 +387,15 @@ private:
 	quint32 wire_id_for(const ImageEncodeKey &ek, bool *minted);
 	// Everything uploaded forgotten at once, the ids returned to the pool.
 	void forget_uploads();
+	// Which sequence a notification goes out in, and the ones sent whose
+	// click somebody asked to hear of, by the id on the wire. The oldest
+	// goes past kMaxClicks: a terminal need not say when one is dismissed.
+	enum class NotifyBy { Nothing, Osc99, Osc777, Osc9 };
+	NotifyBy notify_by() const;
+	bool take_notification_report(const QByteArray &osc);
+	static constexpr int kMaxClicks = 64;
+	QVector<std::pair<QByteArray, std::function<void()>>> notify_clicks_;
+	quint32 notify_serial_ = 0;
 	// What each kitty placement of the last frame showed, where frame edits
 	// are on (TermCaps::kitty_frames): the cells it covered, the identity it
 	// was uploaded under, its wire id, and the pixels the terminal holds for

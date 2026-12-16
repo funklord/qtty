@@ -2150,6 +2150,21 @@ about it separately: a machine can have one and not the other, and a
 server usually has neither. `show_message()` returns whether the desktop
 took it, which is the answer to act on.
 
+**Over ssh that desktop is the wrong one**, so there the message goes to
+the desktop the *terminal* is on, where the person is, and so it does on a
+machine with no notification service. kitty, foot and BeerSSH take it as
+OSC 99 and say when it was clicked; WezTerm, Ghostty and iTerm2 have older
+sequences that say nothing back. A program without a tray icon sends one
+itself (`<qtty/notify.h>`):
+
+```cpp
+Qtty::Notification n;
+n.title = tr("Backup finished");
+n.replaces = "backup";                       // and takes its last one's place
+n.clicked = [this] { show_report(); };
+if (!Qtty::notify(n)) Qtty::bell();          // no terminal that shows one
+```
+
 Successive messages **replace** each other rather than stacking, as a
 desktop application's single balloon does, so a program reporting
 progress leaves no column behind it.

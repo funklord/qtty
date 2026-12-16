@@ -489,6 +489,9 @@ QByteArray caps_query(bool tmux_answers) {
 	    // and where to send it. An APC like the kitty query, ignored by a
 	    // terminal that does not know it, for the same reason.
 	    "\033_media;a=q\033\\"
+	    // And kitty's notifications, OSC 99: which of them it shows. A
+	    // string sequence again, so what does not know it drops it whole.
+	    "\033]99;i=qtty-query:p=?;\033\\"
 	    // Device attributes, doubling as the sixel probe and as the fence.
 	    "\033[c");
 }
@@ -602,7 +605,26 @@ static void scan_media(const QByteArray &b, TermCaps &out) {
 	out.media_token = got.media_token;
 }
 
+// OSC 99's answer to its query, ESC ] 99 ; i=<id>:p=? ; a=report,focus:... ST,
+// the payload naming what the terminal does. The payload is required: the
+// query itself has none, and a line that echoed it is not an answer.
+static void scan_notify(const QByteArray &b, TermCaps &out) {
+	const QByteArray head = QByteArrayLiteral("\033]99;i=qtty-query:p=?;");
+	const int at = b.indexOf(head);
+	if (at < 0) return;
+	const int from = at + head.size();
+	int end = from;
+	while (end < b.size() && uchar(b[end]) != 0x1b && uchar(b[end]) != 0x07)
+		++end;
+	if (end == from || end >= b.size()) return;
+	out.notify = true;
+	for (const QByteArray &item : b.mid(from, end - from).split(':'))
+		if (item.startsWith("a=") && item.mid(2).split(',').contains("report"))
+			out.notify_report = true;
+}
+
 void scan_caps(const QByteArray &buf, TermCaps &out) {
+	scan_notify(buf, out);
 	scan_modkeys(buf, out);
 	scan_media(buf, out);
 	if (find_kitty(buf, 31)) out.kitty = true;

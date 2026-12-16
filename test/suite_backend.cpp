@@ -2285,6 +2285,17 @@ int suite_backend() {
 			             < caps_query().indexOf("\033[c"),
 			      "and the batched query asks it before the fence");
 		}
+		CHECK(caps_of("\033]99;i=qtty-query:p=?;a=focus,report:p=title\033\\")
+		              .notify_report
+		          && caps_of("\033]99;i=qtty-query:p=?;a=focus:p=title\033\\").notify
+		          && !caps_of("\033]99;i=qtty-query:p=?;a=focus:p=title\033\\")
+		                  .notify_report
+		          && !caps_of("\033]99;i=qtty-query:p=?;\033\\").notify
+		          && caps_query().indexOf("\033]99;i=qtty-query:p=?;")
+		                 < caps_query().indexOf("\033[c")
+		          && caps_query().contains("\033]99;i=qtty-query:p=?;"),
+		      "the notification query goes before the fence, its answer says"
+		      " what is shown and reported, and its echo is no answer");
 		CHECK(caps_query().contains("i=34,r=1,s=1,v=1,a=f,")
 		      && caps_query().indexOf("a=d,d=I,i=34") > caps_query().indexOf("a=f,"),
 		      "and the batched query edits a stored pixel, then frees it");
@@ -8309,6 +8320,164 @@ int suite_backend() {
 			if (!a_tmux.isEmpty()) qputenv("TMUX", a_tmux);
 			if (a_term.isEmpty()) qunsetenv("TERM");
 			else qputenv("TERM", a_term);
+		}
+	}
+
+	// Notifications on the terminal's desktop (8.823): by OSC 99 where the
+	// terminal answered for it, by the older two only to a terminal known
+	// to have them, and a click heard back.
+	{
+		int nm = -1, ns = -1;
+		if (::openpty(&nm, &ns, nullptr, nullptr, nullptr) != 0) {
+			printf("FAIL: no pty for the notification check\n");
+			++fails;
+		} else {
+			::fcntl(nm, F_SETFL, O_NONBLOCK);
+			const char *const names[] = {"TMUX", "TERM", "TERM_PROGRAM"};
+			QVector<QByteArray> had;
+			for (const char *v : names) {
+				had.append(qEnvironmentVariableIsSet(v) ? qgetenv(v)
+				                                        : QByteArray());
+				qunsetenv(v);
+			}
+			qputenv("TERM", "xterm-256color");
+			const int n_in = ::dup(0), n_out = ::dup(1);
+			const auto take = [&] {
+				QByteArray got;
+				char b[8192];
+				ssize_t n;
+				while ((n = ::read(nm, b, sizeof b)) > 0) got.append(b, int(n));
+				return got;
+			};
+			const auto say = [&](const QByteArray &bytes) {
+				const ssize_t w = ::write(nm, bytes.constData(), bytes.size());
+				(void)w;
+			};
+			const auto run = [&](const QByteArray &answers,
+			                     const std::function<void(AnsiBackend &)> &body) {
+				say(answers + "\033[?62;22c");
+				fflush(stdout);
+				::dup2(ns, 0);
+				::dup2(ns, 1);
+				{
+					AnsiBackend nb;
+					Recorder rec;
+					nb.set_event_sink(&rec);
+					take();
+					body(nb);
+				}
+				take();
+				fflush(stdout);
+				::dup2(n_out, 1);
+				::dup2(n_in, 0);
+			};
+			const QByteArray can = "\033]99;i=qtty-query:p=?;a=focus,report:"
+			                       "o=always:p=title,body\033\\";
+			const QByteArray me = "qtty-" + QByteArray::number(
+			    QCoreApplication::applicationPid()) + "-";
+			Qtty::Notification note;
+			note.title = QStringLiteral("Back\033]up;");
+			note.body = QString::fromUtf8("f\xc3\xa4rdig");
+			note.timeout_ms = 5000;
+
+			bool able = false, sent = false, away = true, blank = true;
+			int clicks = 0, clicks_at_once = -1, clicks_other = -1;
+			QByteArray plain, named, named_again;
+			run(can, [&](AnsiBackend &nb) {
+				able = nb.notifications_available();
+				note.clicked = [&clicks] { ++clicks; };
+				sent = nb.notify(note);
+				plain = take();
+				const int at = plain.indexOf("i=" + me);
+				const QByteArray id = plain.mid(
+				    at + 2, plain.indexOf(':', at) - at - 2);
+				say("\033]99;i=" + me + "999;\033\\");
+				QCoreApplication::processEvents();
+				QCoreApplication::processEvents();
+				clicks_other = clicks;
+				say("\033]99;i=" + id + ";\033\\");
+				QCoreApplication::processEvents();
+				QCoreApplication::processEvents();
+				clicks_at_once = clicks;
+				say("\033]99;i=" + id + ";\033\\");
+				QCoreApplication::processEvents();
+				QCoreApplication::processEvents();
+				Qtty::Notification again;
+				again.title = QStringLiteral("10%");
+				again.replaces = QStringLiteral("progress");
+				nb.notify(again);
+				named = take();
+				again.title = QStringLiteral("20%");
+				nb.notify(again);
+				named_again = take();
+				blank = nb.notify(Qtty::Notification());
+				nb.suspend();
+				away = nb.notify(note);
+				nb.resume();
+			});
+			note.clicked = nullptr;
+
+			// Not asked for a report it did not offer.
+			QByteArray no_report;
+			run("\033]99;i=qtty-query:p=?;a=focus:p=title\033\\",
+			    [&](AnsiBackend &nb) {
+				note.clicked = [] {};
+				nb.notify(note);
+				no_report = take();
+			});
+			// The terminals with no query: silence is no, a name is yes.
+			bool silent_able = true, silent_sent = true;
+			QByteArray silent_wire;
+			run(QByteArray(), [&](AnsiBackend &nb) {
+				silent_able = nb.notifications_available();
+				silent_sent = nb.notify(note);
+				silent_wire = take();
+			});
+			QByteArray wezterm, iterm;
+			qputenv("TERM_PROGRAM", "WezTerm");
+			run(QByteArray(), [&](AnsiBackend &nb) { nb.notify(note); wezterm = take(); });
+			qputenv("TERM_PROGRAM", "iTerm.app");
+			run(QByteArray(), [&](AnsiBackend &nb) { nb.notify(note); iterm = take(); });
+
+			const QByteArray t64 = QByteArray("Back]up;").toBase64();
+			const QByteArray b64 = QByteArray("f\xc3\xa4rdig").toBase64();
+			CHECK(able && sent && plain.contains(":e=1:d=0:a=focus,report")
+			      && plain.contains(":w=5000;" + t64 + "\033\\")
+			      && plain.contains(":e=1:d=1:p=body;" + b64 + "\033\\"),
+			      "a notification goes to a terminal that answered for OSC 99,"
+			      " title and body, its control characters dropped");
+			CHECK(clicks_other == 0 && clicks_at_once == 1 && clicks == 1,
+			      "and activating it calls the program back once, and another"
+			      " notification's report does not");
+			const auto id_of = [&](const QByteArray &b) {
+				const int at = b.indexOf("i=" + me);
+				return at < 0 ? QByteArray() : b.mid(at, b.indexOf(':', at) - at);
+			};
+			CHECK(!id_of(named).isEmpty() && id_of(named) == id_of(named_again)
+			      && id_of(named) != id_of(plain)
+			      && named.contains(":d=1") && !named.contains("p=body"),
+			      "and one that replaces another of its name goes out under the"
+			      " same id, and a title alone in one piece");
+			CHECK(!blank && !away,
+			      "and nothing is sent for an empty one, nor while the terminal"
+			      " is with another program");
+			CHECK(no_report.contains("\033]99;") && !no_report.contains("report"),
+			      "and no report is asked of a terminal that did not offer one");
+			CHECK(!silent_able && !silent_sent && !silent_wire.contains("\033]"),
+			      "a terminal that said nothing is sent no notification, and"
+			      " the program is told so");
+			CHECK(wezterm.contains("\033]777;notify;Back]up,;f\xc3\xa4rdig\033\\")
+			      && iterm.contains("\033]9;Back]up,: f\xc3\xa4rdig\033\\"),
+			      "and one that names itself is sent the older sequence it has,"
+			      " no semicolon left to end the title early");
+			::close(n_in);
+			::close(n_out);
+			::close(nm);
+			::close(ns);
+			for (int i = 0; i < had.size(); ++i) {
+				if (had[i].isNull()) qunsetenv(names[i]);
+				else qputenv(names[i], had[i]);
+			}
 		}
 	}
 

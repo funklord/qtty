@@ -106,6 +106,12 @@ struct TermCaps {
 	int media_ch_lo = 0, media_ch_hi = 0;
 	quint16 media_port = 0;
 	QByteArray media_token;
+
+	// The terminal answered kitty's notification query, OSC 99 with p=?
+	// (project.md 8.823), and whether it reports a notification activated,
+	// `report` among the actions it names.
+	bool notify = false;
+	bool notify_report = false;
 };
 
 // Tri-state: -1 when the terminal said nothing about this mode, otherwise the

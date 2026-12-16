@@ -11164,3 +11164,51 @@ find = "\treport_window_fit(win_, cells);\n"
 into = "\n"
 count = 1
 check = "and qtty says so once, naming the window and the terminal's size, however often it is resized to the same size"
+
+[[sabotage]]
+name = "notify: a click is heard twice"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\tnotify_clicks_.remove(i);\n\t\tif (!part.isEmpty()) return true;"
+into = "\t\tif (!part.isEmpty()) return true;"
+count = 1
+check = "and activating it calls the program back once, and another notification's report does not"
+
+[[sabotage]]
+name = "notify: any report is this program's click"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\tif (notify_clicks_[i].first != id) continue;\n"
+into = "\n"
+count = 1
+check = "and activating it calls the program back once, and another notification's report does not"
+
+[[sabotage]]
+name = "notify: sent to a terminal that said nothing"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\treturn NotifyBy::Osc777;\n\treturn NotifyBy::Nothing;\n"
+into = "\t\treturn NotifyBy::Osc777;\n\treturn NotifyBy::Osc777;\n"
+count = 1
+check = "a terminal that said nothing is sent no notification, and the program is told so"
+
+[[sabotage]]
+name = "notify: a report is asked of every terminal"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "n.clicked && caps_.notify_report;"
+into = "bool(n.clicked);"
+count = 1
+check = "and no report is asked of a terminal that did not offer one"
+
+[[sabotage]]
+name = "notify: sent while the terminal is with another program"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "by == NotifyBy::Nothing || !active_ || (title"
+into = "by == NotifyBy::Nothing || false || (title"
+count = 1
+check = "and nothing is sent for an empty one, nor while the terminal is with another program"
+
+[[sabotage]]
+name = "notify: the query's echo is taken for an answer"
+file = "src/backend/ansi/term_caps.cpp"
+find = "\tif (end == from || end >= b.size()) return;\n\tout.notify = true;"
+into = "\tif (end >= b.size()) return;\n\tout.notify = true;"
+count = 1
+check = "the notification query goes before the fence, its answer says what is shown and reported, and its echo is no answer"

@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 864 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2763 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
+2771 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64645,3 +64645,47 @@ crop alone covers 78x32 -- the whole picture over its neighbours until the
 next frame's delete. 8.819's sticker could still do that for one frame,
 and a still window has no next frame. It is stored with `a=t` now and only
 its crop is placed. Four checks, three sabotage entries.
+
+### 8.823 A notification goes to the desktop the person is at (2026-12-16)
+
+**Found by walking goal G1 against the standards table**, not reported:
+`SystemTrayIcon::show_message()` spoke only to the D-Bus of the machine the
+program runs on. Over ssh, which is where a terminal program is mostly
+used, that is nobody's desktop -- or, worse, one left logged in, which
+takes the message and shows it to an empty chair while the program is told
+it was shown.
+
+**`Qtty::notify()` sends one to the terminal's desktop**, by OSC 99 where
+the terminal answered the protocol's own query (`p=?`, in the startup
+batch). The text is base64, so it may hold anything; a click comes back as
+a report and is called from the event loop, since the program may open a
+dialog and the report is read in the middle of decoding input. A
+notification may name what it replaces.
+
+**OSC 777 and OSC 9 cannot be asked about, so silence is a no**: they go
+only to a terminal that names itself (`TERM_PROGRAM`, `TERM`) as one that
+has them. Sent blind, a terminal that drops them would leave the program
+believing the person was told. Rejected for the same reason: falling back
+to the bell inside `notify()`. The caller gets false and decides.
+
+**The tray uses it where the machine's own desktop is the wrong one or is
+not there**: over ssh (`SSH_CONNECTION` or `SSH_TTY`) before D-Bus, and
+anywhere with no notification service. On the person's own machine D-Bus
+stays first, with its icon and its actions. `message_clicked()` fires from
+either.
+
+Measured 2026-12-16, each under its own Xvfb and session bus with a
+stand-in notification daemon that clicks: in kitty 0.41.1 and in BeerSSH
+built from its tree that day, the title, body and timeout arrived and the
+click reached the program. The installed BeerSSH 1.02-014 is older than
+its `p=?` answer (01ececb) and is told nothing, as designed. Not measured:
+foot, WezTerm, Ghostty and iTerm2, none of which is here.
+
+Eight checks in `suite_backend`, four in `test-tray`, which is where
+D-Bus is; six sabotage entries.
+
+**Links were looked at in the same walk and left.** `openUrl()` copies the
+link and names it in a box (the guide, *Opening a link*), and terminals
+make a visible URL clickable themselves, so OSC 8 would add a gesture for
+a URL folded over two rows and for a label whose text is not its address.
+Worth doing if a program asks.

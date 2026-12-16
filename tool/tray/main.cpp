@@ -7,10 +7,26 @@
 // supplies one with dbus-run-session; nothing else in the tree needs it.
 #include <qtty/qtty.h>
 #include <qtty/tray.h>
+#include <qtty/notify.h>
+#include <qtty/null_backend.h>
+#include "../../src/runtime/terminal_owner.h"
 #include <qtty/version.h>
 #include <QtWidgets>
 #include <QtDBus>
 #include <cstdio>
+
+// A terminal that shows notifications, for the half of show_message() that
+// goes there. It keeps the last one it was handed.
+struct NotifyingTerminal : Qtty::NullBackend {
+	Qtty::Notification last;
+	int sent = 0;
+	bool notifications_available() const override { return true; }
+	bool notify(const Qtty::Notification &n) override {
+		last = n;
+		++sent;
+		return true;
+	}
+};
 
 static int failures = 0;
 static void check(bool ok, const char *what) {
@@ -322,6 +338,30 @@ int main(int argc, char **argv) {
 		}
 	}
 
+	// -- THE TERMINAL'S DESKTOP, where nothing serves this machine's (8.823).
+	//    The terminal is let go again before the bus's own half below.
+	const QByteArray had_ssh = qgetenv("SSH_CONNECTION"), had_tty = qgetenv("SSH_TTY");
+	qunsetenv("SSH_CONNECTION");
+	qunsetenv("SSH_TTY");
+	NotifyingTerminal terminal;
+	Qtty::take_terminal(&terminal);
+	int told = 0;
+	const auto heard = QObject::connect(&tray,
+	    &Qtty::SystemTrayIcon::message_clicked, [&] { ++told; });
+	check(Qtty::SystemTrayIcon::messages_available()
+	      && tray.show_message(QStringLiteral("Disk"), QStringLiteral("full"),
+	                           QString(), 3000)
+	      && terminal.sent == 1
+	      && terminal.last.title == QStringLiteral("Disk")
+	      && terminal.last.body == QStringLiteral("full")
+	      && terminal.last.timeout_ms == 3000,
+	      "with no notification daemon, a message goes to the terminal's "
+	      "desktop");
+	if (terminal.last.clicked) terminal.last.clicked();
+	check(told == 1, "and a click there is message_clicked()");
+	QObject::disconnect(heard);
+	Qtty::release_terminal(&terminal);
+
 	// -- NOTIFICATIONS, which are a second service and are asked about
 	//    separately. Before the daemon exists there is none, asserted first
 	//    so the positive below cannot pass on a hardcoded true.
@@ -341,6 +381,20 @@ int main(int argc, char **argv) {
 	int clicks = 0;
 	QObject::connect(&tray, &Qtty::SystemTrayIcon::message_clicked,
 	                 [&] { ++clicks; });
+
+	// WHICH DESKTOP, with both to be had: this machine's own for a program on
+	// it, the terminal's over ssh, where a bubble here is shown to nobody.
+	Qtty::take_terminal(&terminal);
+	const int before_local = daemon.last_id();
+	tray.show_message(QStringLiteral("Where"), QStringLiteral("here"));
+	check(terminal.sent == 1 && int(daemon.last_id()) == before_local + 1,
+	      "with both, a program on its own machine uses that machine's");
+	qputenv("SSH_CONNECTION", "192.0.2.1 1 192.0.2.2 22");
+	tray.show_message(QStringLiteral("Where"), QStringLiteral("there"));
+	check(terminal.sent == 2 && int(daemon.last_id()) == before_local + 1,
+	      "and over ssh the terminal's, where the person is");
+	qunsetenv("SSH_CONNECTION");
+	Qtty::release_terminal(&terminal);
 
 	// A daemon WITHOUT actions, which is the conservative half: the bubble
 	// goes out, no action list is sent, and no click can be reported.
@@ -433,6 +487,8 @@ int main(int argc, char **argv) {
 	      "the contract its capability check exists to keep");
 
 	printf("test-tray: notifications checked against a stand-in daemon\n");
+	if (!had_ssh.isEmpty()) qputenv("SSH_CONNECTION", had_ssh);
+	if (!had_tty.isEmpty()) qputenv("SSH_TTY", had_tty);
 
 	// Hiding drops the NAME, which is how the specification says an icon
 	// goes away -- there is no Unregister call to make.

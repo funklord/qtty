@@ -5,6 +5,8 @@
 #include "../../runtime/terminal_owner.h"
 #include "../../control_chars.h"
 #include "qtty/graphics.h"
+#include "qtty/notify.h"
+#include "../../render/content_hash.h"
 #include "qtty/grid.h"
 #include "qtty/theme.h"
 #include <QSocketNotifier>
@@ -42,6 +44,9 @@ Q_LOGGING_CATEGORY(lc_audio_trace, "trace.qtty.audio", QtInfoMsg)
 // What the terminal refused, or this backend could not set up; and, per
 // frame, how a frame was written.
 Q_LOGGING_CATEGORY(lc_terminal, "qtty.terminal", QtInfoMsg)
+// Notifications on the terminal's desktop: what went out and how, what was
+// not sent and why, what came back.
+Q_LOGGING_CATEGORY(lc_notify, "qtty.notify", QtInfoMsg)
 Q_LOGGING_CATEGORY(lc_terminal_trace, "trace.qtty.terminal", QtInfoMsg)
 }
 
@@ -2171,6 +2176,132 @@ int AnsiBackend::deferred_ms() const {
 	return settle_.pending_ms(clock_.elapsed());
 }
 
+// ---- notifications (project.md 8.823) --------------------------------------
+
+// OSC 99 where the terminal answered for it. The other two have no query, so
+// they are sent only to a terminal that names itself as one that shows them:
+// a program told "sent" by a terminal that drops it has told nobody. Not
+// inside tmux, whose panes' $TERM_PROGRAM is tmux's and which drops both.
+AnsiBackend::NotifyBy AnsiBackend::notify_by() const {
+	if (!tty_out_) return NotifyBy::Nothing;
+	if (caps_.notify) return NotifyBy::Osc99;
+	if (inside_tmux()) return NotifyBy::Nothing;
+	const QByteArray program = qgetenv("TERM_PROGRAM"), term = qgetenv("TERM");
+	if (program == "iTerm.app") return NotifyBy::Osc9;
+	if (program == "WezTerm" || program == "ghostty" || term == "xterm-ghostty"
+	    || term == "foot" || term.startsWith("foot-"))
+		return NotifyBy::Osc777;
+	return NotifyBy::Nothing;
+}
+
+bool AnsiBackend::notifications_available() const {
+	return notify_by() != NotifyBy::Nothing;
+}
+
+// At most `most` bytes of UTF-8, cut between characters.
+static QByteArray utf8_at_most(const QString &text, int most) {
+	QByteArray out = text.toUtf8();
+	if (out.size() <= most) return out;
+	int end = most;
+	while (end > 0 && (uchar(out[end]) & 0xc0) == 0x80) --end;
+	out.truncate(end);
+	return out;
+}
+
+bool AnsiBackend::notify(const Notification &n) {
+	constexpr int kMost = 2048;                // what one OSC 99 payload carries
+	const NotifyBy by = notify_by();
+	QByteArray title = utf8_at_most(without_controls(n.title), kMost);
+	QByteArray body = utf8_at_most(without_controls(n.body), kMost);
+	if (by == NotifyBy::Nothing || !active_ || (title.isEmpty() && body.isEmpty())) {
+		qCInfo(lc_notify, "a notification of %d byte(s) was not sent: %s",
+		       int(title.size() + body.size()),
+		       by == NotifyBy::Nothing ? "the terminal is not known to show any"
+		       : !active_ ? "the terminal is with another program"
+		                  : "it has no text");
+		return false;
+	}
+	if (title.isEmpty()) title.swap(body);
+
+	QByteArray out;
+	if (by == NotifyBy::Osc99) {
+		// The process in the id, or two programs in one terminal replace
+		// each other's.
+		const QByteArray name = n.replaces.toUtf8();
+		const QByteArray id = "qtty-"
+		    + QByteArray::number(QCoreApplication::applicationPid()) + "-"
+		    + (name.isEmpty()
+		           ? QByteArray::number(++notify_serial_)
+		           : "n" + QByteArray::number(
+		                 quint64(content_hash(reinterpret_cast<const uchar *>(
+		                     name.constData()), size_t(name.size()))), 16));
+		for (int i = notify_clicks_.size() - 1; i >= 0; --i)
+			if (notify_clicks_[i].first == id) notify_clicks_.remove(i);
+		const bool report = n.clicked && caps_.notify_report;
+		if (report) {
+			notify_clicks_.append({id, n.clicked});
+			if (notify_clicks_.size() > kMaxClicks) notify_clicks_.removeFirst();
+		}
+		// In base64, so the text may hold anything; a=focus alone is the
+		// protocol's default.
+		out = "\033]99;i=" + id + ":e=1:d=" + (body.isEmpty() ? "1" : "0")
+		    + (report ? ":a=focus,report" : "");
+		const QString program = QCoreApplication::applicationName();
+		if (!program.isEmpty())
+			out += ":f=" + utf8_at_most(program, 256).toBase64();
+		if (n.timeout_ms >= 0) out += ":w=" + QByteArray::number(n.timeout_ms);
+		out += ";" + title.toBase64() + "\033\\";
+		if (!body.isEmpty())
+			out += "\033]99;i=" + id + ":e=1:d=1:p=body;" + body.toBase64()
+			     + "\033\\";
+		if (inside_tmux()) out = tmux_wrap(out);
+	} else if (by == NotifyBy::Osc777) {
+		// Fields end at a semicolon and nothing escapes one.
+		title.replace(';', ',');
+		out = "\033]777;notify;" + title + ";" + body + "\033\\";
+	} else {
+		// One text. OSC 9;4 is a progress bar, so no semicolon here either.
+		if (!body.isEmpty()) title += ": " + body;
+		title.replace(';', ',');
+		out = "\033]9;" + title + "\033\\";
+	}
+	qCDebug(lc_notify, "a notification went to the terminal by %s: %d byte(s)"
+	        " of title, %d of body",
+	        by == NotifyBy::Osc99 ? "OSC 99"
+	        : by == NotifyBy::Osc777 ? "OSC 777" : "OSC 9",
+	        int(title.size()), int(body.size()));
+	write_out(out);
+	return true;
+}
+
+// ESC ] 99 ; i=<id> ; ST, the terminal saying a notification was activated.
+// The query's own answer carries p=? and is the capability parser's.
+bool AnsiBackend::take_notification_report(const QByteArray &osc) {
+	if (!osc.startsWith("\033]99;")) return false;
+	const int semi = osc.indexOf(';', 5);
+	if (semi < 0) return true;
+	QByteArray id, part;
+	for (const QByteArray &item : osc.mid(5, semi - 5).split(':')) {
+		if (item.startsWith("i=")) id = item.mid(2);
+		if (item.startsWith("p=")) part = item.mid(2);
+	}
+	if (part == "?") return false;
+	for (int i = 0; i < notify_clicks_.size(); ++i) {
+		if (notify_clicks_[i].first != id) continue;
+		const std::function<void()> clicked = notify_clicks_[i].second;
+		notify_clicks_.remove(i);
+		if (!part.isEmpty()) return true;      // closed, not activated
+		qCDebug(lc_notify, "the notification %s was activated", id.constData());
+		// From the event loop: the program may open a dialog, and this is
+		// the middle of decoding its input.
+		QMetaObject::invokeMethod(this, clicked, Qt::QueuedConnection);
+		return true;
+	}
+	qCDebug(lc_notify, "a report on the notification %s, which nobody waits on",
+	        id.left(80).constData());
+	return true;
+}
+
 // ---- sound (project.md 8.816) ----------------------------------------------
 
 bool AnsiBackend::audio_available() const {
@@ -3809,6 +3940,10 @@ bool AnsiBackend::decode_one() {
 			// for the 32nd picture read as the zlib answer would switch
 			// compression on for a terminal that refused it.
 			if (take_picture_answer(pending_.left(n))) {
+				pending_.remove(0, n);
+				return true;
+			}
+			if (take_notification_report(pending_.left(n))) {
 				pending_.remove(0, n);
 				return true;
 			}

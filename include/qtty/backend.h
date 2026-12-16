@@ -193,6 +193,8 @@ public:
 	virtual void on_terminal_lost() {}
 };
 
+struct Notification;                                 // notify.h
+
 class ITerminalBackend {
 public:
 	virtual ~ITerminalBackend() = default;
@@ -282,6 +284,11 @@ public:
 	virtual void audio_sync_next_frame(int stream, qint64 sample) {
 		(void)stream; (void)sample;
 	}
+
+	// Notifications on the terminal's own desktop, as qtty/notify.h describes
+	// them. Not pure, by bell()'s argument.
+	virtual bool notifications_available() const { return false; }
+	virtual bool notify(const Notification &) { return false; }
 
 	// Does this backend still owe the screen something about the frame it was
 	// last handed, and in how many milliseconds? Zero means it does not.

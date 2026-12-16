@@ -22,4 +22,5 @@
 #include "raster_widget.h"
 #include "keyboard.h"
 #include "audio.h"
+#include "notify.h"
 #include "version.h"
