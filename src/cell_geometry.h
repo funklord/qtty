@@ -436,7 +436,11 @@ inline int grid_sep_cells(const QWidget *view, int column) {
 	if (table->horizontalHeader()->sectionResizeMode(column)
 	    != QHeaderView::ResizeToContents)
 		return 0;
-	return table->property("_qtty_grid").toBool() ? 1 : 0;
+	// Among the names this one table was given, which are few, and not by
+	// property(), which first goes through all the class has. It is set to
+	// nothing but true.
+	static const QByteArray name = QByteArrayLiteral("_qtty_grid");
+	return table->dynamicPropertyNames().contains(name) ? 1 : 0;
 }
 
 // The glyph, down the item's own rows at `at`, carrying `ink`.

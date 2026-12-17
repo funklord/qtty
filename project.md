@@ -64916,7 +64916,9 @@ callgrind on a form with a table: `grid_sep_cells()` was 24% of composing a
 frame, 350 calls in each, all but the last line of it a `QObject::property()`
 search by name through every property of the class. The two questions that
 are nearly free, is it a table and is the column sized to its contents, are
-asked first. A table whose columns are sized to their contents still pays.
+asked first. A table whose columns are sized to their contents still paid,
+until 2026-12-17: the name is looked for among the table's own dynamic
+properties, 26 ns where the search took 2.9 us for each cell.
 
 ### 8.832 A button with an icon and no words says something (2026-12-16)
 
