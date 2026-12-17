@@ -29,6 +29,7 @@
 #include <QByteArray>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 	const QByteArray buf(reinterpret_cast<const char *>(data), int(size));
@@ -42,6 +43,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 		Qtty::TermCaps split;
 		Qtty::scan_caps(buf.left(cut), split);
 		Qtty::scan_caps(buf.mid(cut), split);
+		// And what is left over as typed is the same wherever the query's
+		// time ran out: a reply cut there keeps its first half, so that the
+		// second is not typed into the program (project.md 8.837).
+		if (Qtty::strip_escapes(Qtty::strip_escapes(buf.left(cut))
+		                        + buf.mid(cut)) != Qtty::strip_escapes(buf))
+			abort();
 	}
 	return 0;
 }

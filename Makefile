@@ -852,6 +852,10 @@ FUZZ_CXX      ?= clang++
 FUZZ_SECONDS  ?= 60
 FUZZ_BUILD_DIR ?= build-fuzz
 FUZZ_BIN       = $(FUZZ_BUILD_DIR)/caps_fuzz
+# What the parser's harness is linked with. Named once, because fuzz-check
+# links the same list: shared_pixels.cpp was missing from it for a day after
+# term_caps.cpp came to need it, and a check that only compiled said nothing.
+FUZZ_CAPS_LINKS = src/backend/ansi/term_caps.cpp src/backend/ansi/shared_pixels.cpp
 fuzz:
 	@command -v $(FUZZ_CXX) >/dev/null 2>&1 || \
 		{ echo "fuzz: $(FUZZ_CXX) is not installed; this target needs clang" >&2; exit 1; }
@@ -862,7 +866,7 @@ fuzz:
 		-fno-omit-frame-pointer -std=gnu++17 -fPIC \
 		-I src/backend/ansi -I include \
 		$(shell pkg-config --cflags Qt6Core Qt6Gui) \
-		-o $(FUZZ_BIN) tool/fuzz/caps_fuzz.cpp src/backend/ansi/term_caps.cpp \
+		-o $(FUZZ_BIN) tool/fuzz/caps_fuzz.cpp $(FUZZ_CAPS_LINKS) \
 		$(shell pkg-config --libs Qt6Core Qt6Gui)
 	@echo "fuzz: $(FUZZ_SECONDS)s over $$(ls tool/fuzz/corpus | wc -l) seed(s)"
 	@ASAN_OPTIONS=detect_leaks=1 QT_QPA_PLATFORM=offscreen $(FUZZ_BIN) \
@@ -2145,6 +2149,14 @@ fuzz-check:
 		n=$$((n + 1)); \
 	done; \
 	echo "fuzz-check: $$n fuzz harness(es) still compile against the library"; \
+	$(CXX) -shared -Wl,-z,defs -o /dev/null -std=gnu++17 -fPIC \
+		-DQT_NO_DEBUG -DQTTY_VERSION_STRING='"$(VERSION)"' \
+		-I src/backend/ansi -I src -I include \
+		$(shell pkg-config --cflags Qt6Core Qt6Gui) \
+		tool/fuzz/caps_fuzz.cpp $(FUZZ_CAPS_LINKS) \
+		$(shell pkg-config --libs Qt6Core Qt6Gui) || { \
+		echo "fuzz-check: the capability harness does not link with" >&2; \
+		echo "            FUZZ_CAPS_LINKS, so make fuzz cannot run" >&2; exit 1; }; \
 	extra=; for f in $(wildcard tool/fuzz/*.cpp); do \
 		case " $(FUZZ_SOURCES) " in *" $$f "*) ;; *) extra="$$extra $$f";; esac; \
 	done; \
