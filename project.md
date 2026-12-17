@@ -85,10 +85,10 @@ about them is struck).
 See section 8a, which carries what the session of 2026-11-13 and 11-18
 knew** -- two rendering defects closed (a
 frame's cached insets, and the contract that said one event filter where
-there are seven), the sabotage spec at 1076 entries, what a full sweep
+there are seven), the sabotage spec at 1077 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2832 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
+2833 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65072,3 +65072,31 @@ in them, so a film showed between the letters of a panel over it. A fill that
 clears cells says so now, `CellPaintDevice::cleared()`, and those cells are cut
 out of the pictures already placed. A container that fills nothing still hides
 nothing.
+
+### 8.842 A picture's clip goes to the nearest row (2026-12-17)
+
+A clip is rounded outward so that no cell somebody drew in is lost, and a
+picture is not lost with a cell. In a list a few pixels off the grid a
+thumbnail cut off by its item took a row of the next one, whose text is placed
+by the nearest row. Seen in qtview and left open since 8.829.
+
+### 8.843 How Qt's examples are run, and what is worth knowing after (2026-12-17)
+
+`tool/qt-examples DIR OUT [NAME ...]` builds Qt's widget examples with their
+sources untouched, runs each in kitty on a display of its own and leaves a
+picture. DIR comes from Debian's qt6-base-examples, unpacked and not installed.
+8.834 to 8.842 all came from one pass, and from LOOKING: 2807 checks were green
+over every one of them. The second half of it was driving them, with keys
+through tmux and with whole mouse reports over a pty, which found 8.837 and
+what is wrong with a drag; tmux's `send-keys` may split an escape sequence, so a
+mouse test through it can press Escape.
+
+Looked at and left: the gaps a layout leaves where a window is taller than its
+widgets need; a calendar's uneven grid, seven columns of three and a half
+cells; rating stars, which are four quarters each and read as a bar chart.
+`QGraphicsView` in a 256-colour terminal without pictures is a sketch.
+
+The quadrant glyphs of 8.834 are in fewer fonts than the half blocks (8 of 20
+fixed-pitch families against 11, section 7's count), which matters only to a
+terminal that takes them from the font: kitty, foot, VTE, WezTerm, Alacritty and
+Ghostty draw them themselves.

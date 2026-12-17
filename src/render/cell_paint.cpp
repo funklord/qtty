@@ -1039,16 +1039,26 @@ void CellPaintEngine::updateState(const QPaintEngineState &s) {
 // the other way loses that drawing. A fill erring outward colours cells it
 // drew NOTHING in. More is safe on this side and unsafe on that one because
 // the rule is about the application's drawing, not about the direction.
-std::optional<QRect> CellPaintEngine::clip_cells(bool painters) const {
+//
+// `nearest` rounds each edge instead, for a PICTURE, which is not lost with a
+// cell: the rest of it is in the cells beside. Outward, a thumbnail in a list
+// a few pixels off the grid took a row of the item below it, the text of
+// both being placed by the nearest row (seen in qtview, 8.829).
+std::optional<QRect> CellPaintEngine::clip_cells(bool painters, bool nearest) const {
 	// Outward, which is the whole of why this does not reuse to_cells(): a
 	// cell is atomic, so a clip covering part of one either admits that cell
 	// or loses content that was inside it. to_cells() rounds each edge to the
 	// NEAREST cell, which is right for placing a rectangle and wrong for
 	// admitting one -- used here it made a clip eight pixels tall against a
 	// nineteen-pixel cell round to nothing, and a QLineEdit's text vanished.
-	const auto outward = [this](const QRectF &device_px) {
+	const auto outward = [this, nearest](const QRectF &device_px) {
 		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
 		const QRectF m = device_px.translated(dev_->origin);
+		if (nearest) {
+			const int x = qRound(m.left() / cw), y = qRound(m.top() / ch);
+			return QRect(x, y, qRound(m.right() / cw) - x,
+			             qRound(m.bottom() / ch) - y);
+		}
 		// No "+ 1". A QRectF's right() is EXCLUSIVE -- x + width, not
 		// x + width - 1 -- so ceil(right / cw) is already one past the last
 		// cell the rectangle covers, and adding another admitted a cell
@@ -1675,8 +1685,10 @@ void CellPaintEngine::drawPixmap(const QRectF &r, const QPixmap &whole,
 	// list scrolled half out of its viewport was drawn over the widget below
 	// it. Measured 2026-12-15 in BeerSSH with the chat example, a sticker
 	// over the input line and the status line.
-	const std::optional<QRect> clip = clip_cells();
+	std::optional<QRect> clip = clip_cells();
 	if (clip && !clip->intersects(c)) return;
+	if (const auto near = clip_cells(true, true); near && near->intersects(c))
+		clip = near;
 	const bool clipped = clip && !clip->contains(c);
 	// EVERY image is a placement, whatever its size. This gated on "two cells
 	// or more in each direction" and substituted a glyph for anything smaller

@@ -3941,5 +3941,31 @@ int suite_graphics() {
 		Qtty::set_pixel_surfaces(pictures);
 	}
 
+	// ---- a picture clipped off the grid takes the rows its item has -------
+	{
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		const bool pictures = Qtty::pixel_surfaces();
+		Qtty::set_pixel_surfaces(true);
+		QPixmap red(4 * cw, 4 * ch);
+		red.fill(Qt::red);
+		int wrong = 0;
+		for (int at = 0; at < ch; ++at) {
+			Qtty::CellBuffer b(10, 8);
+			Qtty::CellPaintDevice dev(b);
+			QPainter p(&dev);
+			// An item two rows high from pixel `at`, its picture taller.
+			p.setClipRect(0, at, 10 * cw, 2 * ch);
+			p.drawPixmap(0, at, red);
+			p.end();
+			const int top = qRound(at / double(ch));
+			const QRect seen = dev.placements.isEmpty() ? QRect()
+			    : dev.placements.first().clip & dev.placements.first().cell_rect;
+			if (seen != QRect(0, top, 4, 2)) ++wrong;
+		}
+		CHECK(wrong == 0, "a picture cut off by its item is in as many rows as"
+		      " the item, wherever in a row the item starts");
+		Qtty::set_pixel_surfaces(pictures);
+	}
+
 	return fails;
 }

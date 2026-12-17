@@ -202,7 +202,7 @@ private:
 	// `painters` false leaves the painter's own clip out and keeps the
 	// system clip, which is the widget's bounds: drawTextItem() asks for
 	// that for a label in a plot.
-	std::optional<QRect> clip_cells(bool painters = true) const;
+	std::optional<QRect> clip_cells(bool painters = true, bool nearest = false) const;
 	bool is_thin(const QRectF &) const;
 	void fill_rectf(const QRectF &, bool outline_only = false);
 	void box(const QRect &cells, const std::optional<QRect> &clip = std::nullopt);

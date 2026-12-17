@@ -1,0 +1,91 @@
+#!/bin/sh
+# tool/qt-examples -- Qt's own widget examples on a terminal, to be looked at.
+#
+#	tool/qt-examples DIR OUT [NAME ...]
+#
+# DIR is an examples/widgets tree: `apt-get download qt6-base-examples` and
+# `dpkg-deb -x` give one without installing it. Each example (or those named)
+# is built in OUT/NAME with its sources untouched, qtty put under it by a
+# header the compiler is told to include, and run in kitty on a display of its
+# own; OUT/NAME.png is what it drew, OUT/NAME.err what it said. Then look at
+# the pictures: nothing here can tell a good one from a bad one.
+#
+# The few that call QCoreApplication::exec() by that name draw nothing, and the
+# five that need Qt's shared/ directory do not build.
+#
+# Four at a time, and each is ended after WAIT seconds (10).
+set -eu
+[ $# -ge 2 ] || { sed -n '2,18p' "$0"; exit 2; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+dir=$(cd "$1" && pwd)
+mkdir -p "$2"
+out=$(cd "$2" && pwd)
+shift 2
+lib=${BUILD_DIR:-$root/build}/lib/libqtty.a
+for need in qmake6 kitty xvfb-run import; do
+	command -v $need >/dev/null || { echo "qt-examples: needs $need" >&2; exit 1; }
+done
+[ -f "$lib" ] || { echo "qt-examples: no $lib, run make first" >&2; exit 1; }
+
+cat > "$out/shim.h" <<'SHIM'
+#if defined(__cplusplus) && __has_include(<QtWidgets>)
+#include <QtWidgets>
+#include <qtty/application.h>
+class shim_app : public QApplication {
+public:
+	shim_app(int &c, char **v)
+	    : QApplication((Qtty::prepare_environment(), c), v) { Qtty::setup(*this); }
+	static int exec() {
+		QWidget *win = nullptr;                // the largest window shown
+		for (QWidget *w : QApplication::topLevelWidgets())
+			if (w->isVisible() && w->windowType() != Qt::Popup
+			    && (!win || w->width() * w->height()
+			                > win->width() * win->height())) win = w;
+		return win ? Qtty::exec(*qApp, *win) : 99;
+	}
+};
+#define QApplication shim_app
+#endif
+SHIM
+echo '#include <qtty/qdrag_exec.h>' > "$out/drag.cpp"
+g++ -std=c++17 -fPIC -c "$out/drag.cpp" -o "$out/drag.o" -I"$root/include" \
+	$(pkg-config --cflags Qt6Widgets)
+
+one() {
+	name=$1 pro=$2
+	mkdir -p "$out/$name"
+	cd "$out/$name"
+	if ! { qmake6 "$pro" "QMAKE_CXXFLAGS+=-include $out/shim.h -w" \
+	           "INCLUDEPATH+=$root/include" "DESTDIR=$out/$name" \
+	           "LIBS+=$out/drag.o $lib -lz" && timeout 500 make; } >build.log 2>&1; then
+		echo "$name: did not build, see $out/$name/build.log"
+		return
+	fi
+	exe=$(find . -maxdepth 1 -type f -perm -u+x | head -n 1)
+	env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
+	    LIBGL_ALWAYS_SOFTWARE=1 EXE="$exe" OUT="$out/$name" \
+	    timeout -k 5 $((${WAIT:-10} + 20)) \
+	    xvfb-run -a -s '-screen 0 1000x660x24' sh -c '
+		kitty --config NONE -o enable_audio_bell=no -o font_size=10 \
+			-o remember_window_size=no -o initial_window_width=1000 \
+			-o initial_window_height=660 \
+			sh -c "$EXE 2>$OUT.err; echo \"exit \$?\" >>$OUT.err; sleep 60" \
+			>/dev/null 2>&1 &
+		sleep '"${WAIT:-10}"'
+		import -window root "$OUT.png"
+		kill $!'
+	echo "$name: $out/$name.png"
+}
+
+n=0
+for pro in $(find "$dir" -name '*.pro' | sort); do
+	name=$(basename "$pro" .pro)
+	ls "$(dirname "$pro")"/*.cpp >/dev/null 2>&1 || continue
+	if [ $# -gt 0 ]; then
+		case " $* " in *" $name "*) ;; *) continue;; esac
+	fi
+	one "$name" "$pro" &
+	n=$((n + 1))
+	[ $((n % 4)) -ne 0 ] || wait
+done
+wait

@@ -11684,3 +11684,11 @@ find = "\t\t\tdev_->cleared(c);\n"
 into = ""
 count = 1
 check = "and a panel filled with the terminal's own ground covers it"
+
+[[sabotage]]
+name = "a picture's clip is rounded outward"
+file = "src/render/cell_paint.cpp"
+find = "near && near->intersects(c))"
+into = "near && false)"
+count = 1
+check = "a picture cut off by its item is in as many rows as"
