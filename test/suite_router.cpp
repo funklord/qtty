@@ -1099,16 +1099,35 @@ int suite_router() {
 			                &host);                 // NOT pre-stamped
 			box.show();
 			QCoreApplication::processEvents();
-			if (box.isVisible()
-			    && box.testAttribute(Qt::WA_DontShowOnScreen))
-				++shown;
+			const bool open = box.isVisible();
 			box.close();
 			QCoreApplication::processEvents();
+			if (open && !QApplication::activeModalWidget()) ++shown;
 		}
 		CHECK(shown == 3,
-		      "three dialogs opened and closed in turn, each stamped by the "
-		      "filter rather than by the fixture -- the second one used to "
-		      "take the process down");
+		      "three message boxes opened and closed in turn, none of them "
+		      "stamped by the fixture -- the second one used to take the "
+		      "process down");
+
+		// And one that is KEPT, as a member is. Qt 6 left it on its list of
+		// modal windows and no key reached the window behind it again.
+		QLineEdit name(&host);
+		name.setGeometry(0, 0, 20 * GridMetrics::cw(), GridMetrics::ch());
+		name.show();
+		name.setFocus();
+		QMessageBox kept(QMessageBox::Question, QStringLiteral("t"),
+		                 QStringLiteral("body"), QMessageBox::Ok, &host);
+		for (int round = 0; round < 2; ++round) {
+			QTimer::singleShot(0, &kept, [&kept] { kept.accept(); });
+			kept.exec();
+		}
+		QCoreApplication::processEvents();
+		dr.on_key({0, QStringLiteral("a"), false, false, false});
+		QCoreApplication::processEvents();
+		CHECK(!QApplication::activeModalWidget()
+		      && name.text() == QStringLiteral("a"),
+		      "a message box that is kept after it has closed does not go on "
+		      "blocking the window it was over");
 	}
 
 	// Where the keys go once the picture has moved. Two windows with a field

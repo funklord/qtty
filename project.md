@@ -65140,3 +65140,22 @@ What was not, and is now:
   which it has since 8.800. qps rules its rows at a tenth of the text's
   strength, and each was struck through. Placeholder text is dim for the same
   reason. A rule below half strength is left out where the ground is unknown.
+
+### 8.846 A dialog outside exec(), and a message box that is kept (2026-12-17)
+
+Eight of the forty programs of 8.845 were a black screen. They had opened a
+dialog from `main()`, before there was a window: an error to acknowledge, a
+directory to choose, a password. Its loop drew nothing and the program waited
+for an answer to a question nobody could see; netcfgd-gui does it when its
+daemon is not running. Such a dialog is given a terminal of its own now, for
+as long as one is open, before `Qtty::exec()` and after it. Not one that is
+merely shown, which `exec()` will find, and not in a program whose frames are
+composed by `render_once()`, a test above all.
+
+**And a program with a message box as a member was dead once it had closed.**
+Every window is stamped `WA_DontShowOnScreen` as it opens; Qt 6's message box,
+and its file, colour and font dialogs, clear that attribute as they close, so
+Qt hides a window it never showed and keeps it on the list of modal ones. No
+key and no press reached any other window. The four are not stamped any more,
+the offscreen platform having no screen to keep them off. The segmentation
+fault an earlier pass met at the second message box was this one too.

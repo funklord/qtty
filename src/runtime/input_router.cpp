@@ -8,6 +8,7 @@
 #include "frame_request.h"
 #include "qtty/runtime.h"
 #include "late_font.h"
+#include "early_dialog.h"
 #include "handover.h"
 #include "qtty/drag.h"
 #include "qtty/windows.h"
@@ -536,7 +537,20 @@ static bool move_focus(QWidget *scope, bool forward);
 // The root's own stamp in exec() stays separate and is a different fact:
 // these two are "a top-level that is not the root", and that is what the
 // F7 check asks about.
-static void stamp_offscreen(QWidget *w) {
+//
+// NOT THE FOUR THAT TAKE THE STAMP OFF AGAIN. Qt 6's message box and its file,
+// colour and font dialogs clear the attribute as they close -- it is how they
+// hide behind a native one -- and Qt then hides a window it never showed,
+// which does nothing: it stays on the list of modal windows, and no key and no
+// press reached any other window until the box was deleted. The static
+// functions delete theirs at once, and left an entry for one that was gone; a
+// program that keeps its message box as a member was dead. The offscreen
+// platform, which prepare_environment() chooses, has no screen to map them to.
+void stamp_offscreen(QWidget *w) {
+	if (QGuiApplication::platformName() == QLatin1String("offscreen")
+	    && (qobject_cast<QMessageBox *>(w) || qobject_cast<QFileDialog *>(w)
+	        || qobject_cast<QColorDialog *>(w) || qobject_cast<QFontDialog *>(w)))
+		return;
 	w->setAttribute(Qt::WA_DontShowOnScreen);
 }
 

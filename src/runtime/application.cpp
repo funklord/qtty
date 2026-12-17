@@ -7,6 +7,7 @@
 #include "../render/root_paint.h"
 #include "terminal_owner.h"
 #include "late_font.h"
+#include "early_dialog.h"
 #include <QPointer>
 #include "title_keeper.h"
 #include "url_opener.h"
@@ -1070,6 +1071,7 @@ void setup(QApplication &app) {
 	// through Channel B (section 5.3, risk R5). Inert in a GUI build by
 	// construction: with no cell device being rendered into, the filter stands
 	// down and the widget paints normally.
+	install_early_dialogs(app);
 	install_cell_paint_filter(app);
 	set_theme(CellTheme::terminal_default());
 
@@ -1117,7 +1119,10 @@ void setup(QApplication &app) {
 	GridSnap::install(app);
 }
 
+static bool s_composed = false;                 // render_once() has been used
+
 void render_once(QWidget &win, CellBuffer &buf, QVector<CellImage> *placements) {
+	s_composed = true;
 	const RootPrerender root(&win);            // a window that is a surface
 	CellPaintDevice dev(buf);
 	QPainter p(&dev);
@@ -1557,7 +1562,10 @@ ColorScheme color_scheme() {
 	return bg < fg ? ColorScheme::Dark : ColorScheme::Light;
 }
 
-int exec(QApplication &app, QWidget &win, ITerminalBackend &backend) {
+// A run of `win` on `backend` for as long as `loop` runs. exec()'s is the
+// application's own loop; a dialog's that was opened before it is below.
+static int drive(QWidget &win, ITerminalBackend &backend,
+                 const std::function<int()> &loop) {
 	s_tuiActive = true;
 	g_session = &backend;
 	// The focus record belongs to the RUN, like the two above it. A program
@@ -1605,7 +1613,7 @@ int exec(QApplication &app, QWidget &win, ITerminalBackend &backend) {
 	TitleKeeper titles(win, backend);
 
 	scheduler.render_now();                      // initial frame
-	const int rc = app.exec();
+	const int rc = loop();
 	s_tuiActive = false;
 	g_session = nullptr;
 	set_terminal_focused(true);
@@ -1614,6 +1622,101 @@ int exec(QApplication &app, QWidget &win, ITerminalBackend &backend) {
 	// terminal_cells() already says of its size.
 	if (s_fitted_cell.isValid()) apply_font_now();
 	return rc;
+}
+
+int exec(QApplication &app, QWidget &win, ITerminalBackend &backend) {
+	return drive(win, backend, [&app] { return app.exec(); });
+}
+
+// ---- a dialog opened before exec() ----------------------------------------
+//
+// QMessageBox::critical() when the settings cannot be read, a login asked for
+// before there is a window to show: an ordinary main() runs a dialog's own
+// loop first, and that loop drew nothing. The program stood waiting for an
+// answer to a question it had not shown, on a terminal it had not taken, and
+// Ctrl+C was the only key that did anything. The same after exec() returns.
+//
+// So the dialog's loop is given a terminal of its own: a window with nothing
+// in it, on which the dialog is a layer as it is on any other. From inside
+// that loop, by a timer, so that everything here is gone from the stack by the
+// time the dialog's exec() returns and the program goes on to its own exec().
+
+std::function<std::unique_ptr<ITerminalBackend>()> early_backend =
+	[]() -> std::unique_ptr<ITerminalBackend> {
+	// A program whose frames are composed for it, a test above all, has not
+	// asked for the terminal it may have been started from.
+	if (s_composed || !isatty(0) || !isatty(1)) return nullptr;
+	return std::make_unique<AnsiBackend>();
+};
+
+namespace {
+class EarlyDialogs : public QObject {
+public:
+	explicit EarlyDialogs(QObject *parent) : QObject(parent) {}
+	bool eventFilter(QObject *o, QEvent *e) override {
+		if ((e->type() != QEvent::Show && e->type() != QEvent::Polish)
+		    || is_tui_active()) return false;
+		auto *const w = qobject_cast<QWidget *>(o);
+		if (!w || !w->isWindow() || !w->isModal()) return false;
+		stamp_offscreen(w);                    // before it is mapped, as the router
+		if (e->type() == QEvent::Polish) return false;
+		const QPointer<QWidget> dialog = w;
+		QTimer::singleShot(0, this, [this, dialog] { run(dialog); });
+		return false;
+	}
+private:
+	static void run(const QPointer<QWidget> &dialog) {
+		// Only where a loop is waiting for it. One shown with open() is
+		// waiting for exec(), which will find it.
+		if (!dialog || !dialog->isVisible() || is_tui_active()
+		    || QThread::currentThread()->loopLevel() < 1) return;
+		const std::unique_ptr<ITerminalBackend> backend = early_backend();
+		if (!backend) return;
+		qCDebug(lc_application, "a %s is open and nothing is drawing: it"
+		        " has the terminal until it closes",
+		        dialog->metaObject()->className());
+		QWidget ground;
+		ground.setWindowTitle(dialog->windowTitle());
+		QEventLoop loop;
+		// Until no dialog is open: one may be opened by another.
+		struct Closed : QObject {
+			QEventLoop *loop = nullptr;
+			const QWidget *ground = nullptr;
+			bool eventFilter(QObject *o, QEvent *e) override {
+				if (e->type() == QEvent::Hide && o != ground
+				    && o->isWidgetType()
+				    && static_cast<QWidget *>(o)->isWindow())
+					// Asked afterwards: a message box is still the
+					// modal one while it is told that it is hidden.
+					QMetaObject::invokeMethod(loop, [l = loop] {
+						if (!QApplication::activeModalWidget()) l->quit();
+					}, Qt::QueuedConnection);
+				return false;
+			}
+		} closed;
+		closed.loop = &loop;
+		closed.ground = &ground;
+		qApp->installEventFilter(&closed);
+		// What the window system would have given it, a window having been
+		// activated there, and the router gives a layer it sees opened.
+		if (!dialog->focusWidget())
+			for (QWidget *f = dialog->nextInFocusChain(); f && f != dialog;
+			     f = f->nextInFocusChain())
+				if (f->isVisible() && f->isEnabled()
+				    && (f->focusPolicy() & Qt::TabFocus)) {
+					f->setFocus(Qt::ActiveWindowFocusReason);
+					break;
+				}
+		drive(ground, *backend, [&loop, &dialog] {
+			if (dialog) set_focus_widget(dialog->focusWidget());
+			return dialog && dialog->isVisible() ? loop.exec() : 0;
+		});
+	}
+};
+} // namespace
+
+void install_early_dialogs(QApplication &app) {
+	app.installEventFilter(new EarlyDialogs(&app));
 }
 
 int exec(QApplication &app, QWidget &win) {

@@ -37,6 +37,8 @@
 #include <QtWidgets>
 #include "src/runtime/handover.h"
 #include "src/runtime/terminal_owner.h"
+#include "src/runtime/early_dialog.h"
+#include <qtty/null_backend.h>
 #include <QTemporaryDir>
 #include <QShortcut>
 #include <cstdio>
@@ -1457,6 +1459,75 @@ int suite_loops() {
 		r.on_mouse({QPoint(13, 2), 1, false, false, true, 0});
 		CHECK(from->moves == 0, "and the source does not go on holding the mouse"
 		      " after it");
+	}
+
+	// ---- a dialog run before there is a window, or after ----------------
+	//
+	// What an ordinary main() does when its settings cannot be read. Its loop
+	// drew nothing, and the program stood waiting on a blank terminal.
+	{
+		struct Watched : NullBackend {
+			using NullBackend::NullBackend;
+			QStringList *frames = nullptr;
+			ITerminalEventSink **keys = nullptr;
+			~Watched() override { *keys = nullptr; }
+			void set_event_sink(ITerminalEventSink *s) override { *keys = s; }
+			void present(const CellBuffer &f, const QRegion &) override {
+				frames->append(f.to_text());
+			}
+		};
+		QStringList frames;
+		ITerminalEventSink *keys = nullptr;
+		int given = 0;
+		const auto usual = early_backend;
+		early_backend = [&]() -> std::unique_ptr<ITerminalBackend> {
+			auto terminal = std::make_unique<Watched>(QSize(40, 12));
+			terminal->frames = &frames;
+			terminal->keys = &keys;
+			++given;
+			return terminal;
+		};
+		QTimer typist;
+		typist.setInterval(5);
+		QObject::connect(&typist, &QTimer::timeout, qApp, [&] {
+			if (!keys || frames.isEmpty()) return;
+			typist.stop();
+			keys->on_key({0, QStringLiteral("Ann"), false, false, false});
+			keys->on_key({Qt::Key_Return, QString(), false, false, false});
+		});
+		// Whatever goes wrong, the loop ends.
+		QTimer::singleShot(5000, &typist, [] {
+			if (QWidget *w = QApplication::activeModalWidget()) w->close();
+		});
+		typist.start();
+		const QString name = QInputDialog::getText(nullptr,
+		    QStringLiteral("Log in"), QStringLiteral("Name:"));
+		const QString shown = frames.join(QLatin1Char('\n'));
+		CHECK(shown.contains(QStringLiteral("Log in"))
+		      && shown.contains(QStringLiteral("Name:"))
+		      && name == QStringLiteral("Ann"),
+		      "a dialog run before Qtty::exec() is drawn, and takes what is"
+		      " typed");
+		CHECK(!keys && !is_tui_active() && !QApplication::activeModalWidget(),
+		      "and gives the terminal back as it closes");
+
+		frames.clear();
+		typist.start();
+		const int answer = QMessageBox::question(nullptr, QStringLiteral("T"),
+		    QStringLiteral("Sure?"), QMessageBox::Yes | QMessageBox::No,
+		    QMessageBox::Yes);
+		CHECK(frames.join(QString()).contains(QStringLiteral("Sure?"))
+		      && answer == QMessageBox::Yes && given == 2,
+		      "and a message box after it is drawn in its turn");
+
+		// One that nothing waits for is exec()'s to find.
+		QDialog open;
+		open.setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(20, 5)));
+		open.open();
+		QCoreApplication::processEvents();
+		CHECK(given == 2, "and one merely shown takes no terminal");
+		open.close();
+		early_backend = usual;
 	}
 
 	set_keyboard_conventions(had_conventions);
