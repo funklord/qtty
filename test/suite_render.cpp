@@ -6428,5 +6428,56 @@ int suite_render(bool record) {
 		else { printf("FAIL: %s\n", what); ++r; }
 	}
 
+	// ---- a marked piece of a line, in a pane off the grid ----------------
+	//
+	// Reported by situ, from a hex dump under a table in a splitter: the mark
+	// was on two rows and the upper one had lost the characters under it.
+	// Already right when the report came, and nothing held it.
+	{
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		Qtty::GridSnap::remove();
+		int wrong = 0;
+		for (int n = 0; n < 2 * ch; ++n) {
+			const int at = n % ch, margin = n < ch ? 0 : 4;
+			QWidget win;
+			win.setAttribute(Qt::WA_DontShowOnScreen);
+			win.resize(GridMetrics::cells(20, 8));
+			auto *edit = new QPlainTextEdit(
+			    QStringLiteral("aaaaaaaaaa\nbbbbbbbbbb\ncccccccccc"), &win);
+			edit->setReadOnly(true);
+			edit->document()->setDocumentMargin(margin);
+			edit->setGeometry(0, at, 18 * cw, 6 * ch);
+			QTextEdit::ExtraSelection mark;
+			mark.cursor = QTextCursor(edit->document()->findBlockByNumber(1));
+			mark.cursor.movePosition(QTextCursor::Right,
+			                         QTextCursor::MoveAnchor, 3);
+			mark.cursor.movePosition(QTextCursor::Right,
+			                         QTextCursor::KeepAnchor, 4);
+			mark.format.setBackground(QColor(200, 200, 0));
+			edit->setExtraSelections({ mark });
+			win.show();
+			QCoreApplication::processEvents();
+			Qtty::CellBuffer b(20, 8);
+			Qtty::render_once(win, b);
+			int marked = 0, on_line = 0;
+			for (int y = 0; y < 8; ++y)
+				for (int x = 0; x < 20; ++x)
+					if (b.at(x, y).bg == Qtty::Color::rgb(qRgb(200, 200, 0))) {
+						++marked;
+						if (b.at(x, y).ch == QStringLiteral("b")) ++on_line;
+					}
+			const QString all = b.to_text();
+			if (marked != 4 || on_line != 4
+			    || !all.contains(QStringLiteral("aaaaaaaaaa"))
+			    || !all.contains(QStringLiteral("bbbbbbbbbb"))) ++wrong;
+		}
+		Qtty::GridSnap::install(*qApp);
+		Qtty::GridGuard::reset();              // off the grid on purpose
+		const char *what = "a marked piece of a line is marked on its own row"
+		    " and no other, wherever in a row its pane starts";
+		if (wrong == 0) printf("PASS: %s\n", what);
+		else { printf("FAIL: %s\n      condition: %d wrong\n", what, wrong); ++r; }
+	}
+
 	return r;
 }

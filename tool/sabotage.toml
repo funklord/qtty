@@ -11716,3 +11716,11 @@ find = "\t\t\tif (view->isVisible()) view->doItemsLayout();"
 into = "\t\t\t(void)view;"
 count = 1
 check = "and a list's items are laid out in the width the view has"
+
+[[sabotage]]
+name = "a fill takes every row it reaches into"
+file = "src/render/cell_paint.cpp"
+find = "\t             thin_y ? 1 : qMax(1, qRound(m.bottom() / ch) - t));"
+into = "\t             thin_y ? 1 : qMax(1, int(std::ceil(m.bottom() / ch)) - t));"
+count = 1
+check = "a marked piece of a line is marked on its own row"
