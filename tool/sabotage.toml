@@ -2821,8 +2821,8 @@ check = "and the focus is back in the widget F10 took it from"
 # columns of the window behind it and its title is drawn nowhere. 8.216.
 name = "a modal is drawn with no box around it"
 file = "src/runtime/compositor.cpp"
-find = "\t\tframe_layer(out, QRect(at.x() / cw, at.y() / ch,"
-into = "\t\tif (false) frame_layer(out, QRect(at.x() / cw, at.y() / ch,"
+find = "\t\tframe_layer(out, cells_at(w, at), w->windowTitle());"
+into = "\t\tif (false) frame_layer(out, cells_at(w, at), w->windowTitle());"
 count = 1
 check = "a modal gets a box with its title in the top rule"
 
