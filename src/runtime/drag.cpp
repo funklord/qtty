@@ -109,7 +109,10 @@ QPoint between_rows(const QWidget *target, const QPoint &p) {
 	const QModelIndex from = view->currentIndex();
 	const bool down = view == g_live->drag->source() && from.isValid()
 	    && view->visualRect(from).top() < row.top();
-	return QPoint(p.x(), down ? row.bottom() : row.top());
+	// In the item's own columns: to Qt 5 a tree's indent is no part of it, and
+	// what was dropped there went to the end of the tree.
+	return QPoint(qBound(row.left(), p.x(), row.right()),
+	              down ? row.bottom() : row.top());
 }
 
 } // namespace

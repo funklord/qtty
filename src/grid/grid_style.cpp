@@ -42,6 +42,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMdiSubWindow>
+#include <QtMath>
 #include <QToolButton>
 #include <QToolBar>
 #include <QWidget>
