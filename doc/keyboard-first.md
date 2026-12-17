@@ -243,7 +243,7 @@ a third spelling**, which is the other half of practice 10.
 | `◂` | a previous -- a calendar's month back, a left-arrow tool button |
 | `◂ ▸ ▴ + ∷ ≡` | the file dialog's buttons: back, forward, the folder above, a new folder, names alone, names with details |
 | `[►][‖][■][«][»][_][□][▫][↻]` | a button with one of Qt's own pictures on it and no words: play, pause, stop, back, on, minimise, maximise, restore, reload |
-| a box with a class name in it | a widget whose content is out of reach -- a `QGraphicsView`, a web view |
+| a box with a class name in it | a widget whose content is out of reach -- a `QVideoWidget`, a web view |
 | `▒` | a bar whose length is unknown, or something too small to draw a box around |
 
 **Two of these are near neighbours on purpose and one is a trap worth
@@ -2539,6 +2539,9 @@ standard one draws. These are for one whose content is its own:
 | **cells** -- a terminal, a hex view, a board | inherit `Qtty::ICellPainted` and implement `paint_cells(CellBuffer &, const QRect &cells)` | you are handed the frame and your own rectangle in it, and you write glyphs and attributes straight in |
 | **pixels** -- a plot, a meter, a still | inherit `Qtty::PixelSurface` and paint with `QPainter` as you always would | a picture on a terminal that shows them, with your cell geometry and at the terminal's own resolution; painted in cells on one that does not |
 | **raster frames** -- an emulator's screen, a remote desktop, a video | inherit `Qtty::RasterWidget` and paint with `QPainter` as you always would | a picture where the terminal shows them; elsewhere the best of half blocks, quadrants, braille, shades and an ASCII ramp, dithered into the terminal's palette (*Showing frames*, below) |
+
+A `QGraphicsView` needs nothing from you: its scene is shown the way a
+`PixelSurface` is, and dragging an item works with the mouse.
 
 Both are inert in a GUI build: `PixelSurface` is an ordinary `QWidget`
 there and `paint_cells()` is never called, so the same class serves

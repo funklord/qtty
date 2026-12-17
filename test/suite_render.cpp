@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <functional>
 #include "page_table.h"
+#include "out_of_reach.h"
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -1986,7 +1987,7 @@ int suite_render(bool record) {
 
 		// design.md section 8.4's Unsupported tier: "renders a labelled
 		// placeholder box". It promised one and nothing drew it -- measured,
-		// a QGraphicsView came out as 42 glyphs, every one its own empty
+		// a framed one came out as 42 glyphs, every one its own empty
 		// QFrame border, which is what any framed widget with no content
 		// draws. An unsupported widget was indistinguishable from a bug,
 		// which is the one thing a placeholder exists to prevent.
@@ -1995,10 +1996,8 @@ int suite_render(bool record) {
 		// old behaviour already looked like, so a check on the frame would
 		// pass against the defect.
 		{
-			QGraphicsView v;
-			auto *sc = new QGraphicsScene(&v);
-			sc->addText(QStringLiteral("SCENETEXT"));
-			v.setScene(sc);
+			QVideoWidget v;
+			new QLabel(QStringLiteral("CHILDTEXT"), &v);
 			v.setAttribute(Qt::WA_DontShowOnScreen);
 			v.resize(GridMetrics::cells(22, 5));
 			v.show();
@@ -2008,16 +2007,17 @@ int suite_render(bool record) {
 			const QString frame = b.to_text();
 			printf("info: an unsupported widget renders [%s]\n",
 			       qPrintable(frame.simplified().left(46)));
-			if (frame.contains(QStringLiteral("QGraphicsView")))
+			if (frame.contains(QStringLiteral("QVideoWidget")))
 				printf("PASS: an unsupported widget says what it is\n");
 			else {
 				printf("FAIL: an unsupported widget says what it is\n");
 				++r;
 			}
-			// And its content does NOT leak through. A scene item drawing
+			// And its content does NOT leak through, nor a child's. Either
 			// over the label is what the first version did, and it made the
 			// box say something other than the truth.
-			if (!frame.contains(QStringLiteral("SCENETEXT")))
+			if (!frame.contains(QStringLiteral("FILMTEXT"))
+			    && !frame.contains(QStringLiteral("CHILDTEXT")))
 				printf("PASS: and its contents do not draw over the box\n");
 			else {
 				printf("FAIL: and its contents do not draw over the box\n");
@@ -2039,9 +2039,7 @@ int suite_render(bool record) {
 			// worse than nothing in one way: a stray corner reads as a
 			// drawing fault in whatever is around it, where a shade block
 			// reads as "something is here that qtty cannot draw".
-			QGraphicsView tiny;
-			tiny.setScene(new QGraphicsScene(&tiny));
-			tiny.setFrameStyle(QFrame::NoFrame);
+			QVideoWidget tiny;
 			tiny.setAttribute(Qt::WA_DontShowOnScreen);
 			tiny.resize(GridMetrics::cells(1, 1));
 			tiny.show();

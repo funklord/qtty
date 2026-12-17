@@ -17114,5 +17114,67 @@ int suite_router() {
 		QCoreApplication::processEvents();
 	}
 
+	// ---- a graphics view: its scene is seen, and can be taken hold of ----
+	//
+	// A labelled box until 2026-12-17. A picture where the terminal shows
+	// them, cells where it does not, and the mouse as everywhere else.
+	{
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		const bool pictures = Qtty::pixel_surfaces();
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(GridMetrics::cells(24, 10));
+		auto *scene = new QGraphicsScene(0, 0, 20 * cw, 6 * ch, &win);
+		auto *item = scene->addRect(0, 0, 4 * cw, 2 * ch, Qt::NoPen,
+		                            QColor(200, 40, 40));
+		item->setFlag(QGraphicsItem::ItemIsMovable);
+		scene->addSimpleText(QStringLiteral("node"))->setPos(10 * cw, ch);
+		auto *view = new QGraphicsView(scene, &win);
+		view->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+		view->setGeometry(0, ch, 24 * cw, 9 * ch);
+		win.show();
+		QCoreApplication::processEvents();
+
+		Qtty::set_pixel_surfaces(true);
+		Qtty::CellBuffer f(24, 10);
+		QVector<Qtty::CellImage> images;
+		Qtty::render_once(win, f, &images);
+		const QRect port(1, 2, 22, 7);
+		const QImage shown = images.isEmpty() ? QImage()
+		                                      : images.first().pixmap.toImage();
+		CHECK(images.size() == 1 && images.first().cell_rect == port
+		      && shown.pixelColor(shown.width() / 22 * 2, shown.height() / 7)
+		         == QColor(200, 40, 40)
+		      && f.at(0, 1).ch == QStringLiteral("\u250c"),
+		      "a graphics view's scene is a picture inside the view's frame");
+
+		Qtty::set_pixel_surfaces(false);
+		images.clear();
+		Qtty::render_once(win, f, &images);
+		CHECK(images.isEmpty() && f.to_text().contains(QStringLiteral("node"))
+		      && !f.to_text().contains(QStringLiteral("QGraphicsView"))
+		      && f.at(2, 2).bg == Qtty::Color::rgb(qRgb(200, 40, 40)),
+		      "and is painted in cells where there are no pictures, its text"
+		      " as text");
+
+		InputRouter r(&win);
+		MouseEvent e;
+		e.button = 1;
+		e.cell = QPoint(2, 2);
+		e.press = true;
+		r.on_mouse(e);
+		e.press = false;
+		e.motion = true;
+		e.cell = QPoint(8, 5);
+		r.on_mouse(e);
+		e.motion = false;
+		e.release = true;
+		r.on_mouse(e);
+		CHECK(qAbs(item->pos().x() - 6 * cw) <= 1
+		      && qAbs(item->pos().y() - 3 * ch) <= 1,
+		      "and an item in it is dragged by the mouse, cell for cell");
+		Qtty::set_pixel_surfaces(pictures);
+	}
+
 	return fails;
 }

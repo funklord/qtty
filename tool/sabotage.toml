@@ -11580,3 +11580,19 @@ find = "\t\tw->setAutoFillBackground(false);"
 into = "\t\t;"
 count = 1
 check = "a narrow calendar names its days apart"
+
+[[sabotage]]
+name = "a graphics view's scene is drawn in cells where pictures are shown"
+file = "src/render/cell_paint.cpp"
+find = "\t\tif (scene && s_pixel_surfaces)"
+into = "\t\tif (false)"
+count = 1
+check = "a graphics view's scene is a picture inside the view's frame"
+
+[[sabotage]]
+name = "a graphics view is out of reach again"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\"QOpenGLWidget\", \"QQuickWidget\", \"QWebEngineView\", \"QVideoWidget\","
+into = "\t\t\"QGraphicsView\", \"QOpenGLWidget\", \"QQuickWidget\", \"QWebEngineView\", \"QVideoWidget\","
+count = 1
+check = "and is painted in cells where there are no pictures"

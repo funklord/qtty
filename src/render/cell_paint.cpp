@@ -26,6 +26,7 @@
 #include <QPainterPath>
 #include <QFontMetricsF>
 #include <QLCDNumber>
+#include <QGraphicsView>
 #include <QTableView>
 #include <QToolButton>
 #include <QLineEdit>
@@ -90,8 +91,8 @@ CellPaintDevice::~CellPaintDevice() { s_active = outer_; delete eng_; }
 // ActiveQt is Windows-only; it is a real QWidget there, so it stays.
 static const char *unsupported_class(const QObject *o) {
 	static const char *const names[] = {
-		"QGraphicsView", "QOpenGLWidget", "QQuickWidget",
-		"QWebEngineView", "QVideoWidget", "QAxWidget",
+		"QOpenGLWidget", "QQuickWidget", "QWebEngineView", "QVideoWidget",
+		"QAxWidget",
 	};
 	for (const QMetaObject *m = o->metaObject(); m; m = m->superClass())
 		for (const char *n : names)
@@ -462,6 +463,24 @@ public:
 			raster->paint_terminal(dev, how);
 			return true;                           // consumed
 		}
+		// A GRAPHICS VIEW'S SCENE IS PIXELS, and is shown as a PixelSurface
+		// is: a picture where the terminal has them, and painted in cells
+		// where it has not. The viewport alone, which is where the scene is;
+		// the view's frame and its scroll bars are widgets like any others.
+		// A scene in an OpenGL viewport is still out of reach.
+		//
+		// It was a labelled box until pictures were good enough to carry
+		// one (design.md 8.4's Unsupported row): nine of the sixty-four
+		// examples Qt ships showed nothing else.
+		const auto *view = qobject_cast<const QGraphicsView *>(w->parentWidget());
+		const bool scene = view && view->viewport() == w;
+		if (scene && s_pixel_surfaces)
+			return harvesting_ ? false : harvest(w, dev);
+		// Not delivered from here, as a plot is below: the viewport's own
+		// event() paints nothing, the view painting from a filter on it. So
+		// what is true of a drawing's fills ends with the next widget.
+		static_cast<CellPaintEngine *>(dev->paintEngine())->set_fine_fills(scene);
+		if (scene) return false;
 		if (auto *plot = s_pixel_surfaces
 		        ? nullptr : dynamic_cast<PixelSurface *>(o)) {
 			// Delivered here, as draw_lcd() delivers one and for its

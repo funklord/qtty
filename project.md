@@ -85,10 +85,10 @@ about them is struck).
 See section 8a, which carries what the session of 2026-11-13 and 11-18
 knew** -- two rendering defects closed (a
 frame's cached insets, and the contract that said one event filter where
-there are seven), the sabotage spec at 871 entries, what a full sweep
+there are seven), the sabotage spec at 1065 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2807 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
+2821 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -1240,6 +1240,7 @@ Owned by the copyright holder:
 | **Hover: should a control light up under the pointer?** The state is now reachable -- `InputRouter` sends Enter and Leave, so `underMouse()` answers and `State_MouseOver` will arrive on options for the first time -- and nothing renders it. Qt itself marks widgets as wanting it: `WA_Hover` was already set on a push button while the hover could never come. Whether a terminal control should respond to a pointer merely passing over is a question about what a TUI is, not a defect. **Both halves are asserted since 8.75** -- the hover arrives, and the render is byte-identical with the pointer on the control and off it | §7.2 |
 | **~~Which direction is safe on a grid -- drawing a little more than allowed, or a little less?~~ CLOSED 2026-11-02: it is not a question about direction.** Both comments serve one rule -- **never lose what the application drew, and never invent what it did not** -- and "more" and "less" are its answers on opposite sides. A clip erring outward admits a cell the clip only partly covers, keeping cells the application DREW IN; a fill erring outward colours cells it drew NOTHING in. Both comments now say which rule they are an instance of. §8.656 | §8.656 |
 | **~~Should Channel A's fill walk whichever axis a shape is long in?~~ CLOSED 2026-11-02, and the question answered itself: NO.** The fill did not need to walk the other axis, it needed to stop asking one sample line per row what the whole row contains. It asks for coverage at every PIXEL row now, and a thickness-by-slope sweep that was short in nine of twelve cases against an independent raster render is exact in all twelve. The row's own estimate -- "a rasteriser rather than a guard, a cost nobody has asked for" -- was right that it is per-pixel work and wrong that the cost is prohibitive: measured, 0.66 ms for a 60x20 chart of 60 points, 4 per cent of a 16 ms frame. §8.654 | §8.654 |
+| **design.md 8.4 lists `QGraphicsView` as Unsupported, and it is drawn since 8.836.** The row is the design's own declaration and not a measurement, so the standing permission does not cover it. Guess: move it to Generic, with the OpenGL viewport left under Unsupported. | 8.836 |
 | **Two frames nested with no layout margin draw two rules in adjacent columns.** Faithful to the widget tree -- in pixels they are 1px lines 1px apart -- and on a grid they read as two rules. Merging is not a paint-time trick: the edges are in DIFFERENT cells because the inner rect is one cell inside the outer. Three options with their costs are recorded; the cheapest is to suppress a rule whose neighbour already holds one, which cannot tell nesting from two adjacent framed widgets. Reported by fuzzypickles, and reached again by a QScrollArea | 8.25, 8.26, 8.27 |
 | **~~A read-only line edit is not marked.~~ It is, and has been since the caret-or-mark rule; the row outlived its measurement.** 8.33 measured it rendering identically to an editable one and that was true then. Re-measured 2026-09-21 through a compositor, which is what has the caret: a focused read-only field has its BRACKETS reversed and shows no caret, while a focused editable one reverses only its selected text and shows one. The brackets are the difference, and a caretless editor gets the mark precisely because it gets no caret -- so the vocabulary this row said was needed was never needed, the rule already had it. Checked both ways now, so it cannot reopen quietly | 8.33, 8.303 |
 | **~~A tab's mnemonic does nothing.~~ ~~It works with the conventions on (8.67); what is left is the DEFAULT.~~ The MARK is drawn now, 8.493, on the holder's instruction**: under the conventions the letter is underlined, because that is when `Alt` and it reach the tab -- which is this row's own rule rather than a change to it. The default with the conventions OFF is untouched and still binds nothing. Original row: `Alt+S` on a tab labelled "&Second" does not switch to it: the router matches Alt against ACTION text and a tab is not an action. It is therefore left unmarked, on the rule that underlining a key that does nothing is worse than leaving it bare. Whether a terminal should switch tabs by mnemonic at all is the question -- the marking follows the answer | 8.37 |
@@ -64997,3 +64998,15 @@ reported by anything:
   block at each end of the month, and its days "S..." twice; a tall current
   item was underlined on every row; the mark that clears a field stood on the
   field's bracket where a cell is 16 pixels wide, as tmux reports it.
+
+### 8.836 A graphics view shows its scene (2026-12-17)
+
+`QGraphicsView` was in design.md 8.4's Unsupported row and drew a labelled box.
+Nine of the 64 examples in 8.834 are one. Everything it needs had been built
+for other things: its viewport is harvested as a `PixelSurface` is (8.800) and
+placed as a picture, and where a terminal has none the scene is painted in
+cells, text as text. The frame and scroll bars are widgets and stay so. The
+mouse needed nothing: dragging an item works, and is checked through the
+router. A scene in an OpenGL viewport is still out of reach.
+
+design.md 8.4's table still names it under Unsupported; whose move that is, 0b.

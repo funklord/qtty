@@ -2,6 +2,7 @@
 // the widgets_gallery snapshot.
 #include <qtty/qtty.h>
 #include "logged.h"
+#include "out_of_reach.h"
 #include <qtty/delegate.h>
 #include "src/core/bidi.h"
 #include "src/runtime/terminal_owner.h"
@@ -2589,7 +2590,7 @@ int suite_widgets() {
 				{ "Qt's own pictures on buttons",
 				  "[\u25BA][\u2016][\u25A0][\u00AB][\u00BB][_][\u25A1][\u25AB][\u21BB]",
 				  31, 30 },
-				{ "a widget out of reach",    "QGraphicsView", 22, 22 },
+				{ "a widget out of reach",    "QVideoWidget", 22, 22 },
 				// The shaded cell, the one row of the table that is not a
 				// control's own mark. It used to stand for a picture too
 				// small to place, and that rule has moved to the backend --
@@ -2797,7 +2798,7 @@ int suite_widgets() {
 					return d;
 				}
 				case 22:
-					return new QGraphicsView;
+					return new QVideoWidget;
 				case 23: {
 					auto *pb = new QProgressBar;
 					pb->setRange(0, 0);           // indeterminate
@@ -2824,7 +2825,7 @@ int suite_widgets() {
 				              || qobject_cast<QScrollBar *>(w)
 				              || qobject_cast<QDockWidget *>(w)
 				              || qobject_cast<QMainWindow *>(w)
-				              || qobject_cast<QGraphicsView *>(w) ? 6 : 1;
+				              || qobject_cast<QVideoWidget *>(w) ? 6 : 1;
 				w->setFixedSize(cw * row.cols, ch * high);
 				show(*w, row.cols, high);
 				CellBuffer b(row.cols + 2, high + 1);
