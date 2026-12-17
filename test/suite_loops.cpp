@@ -1300,6 +1300,48 @@ int suite_loops() {
 		      " platform to drag with");
 	}
 
+	// ---- a target that answers the enter and nothing else ----------------
+	//
+	// Which is enough on a desktop, and how Qt's own examples are written.
+	{
+		struct Target : QWidget {
+			int drops = 0;
+			using QWidget::QWidget;
+			void dragEnterEvent(QDragEnterEvent *e) override {
+				e->setDropAction(Qt::MoveAction);
+				e->accept();
+			}
+			void dropEvent(QDropEvent *e) override {
+				++drops;
+				e->setDropAction(Qt::MoveAction);
+				e->accept();
+			}
+		};
+		Target t;
+		t.setAttribute(Qt::WA_DontShowOnScreen);
+		t.setAcceptDrops(true);
+		t.resize(GridMetrics::cells(12, 4));
+		t.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&t);
+		auto *drag = new QDrag(&t);
+		auto *mime = new QMimeData;
+		mime->setText(QStringLiteral("word"));
+		drag->setMimeData(mime);
+		QTimer::singleShot(0, [&] {
+			r.on_mouse({QPoint(2, 0), 1, false, false, true, 0});
+			r.on_mouse({QPoint(4, 1), 1, false, false, true, 0});
+			r.on_mouse({QPoint(6, 2), 1, false, false, true, 0});
+			r.on_mouse({QPoint(6, 2), 1, false, true, false, 0});
+		});
+		const Qt::DropAction did = Qtty::exec_drag(drag,
+		                                           Qt::CopyAction | Qt::MoveAction);
+		QCoreApplication::processEvents();
+		CHECK(t.drops == 1 && did == Qt::MoveAction,
+		      "a target that accepts a drag as it enters is given the drop,"
+		      " whether or not it answers the moves");
+	}
+
 	set_keyboard_conventions(had_conventions);
 	return fails;
 }

@@ -11652,3 +11652,11 @@ find = "\treturn QPoint(p.x(), down ? row.bottom() : row.top());"
 into = "\treturn p;"
 count = 1
 check = "and an item dropped on a row one cell high goes after it"
+
+[[sabotage]]
+name = "a drag has to be accepted again at every move"
+file = "src/runtime/drag.cpp"
+find = "\tif (g_live->over_accepts) {\n\t\tmove.setDropAction(g_live->preferred);"
+into = "\tif (false) {\n\t\tmove.setDropAction(g_live->preferred);"
+count = 1
+check = "a target that accepts a drag as it enters is given the drop"

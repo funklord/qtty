@@ -181,6 +181,14 @@ void drag_move_to(QWidget *under, const QPoint &local, const QPoint &screen)
 	const QPoint p = between_rows(target, under->mapTo(target, local));
 	QDragMoveEvent move(p, g_live->supported, g_live->mime,
 	                    Qt::LeftButton, Qt::NoModifier);
+	// Accepted already where the last event was, as Qt sends it: "handling
+	// DragEnter should suffice for the application". It did not here, and a
+	// target with no dragMoveEvent of its own -- Qt's draggabletext -- was
+	// told of every move and never given the drop.
+	if (g_live->over_accepts) {
+		move.setDropAction(g_live->preferred);
+		move.accept();
+	}
 	QApplication::sendEvent(target, &move);
 	g_live->over_accepts = move.isAccepted();
 	if (g_live->over_accepts) g_live->preferred = move.dropAction();
