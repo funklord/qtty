@@ -65119,3 +65119,24 @@ press: an MDI window learns what is under the pointer as it moves, and a
 terminal reports presses and drags and no bare motion. The router sends a
 widget that tracks the mouse the move that a press implies. A
 column view's arrow was two dots on a white cell and is `▸`.
+
+### 8.845 Programs already installed, run as they are (2026-12-17)
+
+`LD_PRELOAD` puts qtty under a binary nobody rebuilt: a small object that
+defines the `QApplication` constructor and `exec()`, calls `setup()` after the
+one and `Qtty::exec()` in place of the other. Some forty of the Qt 5 and Qt 6
+programs on this machine were run so, in kitty, inside bubblewrap with no
+network, no system bus, no sound and an empty home. Most were usable at once.
+What was not, and is now:
+
+- **A widget given a style of its own** (`bar->setStyle(new QProxyStyle)`,
+  qterminal's tabs) was drawn in the desktop's pixels, since a proxy with no
+  base takes the desktop's. It keeps what it changes and has GridStyle under it.
+- **A style asked to draw where the painter had been moved to** drew where the
+  widget is. All of qps's column headings were at its left edge, on top of one
+  another. `cells_of()` follows the painter; `widget_cells()` is the widget.
+- **A faint line was a full one.** A translucent ink was mixed only over a
+  coloured cell, "because this layer does not know the terminal's ground",
+  which it has since 8.800. qps rules its rows at a tenth of the text's
+  strength, and each was struck through. Placeholder text is dim for the same
+  reason. A rule below half strength is left out where the ground is unknown.

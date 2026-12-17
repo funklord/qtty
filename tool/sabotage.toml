@@ -11764,3 +11764,35 @@ find = "\t\tif (alive && m.press && target->hasMouseTracking()"
 into = "\t\tif (false && alive && m.press && target->hasMouseTracking()"
 count = 1
 check = "and a press on the mark that closes it does"
+
+[[sabotage]]
+name = "a widget's own proxy style keeps the desktop's under it"
+file = "src/runtime/application.cpp"
+find = "\t\tif (auto *const proxy = qobject_cast<QProxyStyle *>(own)) {"
+into = "\t\tif (auto *const proxy = qobject_cast<QProxyStyle *>(own); proxy && w) {\n\t\t\trewrapping_ = false;\n\t\t\treturn;\n\t\t} else if (proxy) {"
+count = 1
+check = "a widget given a proxy style of its own is drawn in cells"
+
+[[sabotage]]
+name = "a style draws where the widget is, whatever the painter says"
+file = "src/cell_geometry.h"
+find = "widget_cells(p->transform().mapRect(r), p, dev, w);"
+into = "widget_cells(r, p, dev, w);"
+count = 1
+check = "what a style draws goes where the painter has been moved to"
+
+[[sabotage]]
+name = "an ink is not mixed with the terminal's own ground"
+file = "src/render/cell_paint.cpp"
+find = "\tif (!over || !under) return ink;\n"
+into = "\tif (!over || !under || ground.kind() != Color::Rgb) return ink;\n"
+count = 1
+check = "a line at a tenth of its strength is faint on the terminal's"
+
+[[sabotage]]
+name = "a faint rule is drawn whole where it cannot be mixed"
+file = "src/render/cell_paint.cpp"
+find = "\treturn alpha * 2 < 255 && (!seen_as(ink, true)"
+into = "\treturn false && alpha * 2 < 255 && (!seen_as(ink, true)"
+count = 1
+check = "and is left out where the terminal has not said what that is"

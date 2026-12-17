@@ -1006,6 +1006,7 @@ bool CellPaintEngine::end() { dev_ = nullptr; return true; }
 // the text, stroke and fill paths all need them and all come first.
 static QColor brush_colour(const QBrush &b);
 static Color ink_over(Color ink, int alpha, const Color &ground);
+static bool too_faint(const Color &ink, int alpha, const Color &ground);
 
 void CellPaintEngine::updateState(const QPaintEngineState &s) {
 	if (s.state() & DirtyPen)       pen_ = s.pen();
@@ -2379,21 +2380,43 @@ static QColor brush_colour(const QBrush &b) {
 	              int(al / total));
 }
 
+// What a cell's colour is in rgb, the terminal's own where it has said (OSC 10
+// and 11), and nothing where it has not or where the colour is one of its
+// palette's.
+static std::optional<QRgb> seen_as(const Color &c, bool ink) {
+	if (c.kind() == Color::Rgb) return c.value();
+	if (c.kind() != Color::Default) return std::nullopt;
+	const Capabilities can = capabilities();
+	const QColor own = ink ? can.foreground : can.background;
+	if (!(ink ? can.foreground_known : can.background_known) || !own.isValid())
+		return std::nullopt;
+	return own.rgb();
+}
+
 // A resolved ink laid over what a cell already holds.
 //
-// The same rule a translucent FILL follows: blended where the ground is a
-// concrete colour, laid down unchanged where it is not, because this layer
-// does not know the terminal's own background and guessing it would be
-// worse than leaving the ink alone.
+// The same rule a translucent FILL follows, wash(): blended where both colours
+// are known, laid down unchanged where one is not, because guessing it would
+// be worse than leaving the ink alone. It blended over a coloured cell alone
+// until the terminal's own colours were counted as known: qps draws the line
+// under each of its rows at a tenth of the text's strength, and on the
+// terminal's ground that was a full white rule through the row.
 static Color ink_over(Color ink, int alpha, const Color &ground) {
-	if (alpha >= 255 || ink.kind() != Color::Rgb
-	 || ground.kind() != Color::Rgb) return ink;
-	const QRgb s = ink.value(), d = ground.value();
+	if (alpha >= 255) return ink;
+	const std::optional<QRgb> over = seen_as(ink, true), under = seen_as(ground, false);
+	if (!over || !under) return ink;
+	const QRgb s = *over, d = *under;
 	auto mix = [alpha](int sv, int dv) {
 		return (sv * alpha + dv * (255 - alpha)) / 255;
 	};
 	return Color::rgb(qRgb(mix(qRed(s), qRed(d)), mix(qGreen(s), qGreen(d)),
 	                       mix(qBlue(s), qBlue(d))));
+}
+
+// A faint rule that cannot be made faint is left out, by left_out()'s
+// argument: below half its strength, no rule is nearer to it than a full one.
+static bool too_faint(const Color &ink, int alpha, const Color &ground) {
+	return alpha * 2 < 255 && (!seen_as(ink, true) || !seen_as(ground, false));
 }
 
 // The pen's colour with the painter's opacity folded in, and a gradient pen
@@ -2903,7 +2926,7 @@ void CellPaintEngine::line(const QLineF &l) {
 		// measured.
 		dash_begin(span.second - span.first + 1);
 		for (int x = span.first; x <= span.second; ++x) {
-			if (!dash_step()) continue;
+			if (!dash_step() || too_faint(ink, pi.alpha(), b.at(x, y).bg)) continue;
 			if (!put_rule(x, y, ArmLeft | ArmRight, x == span.first,
 			              x == span.second, true)) continue;
 			b.at(x, y).fg = readable(ink_over(ink, pi.alpha(), b.at(x, y).bg),
@@ -2927,7 +2950,7 @@ void CellPaintEngine::line(const QLineF &l) {
 		const Color ink = line_for(qRgb(pi.red(), pi.green(), pi.blue()));
 		dash_begin(span.second - span.first + 1);
 		for (int y = span.first; y <= span.second; ++y) {
-			if (!dash_step()) continue;
+			if (!dash_step() || too_faint(ink, pi.alpha(), b.at(x, y).bg)) continue;
 			if (!put_rule(x, y, ArmUp | ArmDown, y == span.first,
 			              y == span.second, false)) continue;
 			b.at(x, y).fg = readable(ink_over(ink, pi.alpha(), b.at(x, y).bg),

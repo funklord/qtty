@@ -562,10 +562,20 @@ inline QRect cells_of_rect(const QRect &r, const QWidget *m, const QPoint &origi
 // combinedTransform(), so the origin comes from the widget being painted --
 // p->device() when there is one, the style's widget otherwise -- plus the
 // compositor's origin.
-inline QRect cells_of(const QRect &r, QPainter *p, CellPaintDevice *dev,
-                      const QWidget *w) {
+inline QRect widget_cells(const QRect &r, QPainter *p, CellPaintDevice *dev,
+                          const QWidget *w) {
 	const QWidget *paint_widget = dynamic_cast<QWidget *>(p->device());
 	return cells_of_rect(r, paint_widget ? paint_widget : w, dev->origin);
+}
+
+// And what a STYLE is asked to draw, which is where the painter has been moved
+// to: transform() is the caller's own translate() and nothing else. A widget
+// that draws its cells one by one moves the painter to each and draws at 0,0,
+// so all of qps's column headings were written over one another at its left
+// edge, and the last one drawn was the one to be read.
+inline QRect cells_of(const QRect &r, QPainter *p, CellPaintDevice *dev,
+                      const QWidget *w) {
+	return widget_cells(p->transform().mapRect(r), p, dev, w);
 }
 
 // text_cells() and elide_to_cells() lived here and are PUBLIC now, in

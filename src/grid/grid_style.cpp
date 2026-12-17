@@ -3176,7 +3176,7 @@ void GridStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPai
 	if (auto *dev = cell_target(p)) {
 		QRect c = cells_of(opt->rect, p, dev, w);
 		const QWidget *pw = painted_widget(p, w);
-		const CellClip bound(dev, pw ? cells_of(visible_rect(pw), p, dev, pw) : c);
+		const CellClip bound(dev, pw ? widget_cells(visible_rect(pw), p, dev, pw) : c);
 		switch (pe) {
 		case PE_IndicatorCheckBox:
 			// Three states, three glyphs. A tristate box at PartiallyChecked
@@ -3592,7 +3592,7 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 	if (auto *dev = cell_target(p)) {
 		QRect c = cells_of(opt->rect, p, dev, w);
 		const QWidget *pw = painted_widget(p, w);
-		const CellClip bound(dev, pw ? cells_of(visible_rect(pw), p, dev, pw) : c);
+		const CellClip bound(dev, pw ? widget_cells(visible_rect(pw), p, dev, pw) : c);
 		switch (ce) {
 		// A FRAME IS THE STYLE'S TO DRAW, WHATEVER SHAPE IT IS.
 		//
@@ -3631,7 +3631,7 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 			return;                                   // bevel is the label's brackets
 		case CE_PushButtonLabel:
 			if (auto *b = qstyleoption_cast<const QStyleOptionButton *>(opt)) {
-				QRect bc = w ? cells_of(w->rect(), p, dev, w) : c;
+				QRect bc = w ? widget_cells(w->rect(), p, dev, w) : c;
 				// A command link draws its own title and description after
 				// this, and asks here for a button with no words: a stray
 				// "<>" above its title. What it needs is to say it is held
@@ -4776,7 +4776,7 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 	if (auto *dev = cell_target(p)) {
 		QRect c = cells_of(opt->rect, p, dev, w);
 		const QWidget *pw = painted_widget(p, w);
-		const CellClip bound(dev, pw ? cells_of(visible_rect(pw), p, dev, pw) : c);
+		const CellClip bound(dev, pw ? widget_cells(visible_rect(pw), p, dev, pw) : c);
 		switch (cc) {
 		case CC_ScrollBar:                             // section 16 F5: self-drawn whole
 			if (auto *sb = qstyleoption_cast<const QStyleOptionSlider *>(opt)) {

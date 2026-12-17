@@ -498,6 +498,7 @@ public:
 		if ((!told && e->type() != QEvent::Create && e->type() != QEvent::Polish)
 		    || rewrapping_)
 			return QObject::eventFilter(o, e);
+		if (told || e->type() == QEvent::Polish) keep_widget(o);
 		QStyle *now = QApplication::style();
 		// dynamic_cast rather than qobject_cast: GridStyle carries no
 		// Q_OBJECT, and this tree already detects PixelSurface the same way
@@ -563,6 +564,36 @@ public:
 		return QObject::eventFilter(o, e);
 	}
 private:
+	// A STYLE GIVEN TO ONE WIDGET. `bar->setStyle(new QProxyStyle)` is how a
+	// program changes one thing about one widget -- qterminal's tabs draw
+	// the current one bold -- and a proxy with no base takes the desktop's,
+	// so that widget alone was Fusion's pixels: a tab two rows high and
+	// white. The proxy keeps what it changes and has this style under it, as
+	// it has the desktop's there. A style that is no proxy has nothing under
+	// it to replace, and the widget goes back to the application's.
+	//
+	// Behind a style sheet the widget's style cannot be reached, as above.
+	void keep_widget(QObject *o) {
+		auto *const w = qobject_cast<QWidget *>(o);
+		if (!w || !w->testAttribute(Qt::WA_SetStyle)) return;
+		QStyle *const own = w->style();
+		if (own->styleHint(kGridStyleHint) == kGridStyleAnswer
+		    || qstrcmp(own->metaObject()->className(), "QStyleSheetStyle") == 0)
+			return;
+		const QString name = Qtty::style_name(own);
+		rewrapping_ = true;
+		if (auto *const proxy = qobject_cast<QProxyStyle *>(own)) {
+			QStyle *const base = QStyleFactory::create(name);
+			proxy->setBaseStyle(new GridStyle(
+			    base ? base : QStyleFactory::create(QStringLiteral("Fusion"))));
+			w->updateGeometry();
+		} else {
+			w->setStyle(nullptr);
+		}
+		rewrapping_ = false;
+		qCDebug(lc_application, "the style %s of a %s has qtty's under it",
+		        qPrintable(name), w->metaObject()->className());
+	}
 	bool rewrapping_ = false;
 };
 } // namespace

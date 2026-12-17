@@ -12112,6 +12112,111 @@ int suite_widgets() {
 		      " block");
 	}
 
+	// ---- installed programs, run as they are (8.845) --------------------
+	{
+		// A widget with a style of its own: qterminal's tabs.
+		struct Bold : QProxyStyle {
+			mutable int asked = 0;
+			void drawControl(ControlElement e, const QStyleOption *o, QPainter *p,
+			                 const QWidget *w) const override {
+				++asked;
+				QProxyStyle::drawControl(e, o, p, w);
+			}
+		};
+		const auto drawn = [](QStyle *own) {
+			QTabBar bar;
+			if (own) { own->setParent(&bar); bar.setStyle(own); }
+			bar.addTab(QStringLiteral("one"));
+			bar.addTab(QStringLiteral("two"));
+			bar.resize(GridMetrics::cells(20, 1));
+			const int high = bar.sizeHint().height();
+			return QStringLiteral("%1:%2").arg(high)
+			    .arg(Qtty::test::snapshot_of(bar, 20, 1));
+		};
+		auto *const bold = new Bold;
+		const QPointer<QStyle> alive = bold;
+		const QString plain = drawn(nullptr);
+		QTabBar kept;
+		kept.setStyle(bold);
+		kept.addTab(QStringLiteral("one"));
+		kept.resize(GridMetrics::cells(20, 1));
+		const QString through = Qtty::test::snapshot_of(kept, 20, 1);
+		printf("info: a tab through a proxy of its own \"%s\", asked %d\n",
+		       qPrintable(through), bold->asked);
+		CHECK(through.startsWith(QStringLiteral("[one")) && bold->asked > 0,
+		      "a widget given a proxy style of its own is drawn in cells,"
+		      " through the proxy");
+		kept.setStyle(nullptr);
+		delete bold;
+		CHECK(drawn(new QProxyStyle) == plain
+		      && drawn(QStyleFactory::create(QStringLiteral("Fusion"))) == plain,
+		      "and one given a plain style measures and draws as the rest do");
+
+		// A widget that moves the painter to each of its cells and asks the
+		// style for a heading at 0,0: qps's table.
+		struct Heads : QWidget {
+			void paintEvent(QPaintEvent *) override {
+				QPainter p(this);
+				for (const char *name : { "PID", "USER" }) {
+					QStyleOptionHeader o;
+					o.initFrom(this);
+					o.rect = QRect(QPoint(0, 0), GridMetrics::cells(8, 1));
+					o.text = QString::fromLatin1(name);
+					o.orientation = Qt::Horizontal;
+					style()->drawControl(QStyle::CE_Header, &o, &p, this);
+					p.translate(8 * GridMetrics::cw(), 0);
+				}
+			}
+		} heads;
+		heads.resize(GridMetrics::cells(20, 1));
+		const QString row = Qtty::test::snapshot_of(heads, 20, 1);
+		CHECK(row.indexOf(QStringLiteral("PID")) >= 0
+		      && row.indexOf(QStringLiteral("USER"))
+		             == row.indexOf(QStringLiteral("PID")) + 8,
+		      "what a style draws goes where the painter has been moved to");
+
+		// The line under qps's rows, at a tenth of the text's strength.
+		struct Faint : QWidget {
+			void paintEvent(QPaintEvent *) override {
+				QPainter p(this);
+				p.setPen(palette().color(QPalette::Text));
+				p.setOpacity(0.1);
+				p.drawLine(0, height() - 1, width() - 1, height() - 1);
+			}
+		};
+		struct Told : NullBackend {
+			using NullBackend::NullBackend;
+			bool tells = true;
+			Capabilities capabilities() const override {
+				Capabilities c = NullBackend::capabilities();
+				c.background_known = c.foreground_known = tells;
+				c.background = QColor(0, 0, 0);
+				c.foreground = QColor(200, 200, 200);
+				return c;
+			}
+		};
+		const auto rule = [](bool tells) {
+			Told terminal(QSize(10, 1));
+			terminal.tells = tells;
+			Qtty::take_terminal(&terminal);
+			Faint w;
+			w.setAttribute(Qt::WA_DontShowOnScreen);
+			w.resize(GridMetrics::cells(10, 1));
+			w.show();
+			CellBuffer b(10, 1);
+			Qtty::render_once(w, b);
+			Qtty::release_terminal(&terminal);
+			return b.at(5, 0);
+		};
+		const Cell faint = rule(true), unknown = rule(false);
+		CHECK(faint.ch == QStringLiteral("\u2500")
+		      && faint.fg.kind() == Color::Rgb && qRed(faint.fg.value()) < 40,
+		      "a line at a tenth of its strength is faint on the terminal's"
+		      " own ground");
+		CHECK(unknown.ch == QStringLiteral(" "),
+		      "and is left out where the terminal has not said what that is");
+	}
+
 	return fails;
 }
 

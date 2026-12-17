@@ -78,7 +78,7 @@ void CellItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
 	// one, and shrinking it would move a right-aligned label the moment a
 	// scroll bar appeared.
 	const QWidget *pw = painted_widget(painter, widget);
-	const CellClip bound(dev, pw ? cells_of(visible_rect(pw), painter, dev, pw)
+	const CellClip bound(dev, pw ? widget_cells(visible_rect(pw), painter, dev, pw)
 	                             : c);
 
 	// The one place this does have to agree with the style rather than defer
