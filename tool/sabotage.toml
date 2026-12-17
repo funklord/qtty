@@ -11820,3 +11820,19 @@ find = "\t\t    || QThread::currentThread()->loopLevel() < 1) return;"
 into = "\t\t    || QThread::currentThread()->loopLevel() < 0) return;"
 count = 1
 check = "and one merely shown takes no terminal"
+
+[[sabotage]]
+name = "an empty clipboard stays a null pointer"
+file = "src/runtime/application.cpp"
+find = "\t\tif (!board->mimeData()) board->setMimeData(new QMimeData);"
+into = "\t\tif (false) board->setMimeData(new QMimeData);"
+count = 1
+check = "an empty clipboard is an empty object"
+
+[[sabotage]]
+name = "a style a program set is deleted when it is wrapped"
+file = "src/runtime/application.cpp"
+find = "\t\tnow->setParent(this);\n"
+into = "\t\tnow->setParent(qApp);\n"
+count = 1
+check = "a style a program sets is wrapped, and the object it made is"

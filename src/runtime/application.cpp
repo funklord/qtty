@@ -555,6 +555,13 @@ public:
 		rewrapping_ = true;
 		const QString name = Qtty::style_name(now);
 		QStyle *const base = QStyleFactory::create(name);
+		// The one it set is not deleted, though it no longer draws: the
+		// program may hold it, and Qt would have kept it for as long as it
+		// was the style. smplayer does, to put another base under it later,
+		// and died there. Until it sets another.
+		if (kept_) kept_->deleteLater();
+		kept_ = now;
+		now->setParent(this);
 		QApplication::setStyle(new GridStyle(
 		    base ? base : QStyleFactory::create(QStringLiteral("Fusion"))));
 		if (!sheet.isEmpty()) qApp->setStyleSheet(sheet);
@@ -596,6 +603,7 @@ private:
 		        qPrintable(name), w->metaObject()->className());
 	}
 	bool rewrapping_ = false;
+	QPointer<QStyle> kept_;
 };
 } // namespace
 
@@ -1073,6 +1081,7 @@ void setup(QApplication &app) {
 	// down and the widget paints normally.
 	install_early_dialogs(app);
 	install_cell_paint_filter(app);
+	fill_empty_clipboard();
 	set_theme(CellTheme::terminal_default());
 
 	// A link the application offers is answered rather than dropped on the
@@ -1714,6 +1723,15 @@ private:
 	}
 };
 } // namespace
+
+// An empty clipboard is an object with nothing in it on a desktop and a null
+// pointer on the offscreen platform, and programs written on the one read it
+// without asking: keditbookmarks and qlipper died as they started. Called from
+// setup(), before anything listens, so that no terminal is told of it.
+void fill_empty_clipboard() {
+	if (QClipboard *const board = QGuiApplication::clipboard())
+		if (!board->mimeData()) board->setMimeData(new QMimeData);
+}
 
 void install_early_dialogs(QApplication &app) {
 	app.installEventFilter(new EarlyDialogs(&app));

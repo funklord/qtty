@@ -6,6 +6,7 @@
 #include <qtty/delegate.h>
 #include "src/core/bidi.h"
 #include "src/runtime/terminal_owner.h"
+#include "src/runtime/early_dialog.h"
 #include "src/standard_icons.h"
 #include <QtWidgets>
 #include <QUndoStack>
@@ -12114,6 +12115,20 @@ int suite_widgets() {
 
 	// ---- installed programs, run as they are (8.845) --------------------
 	{
+		QGuiApplication::clipboard()->clear();
+		Qtty::fill_empty_clipboard();
+		CHECK(QGuiApplication::clipboard()->mimeData() != nullptr,
+		      "an empty clipboard is an empty object, as it is on a desktop");
+
+		// The program's own style object, which smplayer goes on using.
+		const QPointer<QProxyStyle> mine = new QProxyStyle;
+		QApplication::setStyle(mine);
+		{ QLabel any; any.ensurePolished(); }
+		CHECK(mine && QApplication::style() != mine
+		      && dynamic_cast<GridStyle *>(QApplication::style()),
+		      "a style a program sets is wrapped, and the object it made is"
+		      " still there");
+
 		// A widget with a style of its own: qterminal's tabs.
 		struct Bold : QProxyStyle {
 			mutable int asked = 0;

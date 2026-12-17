@@ -65159,3 +65159,16 @@ Qt hides a window it never showed and keeps it on the list of modal ones. No
 key and no press reached any other window. The four are not stamped any more,
 the offscreen platform having no screen to keep them off. The segmentation
 fault an earlier pass met at the second message box was this one too.
+
+### 8.847 What a desktop gives a program before it asks (2026-12-17)
+
+Two more ways an installed program died as it started. `keditbookmarks` and
+`qlipper` read the clipboard without asking whether there was one: an empty
+clipboard is an empty object on a desktop and a null pointer on the offscreen
+platform, so `setup()` puts an empty object there. And smplayer keeps the
+style object it gives `QApplication::setStyle()`, which was deleted when it was
+wrapped; it is kept now until the program sets another.
+
+Seen and left: fstl builds its mesh in an OpenGL widget that never gets a
+context (N4). Qt Creator, FreeCAD, Scribus and Clementine take up to a minute
+to show a window in the sandbox and are not hung.
