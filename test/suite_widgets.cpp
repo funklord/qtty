@@ -7,6 +7,7 @@
 #include "src/core/bidi.h"
 #include "src/runtime/terminal_owner.h"
 #include "src/runtime/early_dialog.h"
+#include "src/render/root_paint.h"
 #include "src/standard_icons.h"
 #include <QtWidgets>
 #include <QUndoStack>
@@ -12177,6 +12178,39 @@ int suite_widgets() {
 			CHECK(through == 0 && alone == asked,
 			      "a separator does not go through the words of a row, and is a"
 			      " line where it has one to itself");
+		}
+		// An OpenGL widget, with something to draw with and without.
+		{
+			QWidget host;
+			host.setAttribute(Qt::WA_DontShowOnScreen);
+			host.resize(GridMetrics::cells(30, 8));
+			auto *const gl = new QOpenGLWidget(&host);
+			gl->setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(30, 6)));
+			auto *const over = new QLabel(QStringLiteral("HUD"), gl);
+			over->setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(5, 1)));
+			host.show();
+			const auto drawn = [&host](int *pictures) {
+				CellBuffer b(30, 8);
+				QVector<CellImage> images;
+				Qtty::render_once(host, b, &images);
+				*pictures = images.size();
+				return b.to_text();
+			};
+			int without = 0, with = 0;
+			const QString box = drawn(&without);
+			const auto usual = Qtty::gl_picture;
+			Qtty::gl_picture = [](QWidget *w) {
+				QImage seen(w->size(), QImage::Format_RGB32);
+				seen.fill(Qt::darkGreen);
+				return seen;
+			};
+			const QString shown = drawn(&with);
+			Qtty::gl_picture = usual;
+			CHECK(without == 0 && box.contains(QStringLiteral("QOpenGLWidget")),
+			      "an OpenGL widget with no context is a labelled box");
+			CHECK(with > 0 && !shown.contains(QStringLiteral("QOpenGLWidget"))
+			      && shown.contains(QStringLiteral("HUD")),
+			      "and with one it is a picture, under what is laid over it");
 		}
 		// okular's sidebar: tabs that are an icon and a tool tip.
 		{

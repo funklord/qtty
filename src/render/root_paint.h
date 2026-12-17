@@ -14,6 +14,7 @@
 #pragma once
 #include <QImage>
 #include <QPointer>
+#include <functional>
 
 class QWidget;
 
@@ -62,5 +63,10 @@ public:
 	UnseenPaint &operator=(const UnseenPaint &) = delete;
 	static bool active();
 };
+
+// What a QOpenGLWidget shows, or a null image where it has nothing to draw
+// with; cell_paint.cpp says where that is. A variable for the suite, which has
+// no OpenGL.
+extern std::function<QImage(QWidget *)> gl_picture;
 
 } // namespace Qtty

@@ -11920,3 +11920,19 @@ find = "\t\tif (across && w->height() <= ch) {"
 into = "\t\tif (false && across && w->height() <= ch) {"
 count = 1
 check = "a separator does not go through the words of a row"
+
+[[sabotage]]
+name = "an OpenGL widget is a box whatever it shows"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\t\tif (!seen.isNull()) {"
+into = "\t\t\t\tif (false && !seen.isNull()) {"
+count = 1
+check = "and with one it is a picture, under what is laid over it"
+
+[[sabotage]]
+name = "what is laid over an OpenGL widget's picture is dropped"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\t\tif (gl_shown_.contains(p)) break;\n"
+into = ""
+count = 1
+check = "and with one it is a picture, under what is laid over it"

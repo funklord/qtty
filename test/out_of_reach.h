@@ -16,3 +16,9 @@ protected:
 		QPainter(this).drawText(rect(), Qt::AlignTop, QStringLiteral("FILMTEXT"));
 	}
 };
+
+class QOpenGLWidget : public QWidget {
+	Q_OBJECT
+public:
+	using QWidget::QWidget;
+};

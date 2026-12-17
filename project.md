@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2864 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
+2866 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65174,8 +65174,8 @@ platform, so `setup()` puts an empty object there. And smplayer keeps the
 style object it gives `QApplication::setStyle()`, which was deleted when it was
 wrapped; it is kept now until the program sets another.
 
-Seen and left: fstl builds its mesh in an OpenGL widget that never gets a
-context (N4). Qt Creator, FreeCAD, Scribus and Clementine take up to a minute
+Seen and left: fstl, which dies on Qt's offscreen platform without qtty too,
+inside Qt's own OpenGL text. Qt Creator, FreeCAD, Scribus and Clementine take up to a minute
 to show a window in the sandbox and are not hung.
 
 **A colour chosen for white paper** was drawn on the terminal's black: the dark
@@ -65216,3 +65216,19 @@ boxes two rows high (meshlab). They are the marks of 8.844 in that row.
   positions of nineteen. At the other three it had a whole row and went through
   the words in it, which is how it was found (okular, hydra). It has the row it
   stands in now, and is not drawn where that row has words, before or after it.
+
+### 8.849 An OpenGL widget is a picture where it can draw (2026-12-17)
+
+`QOpenGLWidget` was a labelled box by declaration, "a widget that draws with
+OpenGL issues no primitive this engine ever sees". It need not: it draws into a
+framebuffer of its own and hands that over, `grabFramebuffer()`, and a picture
+is what the rest of the library can already place. Measured on Qt 5 and 6: the
+offscreen platform has a context while there is an X display, so a program in a
+terminal on a desktop shows its scene, with the mouse and what is laid over it
+working; with no display the answer is a null image and the box stays.
+
+The symbol is looked up and not linked, so no program gains a module. Nothing is
+grabbed for a frame that is only composed, so a snapshot does not depend on
+whether the machine has a display. A `QGraphicsView`'s OpenGL viewport stays a
+box, the view drawing into it and not itself; so does Qt 5's `QGLWidget`, which
+answered with undrawn memory and was an empty space before (meshlab).

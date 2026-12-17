@@ -32,6 +32,7 @@
 #include <QLineEdit>
 #include <QAction>
 #include <QPaintEngine>
+#include <dlfcn.h>
 
 // A widget painted in a way the cell renderer cannot honour.
 namespace {
@@ -76,7 +77,7 @@ CellPaintDevice::~CellPaintDevice() { s_active = outer_; delete eng_; }
 //
 // By class rather than by behaviour, because 8.4 names the classes and
 // because there is nothing to detect at paint time: a widget that draws
-// with OpenGL or into a scene issues no primitive this engine ever sees. The
+// with OpenGL issues no primitive this engine ever sees. The
 // walk is up the metaObject chain so an application's own subclass of one of
 // these is recognised too, which is how they are actually used.
 //
@@ -92,13 +93,37 @@ CellPaintDevice::~CellPaintDevice() { s_active = outer_; delete eng_; }
 static const char *unsupported_class(const QObject *o) {
 	static const char *const names[] = {
 		"QOpenGLWidget", "QQuickWidget", "QWebEngineView", "QVideoWidget",
-		"QAxWidget",
+		"QAxWidget", "QGLWidget",
 	};
 	for (const QMetaObject *m = o->metaObject(); m; m = m->superClass())
 		for (const char *n : names)
 			if (qstrcmp(m->className(), n) == 0) return n;
 	return nullptr;
 }
+
+// A QOpenGLWidget DRAWS INTO A BUFFER OF ITS OWN, and hands it over on request:
+// grabFramebuffer(), public since it has existed. So it can be shown as any
+// picture is, where there is a context to draw with: the offscreen platform has
+// one while there is an X display, which a terminal on a desktop has and a
+// login over ssh has not. There the box stands, as it does in a frame that is
+// only composed, so that a snapshot is the same on every machine.
+//
+// Looked up and not linked: QtOpenGLWidgets is the program's, and one that has
+// such a widget has it loaded.
+//
+// Not a graphics view's viewport, which its view draws into and not itself.
+// And not Qt 5's older QGLWidget, whose own such method answers with memory
+// nobody has drawn in here (meshlab). That one is a box and was nothing.
+static QImage grab_gl(QWidget *w) {
+	static const auto grab = reinterpret_cast<QImage (*)(QWidget *)>(
+	    dlsym(RTLD_DEFAULT, "_ZN13QOpenGLWidget15grabFramebufferEv"));
+	if (!grab || !is_tui_active()) return QImage();
+	const auto *const view = qobject_cast<const QGraphicsView *>(w->parentWidget());
+	if (view && view->viewport() == w) return QImage();
+	return grab(w);
+}
+
+std::function<QImage(QWidget *)> gl_picture = grab_gl;
 
 // The box, and the name of what is missing from it. A frame says "something
 // belongs here" and the label says what, which together are the difference
@@ -357,6 +382,14 @@ public:
 		// that also implemented one of them would be a contradiction -- and
 		// because what it draws is exactly what must not reach Channel B.
 		if (const char *what = unsupported_class(o)) {
+			gl_shown_.remove(w);
+			if (qstrcmp(what, "QOpenGLWidget") == 0) {
+				const QImage seen = gl_picture(w);
+				if (!seen.isNull()) {
+					gl_shown_.insert(w);
+					return harvest(w, dev, 0, seen);
+				}
+			}
 			draw_placeholder(dev->buffer(),
 			                 cells_of_rect(w->rect(), w, dev->origin),
 			                 QString::fromLatin1(what));
@@ -370,6 +403,8 @@ public:
 		// would have followed. The ancestor has already said what is here.
 		for (QWidget *p = w->parentWidget(); p; p = p->parentWidget())
 			if (const char *pw = unsupported_class(p)) {
+				// Its picture is there, and what is laid over it is drawn.
+				if (gl_shown_.contains(p)) break;
 				// Drawn AGAIN, from the ancestor's rectangle, and not merely
 				// consumed. Consuming a child's paint does not stop Qt
 				// filling that child's BACKGROUND first, and the fill lands
@@ -564,6 +599,7 @@ public:
 
 private:
 	bool harvesting_ = false;
+	QSet<const QWidget *> gl_shown_;            // as a picture, when last drawn
 
 	// The digits, right-aligned the way the widget lays them out, and the
 	// frame drawn here because consuming the paint event takes Qt's with it.
@@ -663,7 +699,9 @@ private:
 	// `max_pixels`, where not 0, caps the picture's area: it is made smaller
 	// and the terminal scales it up, which is a slow link's trade
 	// (raster_widget.h's QTTY_RASTER_PIXELS).
-	bool harvest(QWidget *w, CellPaintDevice *dev, int max_pixels = 0) {
+	// `given`, where there is one, is the picture, and nothing is rendered.
+	bool harvest(QWidget *w, CellPaintDevice *dev, int max_pixels = 0,
+	             const QImage &given = QImage()) {
 		if (w->width() <= 0 || w->height() <= 0) return true;
 		// CLIPPED BY ITS ANCESTORS, which no tier below can do for it. The
 		// backend crops every placement to the GRID (section 16.3), and that
@@ -694,9 +732,13 @@ private:
 		// being what a surface did not give (8.800). The backend sends a
 		// picture drawn at the terminal's size as it came, told so by
 		// `drawn`.
-		const QSize at = capped_size(terminal_pixels(w->size()), max_pixels);
-		QImage img(at, QImage::Format_ARGB32_Premultiplied);
-		img.fill(Qt::transparent);
+		const QSize at = !given.isNull() ? given.size()
+		    : capped_size(terminal_pixels(w->size()), max_pixels);
+		QImage img = given;
+		if (img.isNull()) {
+			img = QImage(at, QImage::Format_ARGB32_Premultiplied);
+			img.fill(Qt::transparent);
+		}
 		harvesting_ = true;
 		// WA_WState_InPaintEvent is already set: Qt sets it before sending
 		// the paint event, so an event filter always sees it set. Left
@@ -708,7 +750,9 @@ private:
 		const bool painting = w->testAttribute(Qt::WA_WState_InPaintEvent);
 		if (painting) w->setAttribute(Qt::WA_WState_InPaintEvent, false);
 		const QImage root = prerendered(w, at);
-		if (!root.isNull()) {
+		if (!given.isNull()) {
+			// It is drawn already.
+		} else if (!root.isNull()) {
 			QPainter copy(&img);
 			copy.drawImage(0, 0, root);
 		} else if (at == w->size()) {
