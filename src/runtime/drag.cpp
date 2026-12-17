@@ -2,6 +2,8 @@
 // why it has to be supplied at all.
 #include "qtty/drag.h"
 
+#include "qtty/grid.h"
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QDrag>
 #include <QDragEnterEvent>
@@ -9,8 +11,10 @@
 #include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QEventLoop>
+#include <QListView>
 #include <QMimeData>
 #include <QPointer>
+#include <QTreeView>
 #include <QWidget>
 
 namespace Qtty {
@@ -77,6 +81,37 @@ QWidget *drop_target(QWidget *under)
 	return nullptr;
 }
 
+// WHERE A CELL POINTS BETWEEN TWO ROWS. A view puts a drop between two items
+// when the pointer is in the few pixels along an item's edge, and the pointer
+// here is a whole cell: in a list a row high it was always in the middle of
+// an item, and no item could be put between two others.
+//
+// So a pointer on a row means beside it, on the far side from where the drag
+// came: dragged down it goes after the row, up before it. In a tree that is
+// in the branches, left of the item; on the item itself it means into it, as
+// it does on a desktop. Not where a view replaces what it is dropped on.
+QPoint between_rows(const QWidget *target, const QPoint &p) {
+	const auto *view = qobject_cast<const QAbstractItemView *>(target->parentWidget());
+	if (!view || view->viewport() != target || view->dragDropOverwriteMode())
+		return p;
+	const auto *tree = qobject_cast<const QTreeView *>(view);
+	const auto *list = qobject_cast<const QListView *>(view);
+	if (!tree && !(list && list->viewMode() == QListView::ListMode
+	               && list->flow() == QListView::TopToBottom))
+		return p;
+	const QModelIndex at = view->indexAt(p);
+	const QRect row = view->visualRect(at);
+	if (!at.isValid() || row.height() >= 2 * GridMetrics::ch()) return p;
+	const bool rtl = view->isRightToLeft();
+	if (tree && (at.column() != 0 || (rtl ? p.x() <= row.right()
+	                                      : p.x() >= row.left())))
+		return p;
+	const QModelIndex from = view->currentIndex();
+	const bool down = view == g_live->drag->source() && from.isValid()
+	    && view->visualRect(from).top() < row.top();
+	return QPoint(p.x(), down ? row.bottom() : row.top());
+}
+
 } // namespace
 
 bool drag_active() { return g_live != nullptr; }
@@ -131,7 +166,7 @@ void drag_move_to(QWidget *under, const QPoint &local, const QPoint &screen)
 			// SEGFAULTS on Qt 5, walking off the end of a parent chain
 			// that never contains `under`. So the bug was a wrong drag
 			// coordinate on one arm and a crash on the other. 8.629.
-			const QPoint p = under->mapTo(target, local);
+			const QPoint p = between_rows(target, under->mapTo(target, local));
 			QDragEnterEvent enter(p, g_live->supported, g_live->mime,
 			                      Qt::LeftButton, Qt::NoModifier);
 			QApplication::sendEvent(target, &enter);
@@ -143,13 +178,15 @@ void drag_move_to(QWidget *under, const QPoint &local, const QPoint &screen)
 
 	if (!target) return;
 	// The same inversion as above, and the same fix: see there. 8.629.
-	const QPoint p = under->mapTo(target, local);
+	const QPoint p = between_rows(target, under->mapTo(target, local));
 	QDragMoveEvent move(p, g_live->supported, g_live->mime,
 	                    Qt::LeftButton, Qt::NoModifier);
 	QApplication::sendEvent(target, &move);
 	g_live->over_accepts = move.isAccepted();
 	if (g_live->over_accepts) g_live->preferred = move.dropAction();
 }
+
+QObject *drag_source() { return g_live && g_live->drag ? g_live->drag->source() : nullptr; }
 
 void drag_drop_at(QWidget *under, const QPoint &local, const QPoint &screen)
 {
@@ -174,7 +211,7 @@ void drag_drop_at(QWidget *under, const QPoint &local, const QPoint &screen)
 		// The third site of the inversion above, in the DROP rather than the
 		// move -- so a drop on a child of the drop area carried the wrong
 		// point on Qt 6 and crashed on Qt 5 exactly as a move did. 8.629.
-		QDropEvent drop(QPointF(under->mapTo(target, local)),
+		QDropEvent drop(QPointF(between_rows(target, under->mapTo(target, local))),
 		                g_live->supported, g_live->mime,
 		                Qt::LeftButton, Qt::NoModifier);
 		drop.setDropAction(g_live->preferred);

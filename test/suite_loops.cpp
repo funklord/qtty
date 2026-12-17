@@ -30,11 +30,13 @@
 // and the checks go red. That is the right failure for an ordering
 // dependency and is why this is a comment rather than a guard.
 #include <qtty/qtty.h>
+#include <qtty/qdrag_exec.h>
 #include "src/qt_compat.h"
 #include <qtty/drag.h>
 #include <qtty/windows.h>
 #include <QtWidgets>
 #include "src/runtime/handover.h"
+#include "src/runtime/terminal_owner.h"
 #include <QTemporaryDir>
 #include <QShortcut>
 #include <cstdio>
@@ -1226,6 +1228,76 @@ int suite_loops() {
 		      "and the text typed into it through the nested loop is what "
 		      "getText() returns");
 		GridGuard::reset();
+	}
+
+	// ---- QDrag::exec() as Qt spells it (qtty/qdrag_exec.h) ---------------
+	//
+	// Included at the top of this file, as a program does in one of its own.
+	// Through a list's own drag, which nothing but Qt's library starts and
+	// which no program can spell another way.
+	{
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		QWidget h;
+		h.setAttribute(Qt::WA_DontShowOnScreen);
+		h.resize(GridMetrics::cells(12, 6));
+		auto *list = new QListWidget(&h);
+		list->setFrameShape(QFrame::NoFrame);
+		list->setGeometry(0, 0, 12 * cw, 6 * ch);
+		list->setDragDropMode(QAbstractItemView::InternalMove);
+		for (const char *name : { "one", "two", "three", "four" })
+			list->addItem(QString::fromLatin1(name));
+		h.show();
+		QCoreApplication::processEvents();
+		const auto order = [&] {
+			QStringList names;
+			for (int i = 0; i < list->count(); ++i) names << list->item(i)->text();
+			return names.join(QLatin1Char(' '));
+		};
+		// The first item dragged to below the last.
+		const auto drag_it = [&](int from = 0, int to = 5) {
+			InputRouter r(&h);
+			int waited = 0;
+			QTimer rest;
+			rest.setInterval(5);
+			QObject::connect(&rest, &QTimer::timeout, qApp, [&] {
+				if (!Qtty::drag_active()) { ++waited; return; }
+				r.on_mouse({QPoint(2, to), 1, false, false, true, 0});
+				r.on_mouse({QPoint(2, to), 1, false, true, false, 0});
+				rest.stop();
+			});
+			rest.start();
+			r.on_mouse({QPoint(2, from), 1, true, false, false, 0});
+			r.on_mouse({QPoint(3, from), 1, false, false, true, 0});
+			r.on_mouse({QPoint(5, from), 1, false, false, true, 0});
+			if (rest.isActive())
+				r.on_mouse({QPoint(5, from), 1, false, true, false, 0});
+			rest.stop();
+			QCoreApplication::processEvents();
+		};
+		drag_it();
+		const QString without = order();
+		NullBackend terminal(QSize(12, 6));
+		Qtty::take_terminal(&terminal);
+		drag_it();
+		const QString with = order();
+		drag_it(0, 2);                         // down, onto a row: after it
+		const QString down = order();
+		drag_it(3, 1);                         // and up: before it
+		const QString up = order();
+		Qtty::release_terminal(&terminal);
+		printf("info: then \"%s\" and \"%s\"\n", qPrintable(down), qPrintable(up));
+		printf("info: a list in InternalMove: \"%s\" with no terminal, \"%s\""
+		       " with one\n", qPrintable(without), qPrintable(with));
+		CHECK(with == QStringLiteral("two three four one"),
+		      "a list reorders by its own drag on a terminal, the program"
+		      " having included qtty/qdrag_exec.h");
+		CHECK(down == QStringLiteral("three four two one")
+		      && up == QStringLiteral("three one four two"),
+		      "and an item dropped on a row one cell high goes after it on"
+		      " the way down and before it on the way up");
+		CHECK(without == QStringLiteral("one two three four"),
+		      "and with no terminal the call is Qt's, which here has no"
+		      " platform to drag with");
 	}
 
 	set_keyboard_conventions(had_conventions);

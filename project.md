@@ -85,10 +85,10 @@ about them is struck).
 See section 8a, which carries what the session of 2026-11-13 and 11-18
 knew** -- two rendering defects closed (a
 frame's cached insets, and the contract that said one event filter where
-there are seven), the sabotage spec at 1065 entries, what a full sweep
+there are seven), the sabotage spec at 1072 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2824 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
+2828 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65033,3 +65033,25 @@ wheyou" in tmux, whose cell is 16 pixels where the words had been measured on
 one of 10. Such a widget keeps its place and size in cells now: one whose
 parent has no layout, is not one of Qt's containers, and has not been moved by
 the application in answer to the new grid.
+
+### 8.840 QDrag::exec() itself, for a program that asks (2026-12-17)
+
+Section 7 says the ordinary spelling cannot be made to work from a library, and
+that holds for a library that keeps to its own names. A PROGRAM may define
+`QDrag::exec()`, and the dynamic linker then takes its definition for Qt's own
+callers as well. `qtty/qdrag_exec.h`, included in one source file, is that
+definition: `exec_drag()` where a terminal is driven, and Qt's function, found
+behind it with `dlsym`, where not. So an unmodified application needs a line
+beside the three it adds to main(), and the drags that Qt's item views start
+themselves work, which no program could spell differently.
+
+Rejected: defining it in the library, which would put a function of Qt's in
+every program that links qtty, a GUI's too, against the hygiene contract.
+
+Two things were wrong once a view could drag at all. `QDropEvent::source()` was
+null, Qt asking its own drag manager, so a list took its own item for a
+stranger's; the header answers that too, from `drag_source()`. And a drop goes
+BETWEEN two items only in the few pixels at an item's edge, where a pointer one
+cell large never is: in a row one cell high it means after the row on the way
+down and before it on the way up, and in a tree that holds left of the item,
+the item itself still meaning into it.

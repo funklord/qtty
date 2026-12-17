@@ -66,8 +66,8 @@ check = "draws top- and bottom-aligned text there too"
 [[sabotage]]
 name = "a button's label is written with no budget"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\t\t    elide_to_cells(strip_mnemonic(b->text),\n\t\t\t\t                   qMax(0, bc.width() - 2 - (menu ? 1 : 0)));"
-into = "\t\t\t\t    strip_mnemonic(b->text);"
+find = "\t\t\t\t    elide_to_cells(push_button_label(b, w),\n\t\t\t\t                   qMax(0, bc.width() - 2 - (menu ? 1 : 0)));"
+into = "\t\t\t\t    push_button_label(b, w);"
 count = 1
 check = "a button too narrow for its label keeps its closing bracket"
 
@@ -1846,8 +1846,8 @@ check = "while ElideNone truncates and marks nothing"
 # function and an unwired feature look identical. 8.139.
 name = "an item view discards the elide mode Qt gave it"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\t\t    elide_to_cells(vi->text, room, vi->textElideMode);"
-into = "\t\t\t\t    elide_to_cells(vi->text, room, Qt::ElideRight);"
+find = "\t\t\t\t    : elide_to_cells(vi->text, room, vi->textElideMode);"
+into = "\t\t\t\t    : elide_to_cells(vi->text, room, Qt::ElideRight);"
 count = 1
 check = "a tree column elides the end its view asked for"
 
@@ -11636,3 +11636,19 @@ find = "\tkeep_in_cells(placed, was_cw, was_ch);\n\t// And the windows"
 into = "\t// And the windows"
 count = 1
 check = "and what the application placed by hand is in the cells"
+
+[[sabotage]]
+name = "a drag does not say whose it is"
+file = "include/qtty/qdrag_exec.h"
+find = "\tif (Qtty::drag_active()) return Qtty::drag_source();\n"
+into = ""
+count = 1
+check = "a list reorders by its own drag on a terminal"
+
+[[sabotage]]
+name = "a pointer on a row is in the middle of it"
+file = "src/runtime/drag.cpp"
+find = "\treturn QPoint(p.x(), down ? row.bottom() : row.top());"
+into = "\treturn p;"
+count = 1
+check = "and an item dropped on a row one cell high goes after it"

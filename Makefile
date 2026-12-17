@@ -940,6 +940,7 @@ INSTALLED_HEADERS = application.h \
 	                  null_backend.h \
 	                  overlay.h \
 	                  paint.h \
+	                  qdrag_exec.h \
 	                  qtty.h \
 	                  raster_widget.h \
 	                  runtime.h \

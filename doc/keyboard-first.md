@@ -1645,7 +1645,7 @@ sizes; "drag the handle" is not available to everybody.
 `Qtty::pointer_only()` names splitter handles for exactly this reason,
 beside the buttons.
 
-**And dragging BETWEEN widgets does not happen at all.** `QDrag::exec()`
+**And dragging BETWEEN widgets does not happen by itself.** `QDrag::exec()`
 is the platform's half of drag and drop, and the offscreen platform has
 none: measured, it returns `Qt::IgnoreAction` in under a millisecond and
 no target hears a thing. Plain Qt offscreen does the same, so this is the
@@ -1658,8 +1658,15 @@ knowing, because it is not "nothing":
 
 Qt enters `startDrag()`, it returns instantly, the view falls back to
 rubber-band selection, and the reorder silently becomes a selection
-change. `Qtty::exec_drag()` in `qtty/drag.h` is the spelling that works
-here -- the library owns the pointer, so it can carry the drag Qt cannot
+change. **One line makes both work**, in one source file of your program:
+
+    #include <qtty/qdrag_exec.h>
+
+Every `QDrag::exec()` then runs on the terminal, yours and the item
+views' own, and in a GUI run goes to Qt as before. It does so by defining
+that function in your program, so it is yours to choose;
+`Qtty::exec_drag()` in `qtty/drag.h` is the same thing under a name of
+its own. The library owns the pointer, so it can carry the drag Qt cannot
 -- and it needs a release or an `Escape` to end it, which on a terminal
 means a user with no mouse needs the `Escape`. Give the reorder a
 keyboard route regardless: that is this practice.

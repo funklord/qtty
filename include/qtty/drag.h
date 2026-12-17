@@ -14,11 +14,11 @@
 // is it.
 //
 // An application calls exec_drag(drag, actions) where it would have called
-// drag->exec(actions). That is a real shortfall and is stated rather than
-// hidden: QDrag::exec() is not virtual, returns before anything can be
-// filtered, and there is no hook to make the ordinary spelling work. The
-// same shortfall as Qtty::SystemTrayIcon and for the same reason -- Qt asks
-// the platform, and the platform is a stub.
+// drag->exec(actions) -- or includes qtty/qdrag_exec.h in one of its sources
+// and changes no call, which is also what makes the drags Qt's item views
+// start by themselves work. QDrag::exec() is not virtual and returns before
+// anything can be filtered, so a library that keeps to its own names can do
+// no more than offer the two.
 #pragma once
 #include <QtGlobal>
 #include <QPoint>
@@ -43,6 +43,11 @@ Qt::DropAction exec_drag(QDrag *drag,
 // during a drag is a drag move and not a hover, and the release is a drop
 // and not a click.
 bool drag_active();
+
+// The widget the running drag was started by, as QDrag::source() has it, and
+// nullptr when there is none. QDropEvent::source() cannot say: Qt asks its own
+// drag manager, which knows of no drag. qtty/qdrag_exec.h makes it answer.
+QObject *drag_source();
 
 // The router's side of it. Not application API: these are how the mouse
 // reaches a drag, and they do nothing when no drag is up.

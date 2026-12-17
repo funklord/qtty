@@ -24,6 +24,7 @@ HEADERS += \
     ../include/qtty/overlay.h \
     ../include/qtty/tray.h \
     ../include/qtty/drag.h \
+    ../include/qtty/qdrag_exec.h \
     ../include/qtty/windows.h \
     ../include/qtty/raster_widget.h \
     ../include/qtty/keyboard.h \
