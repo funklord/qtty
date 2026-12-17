@@ -2380,6 +2380,25 @@ static QColor brush_colour(const QBrush &b) {
 	              int(al / total));
 }
 
+// See text_on().
+Color seen_on_terminal(const Color &ink) {
+	const std::optional<QRgb> ground = terminal_ground();
+	if (!ground) return ink;
+	const auto light = [](QRgb c) {
+		return (qRed(c) * 299 + qGreen(c) * 587 + qBlue(c) * 114) / 1000;
+	};
+	const int under = light(*ground);
+	const QRgb from = ink.value();
+	if (qAbs(light(from) - under) >= 56) return ink;
+	const int to = under < 128 ? 255 : 0;
+	QRgb best = from;
+	for (int part = 1; part <= 16 && qAbs(light(best) - under) < 96; ++part) {
+		const auto mix = [&](int c) { return c + (to - c) * part / 16; };
+		best = qRgb(mix(qRed(from)), mix(qGreen(from)), mix(qBlue(from)));
+	}
+	return Color::rgb(best);
+}
+
 // What a cell's colour is in rgb, the terminal's own where it has said (OSC 10
 // and 11), and nothing where it has not or where the colour is one of its
 // palette's.
@@ -2402,6 +2421,8 @@ static std::optional<QRgb> seen_as(const Color &c, bool ink) {
 // under each of its rows at a tenth of the text's strength, and on the
 // terminal's ground that was a full white rule through the row.
 static Color ink_over(Color ink, int alpha, const Color &ground) {
+	if (ink.kind() == Color::Rgb && ground.kind() == Color::Default)
+		ink = seen_on_terminal(ink);
 	if (alpha >= 255) return ink;
 	const std::optional<QRgb> over = seen_as(ink, true), under = seen_as(ground, false);
 	if (!over || !under) return ink;

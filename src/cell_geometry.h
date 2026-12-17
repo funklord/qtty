@@ -229,7 +229,18 @@ inline Color fg_for(QRgb c) { return text_style_for(c).color; }
 // not be read. Black or white, whichever is further from the ground. The
 // desktop draws its own text colour there, which is the black one under the
 // palette the ground was chosen on.
+//
+// AND THE OTHER WAY ROUND: a colour an application chose, on the ground it took
+// for granted. Dark blue keywords and dark red numbers are chosen for white
+// paper, and the paper is the terminal's here, mostly black: openscad's editor
+// and one side of kdiff3 were blue on black. Such an ink goes towards white, or
+// black on a light terminal, until it can be read, and keeps its hue. Only
+// where the terminal has said what its ground is, and never on a ground the
+// application chose as well, which is its own business.
+Color seen_on_terminal(const Color &ink);
 inline Color text_on(const Color &ink, const Color &ground) {
+	if (ink.kind() == Color::Rgb && ground.kind() == Color::Default)
+		return seen_on_terminal(ink);
 	if (ink.kind() != Color::Default || ground.kind() != Color::Rgb) return ink;
 	const QRgb v = ground.value();
 	const int light = (qRed(v) * 299 + qGreen(v) * 587 + qBlue(v) * 114) / 1000;

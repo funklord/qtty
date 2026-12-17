@@ -11836,3 +11836,19 @@ find = "\t\tnow->setParent(this);\n"
 into = "\t\tnow->setParent(qApp);\n"
 count = 1
 check = "a style a program sets is wrapped, and the object it made is"
+
+[[sabotage]]
+name = "a dark ink stays dark on a dark terminal"
+file = "src/render/cell_paint.cpp"
+find = "\tif (qAbs(light(from) - under) >= 56) return ink;"
+into = "\tif (qAbs(light(from) - under) >= 0) return ink;"
+count = 1
+check = "dark blue on the terminal's black is a blue that can be read"
+
+[[sabotage]]
+name = "an ink on the application's own ground is lifted too"
+file = "src/cell_geometry.h"
+find = "\tif (ink.kind() == Color::Rgb && ground.kind() == Color::Default)\n\t\treturn seen"
+into = "\tif (ink.kind() == Color::Rgb)\n\t\treturn seen"
+count = 1
+check = "and one that can be read already, or stands on a ground the"

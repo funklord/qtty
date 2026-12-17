@@ -12223,6 +12223,35 @@ int suite_widgets() {
 			Qtty::release_terminal(&terminal);
 			return b.at(5, 0);
 		};
+		// Colours chosen for white paper, on the terminal's black.
+		const auto written = [](const QColor &ink, const QColor &ground) {
+			Told terminal(QSize(10, 1));
+			Qtty::take_terminal(&terminal);
+			QLabel w(QStringLiteral("word"));
+			QPalette p = w.palette();
+			p.setColor(QPalette::WindowText, ink);
+			if (ground.isValid()) p.setColor(QPalette::Window, ground);
+			w.setPalette(p);
+			w.setAutoFillBackground(ground.isValid());
+			w.setAttribute(Qt::WA_DontShowOnScreen);
+			w.resize(GridMetrics::cells(10, 1));
+			w.show();
+			CellBuffer b(10, 1);
+			Qtty::render_once(w, b);
+			Qtty::release_terminal(&terminal);
+			return b.at(0, 0).fg;
+		};
+		const Color blue = written(QColor(0, 0, 127), QColor());
+		printf("info: dark blue on black is drawn #%06x, kind %d\n",
+		       blue.value() & 0xffffff, int(blue.kind()));
+		CHECK(blue.kind() == Color::Rgb && blue.luminance(true) >= 90
+		      && qBlue(blue.value()) > qRed(blue.value()) + 40,
+		      "dark blue on the terminal's black is a blue that can be read");
+		CHECK(written(QColor(255, 80, 80), QColor()) == Color::rgb(qRgb(255, 80, 80))
+		      && written(QColor(0, 0, 127), QColor(40, 40, 60))
+		             == Color::rgb(qRgb(0, 0, 127)),
+		      "and one that can be read already, or stands on a ground the"
+		      " application chose, is the application's");
 		const Cell faint = rule(true), unknown = rule(false);
 		CHECK(faint.ch == QStringLiteral("\u2500")
 		      && faint.fg.kind() == Color::Rgb && qRed(faint.fg.value()) < 40,
