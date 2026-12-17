@@ -222,6 +222,21 @@ inline TextStyle text_style_for(QRgb c) {
 }
 inline Color fg_for(QRgb c) { return text_style_for(c).color; }
 
+// TEXT NOBODY COLOURED, ON A GROUND SOMEBODY DID. The terminal's own text
+// colour was chosen for the terminal's own ground, and over an application's
+// light grey row or a style sheet's green it is light on light: rows 1 and 10
+// of Qt's spreadsheet example and the frozen column of its frozencolumn could
+// not be read. Black or white, whichever is further from the ground. The
+// desktop draws its own text colour there, which is the black one under the
+// palette the ground was chosen on.
+inline Color text_on(const Color &ink, const Color &ground) {
+	if (ink.kind() != Color::Default || ground.kind() != Color::Rgb) return ink;
+	const QRgb v = ground.value();
+	const int light = (qRed(v) * 299 + qGreen(v) * 587 + qBlue(v) * 114) / 1000;
+	return light >= 128 ? Color::rgb(qRgb(0, 0, 0))
+	                    : Color::rgb(qRgb(255, 255, 255));
+}
+
 // A STROKE colour, which needed a rule of its own and did not have one --
 // Channel B drew every rule and every diagonal in the terminal's default
 // colour, so an application's red graph line and Qt's grey frame shading
@@ -525,10 +540,17 @@ inline QRect cells_of_rect(const QRect &r, const QWidget *m, const QPoint &origi
 	// rounding the width gave the second column 8 cells from cell 8: its
 	// text ran over the third column's indent and "192.0.2.7" and "200"
 	// read as one value. The two are the same for whatever is on the grid.
+	//
+	// AND DOWN, since a frame and the viewport inside it are two rectangles
+	// that share an edge too. Rounding the height put the bottom of a frame 246
+	// pixels tall at y 357 on the row its viewport's last pixels are in, and
+	// the viewport's ground went over it: the tree of Qt's gallery example
+	// stood in a box with no bottom.
 	const int left = qRound(tl.x() / double(cw));
-	return QRect(left, qRound(tl.y() / double(ch)),
+	const int top = qRound(tl.y() / double(ch));
+	return QRect(left, top,
 	             qMax(1, qRound((tl.x() + r.width()) / double(cw)) - left),
-	             qMax(1, qRound(r.height() / double(ch))));
+	             qMax(1, qRound((tl.y() + r.height()) / double(ch)) - top));
 }
 
 // A widget-space rectangle in buffer cells. Measured F2: the redirection

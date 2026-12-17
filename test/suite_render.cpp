@@ -6346,5 +6346,57 @@ int suite_render(bool record) {
 		      "a turned rectangle is drawn turned, not as its bounding box", b);
 	}
 
+	// ---- text nobody coloured, on a ground the application did ----------
+	//
+	// Qt's spreadsheet example gives two rows a light grey ground and says
+	// nothing of their text, which came out in the terminal's light grey.
+	{
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(Qtty::GridMetrics::cells(20, 5));
+		auto *v = new QVBoxLayout(&win);
+		v->setContentsMargins(0, 0, 0, 0);
+		v->setSpacing(0);
+		auto *list = new QListWidget(&win);
+		list->setFrameShape(QFrame::NoFrame);
+		const QColor grounds[] = { QColor(192, 192, 192), QColor(20, 30, 90) };
+		for (int i = 0; i < 3; ++i) {
+			auto *item = new QListWidgetItem(QStringLiteral("row%1").arg(i), list);
+			if (i < 2) item->setBackground(grounds[i]);
+		}
+		auto *label = new QLabel(QStringLiteral("label"), &win);
+		label->setStyleSheet(QStringLiteral("background: #8ede21"));
+		v->addWidget(list);
+		v->addWidget(label);
+		win.show();
+		QCoreApplication::processEvents();
+		const auto ink_of = [](const Qtty::CellBuffer &b, const QString &word) {
+			for (int y = 0; y < b.rows(); ++y)
+				for (int x = 0; x < b.cols(); ++x)
+					if (b.at(x, y).ch == word.left(1)
+					    && b.at(x + word.size() - 1, y).ch == word.right(1))
+						return b.at(x, y).fg;
+			return Qtty::Color::indexed(99);
+		};
+		const Qtty::Color black = Qtty::Color::rgb(qRgb(0, 0, 0));
+		const Qtty::Color white = Qtty::Color::rgb(qRgb(255, 255, 255));
+		bool ok = true;
+		for (const bool delegate : { false, true }) {
+			if (delegate)
+				list->setItemDelegate(new Qtty::CellItemDelegate(list));
+			Qtty::CellBuffer b(20, 5);
+			Qtty::render_once(win, b);
+			ok = ok && ink_of(b, QStringLiteral("row0")) == black
+			        && ink_of(b, QStringLiteral("row1")) == white
+			        && ink_of(b, QStringLiteral("row2")).kind()
+			           == Qtty::Color::Default
+			        && ink_of(b, QStringLiteral("label")) == black;
+		}
+		const char *what = "text nobody coloured is black or white on a ground"
+		    " the application chose, and the terminal's own elsewhere";
+		if (ok) printf("PASS: %s\n", what);
+		else { printf("FAIL: %s\n", what); ++r; }
+	}
+
 	return r;
 }

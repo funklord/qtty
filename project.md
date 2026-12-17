@@ -64977,3 +64977,23 @@ the other half, arriving a moment later without its opener, did. The first
 half is now kept for the decoder, which joins them, so the answer is learned
 too. A slow link is where this happens, and it typed into whatever had the
 focus.
+
+### 8.835 What Qt's examples look like when they are only looked at (2026-12-17)
+
+The rest of 8.834's pass, each seen in a picture of an example and none
+reported by anything:
+
+- **Text nobody coloured, on a ground somebody did**, was the terminal's light
+  grey on spreadsheet's light grey rows and on frozencolumn's green. Such text
+  is black or white by the ground, `text_on()`, for item views, the delegate
+  and everything drawn through the engine.
+- **An empty row of a table was struck through** by its grid line, which has
+  no cell of its own between rows one cell tall.
+- **A frame two rows tall has no inside.** A spin box, a line edit or a combo
+  of that height is bracketed on the row its value is on; a label's frame is
+  not drawn. A rectangle's two vertical edges are rounded, not its top and its
+  height, so a framed view no longer loses its bottom to its own viewport.
+- A command link had a stray `<>` above its title; a calendar's bar was a
+  block at each end of the month, and its days "S..." twice; a tall current
+  item was underlined on every row; the mark that clears a field stood on the
+  field's bracket where a cell is 16 pixels wide, as tmux reports it.

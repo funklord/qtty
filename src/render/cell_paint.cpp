@@ -26,6 +26,7 @@
 #include <QPainterPath>
 #include <QFontMetricsF>
 #include <QLCDNumber>
+#include <QTableView>
 #include <QToolButton>
 #include <QLineEdit>
 #include <QAction>
@@ -429,9 +430,19 @@ public:
 					if (field && field->text().isEmpty()) return true;
 					const QRect cr = cells_of_rect(icon_button->rect(),
 					                               icon_button, dev->origin);
-					put_cell(dev->buffer(),
-					         cr.left() + cr.width() / 2,
-					         cr.top() + cr.height() / 2,
+					// Inside the field's closing bracket. Qt places the
+					// button in pixels, and on a cell of 16 its two
+					// cells are the field's last two.
+					const bool rtl = icon_button->layoutDirection()
+					                 == Qt::RightToLeft;
+					int at = cr.left() + cr.width() / 2;
+					if (field && field->hasFrame()) {
+						const QRect fr = cells_of_rect(field->rect(), field,
+						                               dev->origin);
+						at = rtl ? qMax(at, fr.left() + 1)
+						         : qMin(at, fr.right() - 1);
+					}
+					put_cell(dev->buffer(), at, cr.top() + cr.height() / 2,
 					         QStringLiteral("✕"));
 					return true;               // consumed
 				}
@@ -1455,7 +1466,8 @@ void CellPaintEngine::place_run(TextRun &run, int col, int row,
 			const Attrs had = buf.at(x, row).attrs & Attrs(Attr::Reverse);
 			// Blended per cell, so a translucent string over two different
 			// grounds reads as two colours rather than one.
-			const Color use = ink_over(run.color, run.alpha, buf.at(x, row).bg);
+			const Color under = buf.at(x, row).bg;
+			const Color use = ink_over(text_on(run.color, under), run.alpha, under);
 			buf.put_cluster(x, row, cl, use, Color(), run.attrs | had);
 		}
 		x += w;
@@ -2649,6 +2661,19 @@ static bool is_dots(const QString &ch) {
 	    && ch.at(0).unicode() <= 0x28ff;
 }
 
+// The line under a table's row where the rows are one cell tall. It has no
+// cell of its own: it was dropped whole wherever the row held a letter, and
+// struck the row through where it held none, so the empty rows of a table
+// looked crossed out.
+static bool grid_of_short_rows(const QPainter *p, double y) {
+	const auto *port = p ? dynamic_cast<const QWidget *>(p->device()) : nullptr;
+	const auto *view = port ? qobject_cast<const QTableView *>(port->parentWidget())
+	                        : nullptr;
+	if (!view || view->viewport() != port || !view->showGrid()) return false;
+	const int row = view->rowAt(int(y - p->deviceTransform().dy()));
+	return row < 0 || view->rowHeight(row) <= GridMetrics::ch();
+}
+
 void CellPaintEngine::line(const QLineF &l) {
 	// Qt::transparent drew an opaque BLACK rule, because this read
 	// pen_.color() and Color::rgb() kept bytes that are zero for it. An
@@ -2826,6 +2851,7 @@ void CellPaintEngine::line(const QLineF &l) {
 			span.second = qMin(span.second, clip->right());
 			if (span.first > span.second) return;
 		}
+		if (grid_of_short_rows(painter(), m.y1() - dev_->origin.y())) return;
 		if (!clear_run(y, span.first, span.second, true)) return;
 		const Color ink = line_for(qRgb(pi.red(), pi.green(), pi.blue()));
 		// THE PEN'S STYLE, on this road too, by the argument the weight line

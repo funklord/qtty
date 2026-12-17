@@ -38,6 +38,8 @@
 #include <QHash>
 #include <QIconEngine>
 #include <QAbstractItemView>
+#include <QCommandLinkButton>
+#include <QLabel>
 #include <QLineEdit>
 #include <QToolButton>
 #include <QToolBar>
@@ -1545,6 +1547,21 @@ static void draw_box(CellBuffer &b, const QRect &c, bool focused = false,
 	put(c.right(), c.bottom(), br);
 }
 
+// The row a one-line control's text is on. A control the application made a
+// row and a half tall -- a spin box with a minimum height of 30 -- covers two,
+// and Qt centres the text in its pixels, so which of them depends on where
+// the control sits. A box needs three rows to have one inside it: at two its
+// border went through the value, as in Qt's easing example.
+static int one_line_row(const QStyleOption *opt, QPainter *p, CellPaintDevice *dev,
+                        const QWidget *w, const QRect &c) {
+	if (c.height() != 2) return c.top() + c.height() / 2;
+	const int ch = GridMetrics::ch();
+	const QRect middle(opt->rect.left(),
+	                   opt->rect.top() + (opt->rect.height() - ch + 1) / 2,
+	                   GridMetrics::cw(), ch);
+	return qBound(c.top(), cells_of(middle, p, dev, w).top(), c.bottom());
+}
+
 GridStyle::GridStyle() : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion"))) {}
 GridStyle::GridStyle(QStyle *base) : QProxyStyle(base) {}
 
@@ -3031,6 +3048,11 @@ void GridStyle::polish(QWidget *w) {
 			tv->setShowGrid(false);
 		}
 	}
+	// A calendar's bar is filled with the highlight and its buttons clear
+	// the cells they draw in, so all that showed of it was a block at each
+	// end of the month. The buttons say what they are by themselves.
+	if (w && w->objectName() == QLatin1String("qt_calendar_navigationbar"))
+		w->setAutoFillBackground(false);
 	// A scroll bar's step in CELLS, which Qt leaves at 20 pixels against a
 	// cell of 19. See snap_scroll_steps() for the measurement; the router
 	// calls it again on a wheel, where a scroll mode changed after polish
@@ -3176,10 +3198,11 @@ void GridStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPai
 			// item view opens.
 			dev->buffer().fill(c, Cell{});
 			if (le && !le->hasFrame()) return;
-			if (c.height() >= 2) {
+			if (c.height() >= 3) {
 				draw_box(dev->buffer(), c, owns_focus(w), with_state(opt));
 				return;
 			}
+			const int row = one_line_row(opt, p, dev, w, c);
 			if (le && le->hasFrame()) {
 				// A CARET OR A MARK, NEVER NEITHER. A one-row editor shows
 				// focus with the terminal's cursor and draws nothing of its
@@ -3205,9 +3228,9 @@ void GridStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPai
 				Attrs a = with_state(opt);
 				if (focus_reaches(w) && !caret_will_mark_focus())
 					a |= Attr::Reverse;
-				dev->buffer().put_cluster(c.left(), c.top(), QStringLiteral("["),
+				dev->buffer().put_cluster(c.left(), row, QStringLiteral("["),
 				                          Color(), Color(), a);
-				dev->buffer().put_cluster(c.right(), c.top(), QStringLiteral("]"),
+				dev->buffer().put_cluster(c.right(), row, QStringLiteral("]"),
 				                          Color(), Color(), a);
 			}
 			return;
@@ -3463,6 +3486,9 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				case QFrame::Panel:
 				case QFrame::StyledPanel:
 				case QFrame::WinPanel:
+					// Nothing inside a box two rows tall, so a label's goes
+					// through its words: Qt's draggabletext example.
+					if (c.height() < 3 && qobject_cast<const QLabel *>(w)) return;
 					drawPrimitive(PE_Frame, opt, p, w);
 					return;
 				default:
@@ -3475,6 +3501,18 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 		case CE_PushButtonLabel:
 			if (auto *b = qstyleoption_cast<const QStyleOptionButton *>(opt)) {
 				QRect bc = w ? cells_of(w->rect(), p, dev, w) : c;
+				// A command link draws its own title and description after
+				// this, and asks here for a button with no words: a stray
+				// "<>" above its title. What it needs is to say it is held
+				// or has the focus, in the cells its words are put in.
+				if (qobject_cast<const QCommandLinkButton *>(w) && b->text.isEmpty()) {
+					Cell v;
+					v.attrs = with_state(opt);
+					if ((opt->state & (State_HasFocus | State_Sunken | State_On))
+					    || owns_focus(w)) v.attrs |= Attr::Reverse;
+					if (v.attrs) dev->buffer().fill(bc, v);
+					return;
+				}
 				// State_HasFocus never arrives in TUI mode (F4): router focus.
 				//
 				// Sunken and On join it, which the tool button one case down
@@ -3791,7 +3829,7 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// got nothing here and nothing from the delegate either,
 				// while the same colour on a QLabel came out -- three answers
 				// to one question in one program.
-				const Color fg = fg_for(vi->palette.color(QPalette::Text).rgba());
+				Color fg = fg_for(vi->palette.color(QPalette::Text).rgba());
 				Color bg;
 				if (vi->backgroundBrush.style() != Qt::NoBrush)
 					bg = bg_for(vi->backgroundBrush.color().rgba());
@@ -3819,12 +3857,29 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// colour is a coloured ROW, and colouring only the cells its
 				// text happens to occupy leaves a stripe the width of the
 				// label.
+				// The current item's underline is one line, under its words.
+				// On every row of a tall item it was a set of rules beside
+				// the icon, in Qt's easing example.
 				if (a || bg.kind() != Color::Default) {
 					Cell v;
-					v.attrs = a;
 					v.bg = bg;
+					v.attrs = a & ~Attrs(Attr::Underline);
 					dev->buffer().fill(c, v);
+					int under = c.top();
+					if ((vi->features & QStyleOptionViewItem::HasDecoration)
+					    && !vi->icon.isNull()
+					    && !decoration_beside(vi->decorationPosition))
+						under += qMax(1, qRound(vi->decorationSize.height()
+						                        / double(GridMetrics::ch())));
+					v.attrs = a;
+					if (a & Attr::Underline)
+						dev->buffer().fill(QRect(c.left(), qMin(under, c.bottom()),
+						                         c.width(), 1), v);
 				}
+				// On the ground the cell has now, which a style sheet or the
+				// application may have laid before the item was asked.
+				if (c.isValid() && dev->buffer().writable(c.left(), c.top()))
+					fg = text_on(fg, dev->buffer().at(c.left(), c.top()).bg);
 				// AND THE CONTENT BOX NOW EXCLUDES THE SEPARATOR CELL, where
 				// polish() took the grid over.
 				//
@@ -3953,8 +4008,13 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// this discarded: every item was elided on the right however
 				// the application had asked. A path column set to ElideLeft
 				// showed the directory and hid the filename.
-				const QString shown =
-				    elide_to_cells(vi->text, room, vi->textElideMode);
+				// A day's name in a calendar whose columns are two cells:
+				// "Su" and "Sa", where an ellipsis made both "S...".
+				const bool day = w && room < 3 && w->objectName()
+				    == QLatin1String("qt_calendar_calendarview");
+				const QString shown = day
+				    ? vi->text.left(room)
+				    : elide_to_cells(vi->text, room, vi->textElideMode);
 				// And displayAlignment, discarded the same way. A model that
 				// right-aligns a numeric column is not being decorative: it
 				// is asking for the digits to line up, which is the whole
@@ -4698,14 +4758,14 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 			}
 			break;
 		case CC_ComboBox: {
-			// A box needs two rows to have a top and a bottom, and since
+			// A box needs three rows to have a line inside it, and since
 			// sizeFromContents made a combo one cell tall it never has them.
 			// Bracket it instead, which is what CE_PushButtonLabel already
 			// does for a button and what a TUI reader expects: the control
 			// has to be visibly a control, and at one row a frame cannot say
 			// so. Before this it rendered as bare text with a marker, wearing
 			// the one-cell indent where the frame used to be.
-			const int row = c.top() + c.height() / 2;
+			const int row = one_line_row(opt, p, dev, w, c);
 			const Attrs a = with_state(opt) | focus_attrs(w);
 			CellBuffer &b = dev->buffer();
 			// The option's `frame`, read here and in subControlRect from the
@@ -4717,7 +4777,7 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 			const int edge = combo_edge_cells(opt, opt->rect.width());
 			const bool framed = edge > 0;
 			if (framed) {
-				if (c.height() >= 2) {
+				if (c.height() >= 3) {
 					draw_box(b, c, false, a);
 				} else {
 					b.put_cluster(c.left(), row, QStringLiteral("["),
@@ -4986,7 +5046,7 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 			break;
 		case CC_SpinBox: {
 			// Same as the combo above, and for the same reason.
-			const int row = c.top() + c.height() / 2;
+			const int row = one_line_row(opt, p, dev, w, c);
 			const Attrs a = with_state(opt) | focus_attrs(w);
 			CellBuffer &b = dev->buffer();
 			// The option's own two flags, read here and in subControlRect
@@ -5001,7 +5061,7 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 			const bool framed = edge != 0;
 			const bool buttons = div.arrows != 0;
 			if (framed) {
-				if (c.height() >= 2) {
+				if (c.height() >= 3) {
 					draw_box(b, c, false, a);
 				} else {
 					b.put_cluster(c.left(), row, QStringLiteral("["),

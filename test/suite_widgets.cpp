@@ -11893,6 +11893,201 @@ int suite_widgets() {
 		      " keeping Qt's own");
 	}
 
+	// A TABLE'S EMPTY ROWS ARE EMPTY. The grid line under a row one cell
+	// tall has no cell of its own, and was drawn through the rows that held
+	// nothing: Qt's frozencolumn example looked as if its blank grades had
+	// been crossed out. The rules between the columns stay.
+	{
+		QTableWidget t(3, 2);
+		t.setFrameShape(QFrame::NoFrame);
+		t.horizontalHeader()->hide();
+		t.verticalHeader()->hide();
+		t.horizontalHeader()->setDefaultSectionSize(6 * GridMetrics::cw());
+		t.setItem(1, 0, new QTableWidgetItem(QStringLiteral("ab")));
+		show(t, 14, 4);
+		CellBuffer b(14, 4);
+		render_once(t, b);
+		int across = 0, down = 0;
+		for (int y = 0; y < 3; ++y) {
+			for (int x = 0; x < 5; ++x)
+				if (b.at(x, y).ch == QStringLiteral("\u2500")) ++across;
+			if (b.at(5, y).ch == QStringLiteral("\u2502")) ++down;
+		}
+		CHECK(across == 0 && down == 3,
+		      "an empty row of a table is not struck through by its grid,"
+		      " and the columns keep their rule");
+	}
+
+	// ---- controls Qt's own examples size in pixels -----------------------
+	//
+	// Off the grid on purpose, as easing's spin boxes and draggabletext's
+	// labels are: a child placed by hand, of a height that is not rows.
+	{
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		const auto row_text = [](const CellBuffer &b, int y) {
+			return b.to_text().split(QLatin1Char('\n')).value(y);
+		};
+		// A spin box, a line edit and a combo a row and a half tall, at
+		// every offset inside a row. Without the snapping, which a minimum
+		// height or a layout inside a layout gets past.
+		Qtty::GridSnap::remove();
+		int broken = 0;
+		QString first;
+		for (int at = 0; at < ch; ++at) {
+			QWidget win;
+			auto *spin = new QSpinBox(&win);
+			spin->setValue(42);
+			auto *edit = new QLineEdit(QStringLiteral("word"), &win);
+			auto *combo = new QComboBox(&win);
+			combo->addItem(QStringLiteral("item"));
+			spin->setGeometry(0, at, 9 * cw, ch * 3 / 2);
+			edit->setGeometry(10 * cw, at, 9 * cw, ch * 3 / 2);
+			combo->setGeometry(20 * cw, at, 9 * cw, ch * 3 / 2);
+			show(win, 30, 4);
+			CellBuffer b(30, 4);
+			render_once(win, b);
+			const QString all = b.to_text();
+			bool ok = !all.contains(QStringLiteral("\u2500"))
+			       && !all.contains(QStringLiteral("\u250c"));
+			for (const char *want : { "[42", "[word", "[item" })
+				ok = ok && all.contains(QLatin1String(want));
+			for (int x : { 8, 18, 28 }) {
+				int closed = 0;
+				for (int y = 0; y < 4; ++y)
+					if (b.at(x, y).ch == QStringLiteral("]")
+					    && b.at(x - 8, y).ch == QStringLiteral("["))
+						++closed;
+				ok = ok && closed == 1;
+			}
+			if (ok) continue;
+			++broken;
+			if (first.isEmpty()) first = all;
+		}
+		if (broken)
+			printf("info: %d of %d offsets broken, the first:\n%s\n", broken, ch,
+			       qPrintable(first));
+		Qtty::GridSnap::install(*qApp);
+		Qtty::GridGuard::reset();              // off the grid on purpose
+		CHECK(broken == 0, "a control a row and a half tall has its brackets"
+		      " beside its value, wherever in a row it starts");
+
+		QWidget win;
+		auto *label = new QLabel(QStringLiteral("begin"), &win);
+		label->setFrameShape(QFrame::Panel);
+		label->setGeometry(0, 0, 9 * cw, 2 * ch);
+		auto *tall = new QLabel(QStringLiteral("tall"), &win);
+		tall->setFrameShape(QFrame::Panel);
+		tall->setGeometry(10 * cw, 0, 9 * cw, 3 * ch);
+		auto *link = new QCommandLinkButton(QStringLiteral("Title"),
+		                                    QStringLiteral("What"), &win);
+		link->setGeometry(0, 4 * ch, 18 * cw, 3 * ch);
+		show(win, 20, 8);
+		CellBuffer b(20, 8);
+		render_once(win, b);
+		const QString said = b.to_text();
+		CHECK(!row_text(b, 0).left(9).contains(QStringLiteral("\u2500"))
+		      && !row_text(b, 1).left(9).contains(QStringLiteral("\u2500"))
+		      && said.contains(QStringLiteral("begin"))
+		      && row_text(b, 0).mid(10).contains(QStringLiteral("\u2500")),
+		      "a label's frame two rows tall is not drawn through its words,"
+		      " and one with room is");
+		CHECK(said.contains(QStringLiteral("Title"))
+		      && !said.contains(QLatin1Char('<')),
+		      "a command link is its title, without an empty button above it");
+		set_focus_widget(link);
+		render_once(win, b);
+		const QPoint title = findText(b, QStringLiteral("Title"));
+		CHECK(title.x() >= 0
+		      && (b.at(title.x(), title.y()).attrs & Attr::Reverse),
+		      "and it still shows where the focus is");
+		set_focus_widget(nullptr);
+	}
+	// A FRAME AND WHAT IS IN IT ROUND TO THE SAME ROW. Qt's gallery example
+	// has a tree 246 pixels tall at y 357 on a 16-pixel cell, and its
+	// viewport's ground went over the bottom of its box.
+	{
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		int open = 0;
+		Qtty::GridSnap::remove();
+		for (int at = 0; at < ch; ++at) {
+			QWidget win;
+			auto *list = new QListWidget(&win);
+			list->setGeometry(0, at, 12 * cw, 4 * ch + 7);
+			show(win, 14, 7);
+			CellBuffer b(14, 7);
+			render_once(win, b);
+			int bottoms = 0;
+			for (int y = 0; y < 7; ++y)
+				if (b.at(0, y).ch == QStringLiteral("\u2514")
+				    && b.at(5, y).ch == QStringLiteral("\u2500")) ++bottoms;
+			if (bottoms != 1) ++open;
+		}
+		Qtty::GridSnap::install(*qApp);
+		Qtty::GridGuard::reset();              // off the grid on purpose
+		CHECK(open == 0, "a framed view has a bottom at any height and offset");
+	}
+	// The mark that empties a field stays inside its bracket on a cell as
+	// wide as Qt's button is narrow, and a tall item is underlined once.
+	{
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		QWidget win;
+		auto *edit = new QLineEdit(QStringLiteral("abc"), &win);
+		edit->setClearButtonEnabled(true);
+		edit->setGeometry(0, 0, 12 * cw, ch);
+		auto *list = new QListWidget(&win);
+		list->setFrameShape(QFrame::NoFrame);
+		list->setViewMode(QListView::IconMode);
+		list->setIconSize(QSize(4 * cw, 2 * ch));
+		QPixmap pm(4 * cw, 2 * ch);
+		pm.fill(Qt::red);
+		list->addItem(new QListWidgetItem(QIcon(pm), QStringLiteral("pic")));
+		list->setCurrentRow(0);
+		list->setGeometry(0, ch, 12 * cw, 4 * ch);
+		show(win, 14, 6);
+		for (QToolButton *button : edit->findChildren<QToolButton *>())
+			button->setGeometry(10 * cw, 0, 2 * cw, ch);
+		set_focus_widget(list);
+		CellBuffer b(14, 6);
+		render_once(win, b);
+		CHECK(b.at(10, 0).ch == QStringLiteral("\u2715")
+		      && b.at(11, 0).ch == QStringLiteral("]"),
+		      "a field's clear mark stays inside the closing bracket");
+		int lines = 0;
+		for (int y = 1; y < 6; ++y) {
+			bool under = false;
+			for (int x = 0; x < 12; ++x)
+				under = under || (b.at(x, y).attrs & Attr::Underline);
+			if (under) ++lines;
+		}
+		const QPoint name = findText(b, QStringLiteral("pic"));
+		CHECK(lines == 1 && name.x() >= 0
+		      && (b.at(name.x(), name.y()).attrs & Attr::Underline),
+		      "a current item with a picture is underlined once, at its name");
+		set_focus_widget(nullptr);
+	}
+	// A calendar three cells to a day says which day, and its bar is not a
+	// block at each end of the month.
+	{
+		QCalendarWidget cal;
+		cal.setLocale(QLocale(QLocale::English, QLocale::UnitedStates));
+		cal.setVerticalHeaderFormat(QCalendarWidget::ISOWeekNumbers);
+		show(cal, 26, 8);
+		CellBuffer b(26, 8);
+		render_once(cal, b);
+		const QString said = b.to_text();
+		int blocks = 0;
+		for (int x = 0; x < b.cols(); ++x)
+			if (b.at(x, 0).ch == QStringLiteral(" ")
+			    && (b.at(x, 0).attrs & Attr::Reverse)) ++blocks;
+		if (blocks || said.contains(QStringLiteral("\u2026")))
+			printf("info: %s\n", qPrintable(said));
+		CHECK(!said.contains(QStringLiteral("\u2026"))
+		      && said.contains(QStringLiteral("Su"))
+		      && said.contains(QStringLiteral("Sa")) && blocks == 0,
+		      "a narrow calendar names its days apart, and its bar is no"
+		      " block");
+	}
+
 	return fails;
 }
 

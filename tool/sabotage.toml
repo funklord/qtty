@@ -11468,3 +11468,115 @@ find = "\t\t\tif (j >= buf.size()) return out + buf.mid(i);\n\t\t\ti = j + 1;\n\
 into = "\t\t\tif (j >= buf.size()) break;\n\t\t\ti = j + 1;\n\t\t} else {"
 count = 1
 check = "a terminal's reply cut in two by the end of the query"
+
+[[sabotage]]
+name = "a label's text on a style sheet's ground keeps the terminal's colour"
+file = "src/render/cell_paint.cpp"
+find = "ink_over(text_on(run.color, under), run.alpha, under)"
+into = "ink_over(run.color, run.alpha, under)"
+count = 1
+check = "text nobody coloured is black or white on a ground"
+
+[[sabotage]]
+name = "an item's text on its own ground keeps the terminal's colour"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\t\tfg = text_on(fg, dev->buffer().at(c.left(), c.top()).bg);"
+into = "\t\t\t\t\t;"
+count = 1
+check = "text nobody coloured is black or white on a ground"
+
+[[sabotage]]
+name = "a delegate's text on its own ground keeps the terminal's colour"
+file = "src/widget/cell_item_delegate.cpp"
+find = "text_on(fg_for(opt.palette.color(QPalette::Text).rgba()), bg)"
+into = "fg_for(opt.palette.color(QPalette::Text).rgba())"
+count = 1
+check = "text nobody coloured is black or white on a ground"
+
+[[sabotage]]
+name = "a table's grid strikes its empty rows through"
+file = "src/render/cell_paint.cpp"
+find = "\tif (!view || view->viewport() != port || !view->showGrid()) return false;"
+into = "\treturn false;"
+count = 1
+check = "an empty row of a table is not struck through by its grid"
+
+[[sabotage]]
+name = "a one-line control's brackets go on its lower row"
+file = "src/grid/grid_style.cpp"
+find = "\treturn qBound(c.top(), cells_of(middle, p, dev, w).top(), c.bottom());"
+into = "\treturn c.bottom();"
+count = 1
+check = "a control a row and a half tall has its brackets"
+
+[[sabotage]]
+name = "a line edit two rows tall is boxed through its value"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\tif (c.height() >= 3) {\n\t\t\t\tdraw_box(dev->buffer(), c, owns_focus(w), with_state(opt));\n\t\t\t\treturn;"
+into = "\t\t\tif (c.height() >= 2) {\n\t\t\t\tdraw_box(dev->buffer(), c, owns_focus(w), with_state(opt));\n\t\t\t\treturn;"
+count = 1
+check = "a control a row and a half tall has its brackets"
+
+[[sabotage]]
+name = "a label's frame is drawn two rows tall"
+file = "src/grid/grid_style.cpp"
+find = "if (c.height() < 3 && qobject_cast<const QLabel *>(w)) return;"
+into = ";"
+count = 1
+check = "a label's frame two rows tall is not drawn through its words"
+
+[[sabotage]]
+name = "a command link gets a button's brackets"
+file = "src/grid/grid_style.cpp"
+find = "if (qobject_cast<const QCommandLinkButton *>(w) && b->text.isEmpty()) {"
+into = "if (false) {"
+count = 1
+check = "a command link is its title, without an empty button"
+
+[[sabotage]]
+name = "a command link does not show the focus"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\t\t    || owns_focus(w)) v.attrs |= Attr::Reverse;"
+into = "\t\t\t\t\t    ) v.attrs |= Attr::Reverse;"
+count = 1
+check = "and it still shows where the focus is"
+
+[[sabotage]]
+name = "a rectangle's height is rounded apart from its top"
+file = "src/cell_geometry.h"
+find = "\t             qMax(1, qRound((tl.y() + r.height()) / double(ch)) - top));"
+into = "\t             qMax(1, qRound(r.height() / double(ch))));"
+count = 1
+check = "a framed view has a bottom at any height and offset"
+
+[[sabotage]]
+name = "the clear mark takes the bracket's cell"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\t\t\t\t         : qMin(at, fr.right() - 1);"
+into = "\t\t\t\t\t\t         : at;"
+count = 1
+check = "a field's clear mark stays inside the closing bracket"
+
+[[sabotage]]
+name = "a tall item is underlined on every row"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\t\tv.attrs = a & ~Attrs(Attr::Underline);"
+into = "\t\t\t\t\tv.attrs = a;"
+count = 1
+check = "a current item with a picture is underlined once"
+
+[[sabotage]]
+name = "a narrow calendar elides its days"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\tconst bool day = w && room < 3 && w->objectName()"
+into = "\t\t\t\tconst bool day = false && w && room < 3 && w->objectName()"
+count = 1
+check = "a narrow calendar names its days apart"
+
+[[sabotage]]
+name = "a calendar's bar is filled"
+file = "src/grid/grid_style.cpp"
+find = "\t\tw->setAutoFillBackground(false);"
+into = "\t\t;"
+count = 1
+check = "a narrow calendar names its days apart"

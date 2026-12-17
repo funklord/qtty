@@ -131,10 +131,10 @@ void CellItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
 	// application palette's own, which matches a role, and the theme answers
 	// Color::Default for it under the default theme. So a plain row is still
 	// written with no colour at all.
-	const Color fg = fg_for(opt.palette.color(QPalette::Text).rgba());
 	Color bg;
 	if (opt.backgroundBrush.style() != Qt::NoBrush)
 		bg = bg_for(opt.backgroundBrush.color().rgba());
+	const Color fg = text_on(fg_for(opt.palette.color(QPalette::Text).rgba()), bg);
 
 	int row = c.top();
 	if (c.height() > 1) {
