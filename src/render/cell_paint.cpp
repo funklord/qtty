@@ -1701,6 +1701,27 @@ void CellPaintEngine::drawRects(const QRect *r, int n)  { if (segment_sink_) ret
 void CellPaintEngine::drawLines(const QLineF *l, int n) { if (segment_sink_) return; for (int i = 0; i < n; ++i) line(l[i]); }
 void CellPaintEngine::drawLines(const QLine *l, int n)  { if (segment_sink_) return; for (int i = 0; i < n; ++i) line(QLineF(l[i])); }
 
+// A POINT IS A DOT, where a curve's are. Qt's own answer for an engine that has
+// none is a rectangle a pixel square, and a rectangle's ground is a cell: one
+// red pixel was a red block, and the dotted grid of designer's form was a slab
+// with stripes in it. As wide as the pen, which is how a scatter is drawn.
+void CellPaintEngine::drawPoints(const QPointF *points, int count) {
+	if (segment_sink_) return;
+	const std::optional<QRect> clip = clip_cells();
+	if (clip && clip->isEmpty()) return;
+	for (int i = 0; i < count; ++i) {
+		const QPointF at = xf_.map(points[i]) + QPointF(dev_->origin);
+		dash_begin(0);
+		stroke_dots(at, at + QPointF(0.5, 0), clip);
+	}
+}
+
+void CellPaintEngine::drawPoints(const QPoint *points, int count) {
+	QVarLengthArray<QPointF, 256> at;
+	for (int i = 0; i < count; ++i) at.append(QPointF(points[i]));
+	drawPoints(at.constData(), int(at.size()));
+}
+
 // Whether a path is nothing but upright rectangles with no two overlapping,
 // and which. Overlapping ones are a hole or a union, which the scanline is
 // for.

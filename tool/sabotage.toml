@@ -11936,3 +11936,11 @@ find = "\t\t\t\tif (gl_shown_.contains(p)) break;\n"
 into = ""
 count = 1
 check = "and with one it is a picture, under what is laid over it"
+
+[[sabotage]]
+name = "a point fills its cell"
+file = "src/render/cell_paint.cpp"
+find = "\t\tstroke_dots(at, at + QPointF(0.5, 0), clip);"
+into = "\t\tfill_rectf(QRectF(points[i], QSizeF(GridMetrics::cw(), GridMetrics::ch())));"
+count = 1
+check = "a point is a dot in its cell and not the cell's ground"

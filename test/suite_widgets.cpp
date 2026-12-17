@@ -12179,6 +12179,31 @@ int suite_widgets() {
 			      "a separator does not go through the words of a row, and is a"
 			      " line where it has one to itself");
 		}
+		// A dotted grid, designer's, and one point of it.
+		{
+			struct Dotted : QWidget {
+				void paintEvent(QPaintEvent *) override {
+					QPainter p(this);
+					p.setPen(QColor(200, 0, 0));
+					p.drawPoint(QPointF(4 * GridMetrics::cw() + 1, 2));
+				}
+			} w;
+			w.resize(GridMetrics::cells(10, 2));
+			w.setAttribute(Qt::WA_DontShowOnScreen);
+			w.show();
+			CellBuffer b(10, 2);
+			Qtty::render_once(w, b);
+			int inked = 0, grounds = 0;
+			for (int y = 0; y < 2; ++y)
+				for (int x = 0; x < 10; ++x) {
+					inked += b.at(x, y).ch != QStringLiteral(" ");
+					grounds += b.at(x, y).bg.kind() != Color::Default;
+				}
+			CHECK(inked == 1 && grounds == 0
+			      && b.at(4, 0).ch == QString(QChar(0x2801))
+			      && b.at(4, 0).fg == Color::rgb(qRgb(200, 0, 0)),
+			      "a point is a dot in its cell and not the cell's ground");
+		}
 		// An OpenGL widget, with something to draw with and without.
 		{
 			QWidget host;

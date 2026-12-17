@@ -6027,7 +6027,8 @@ int suite_render(bool record) {
 		int coloured = 0;
 		for (int y = 0; y < c.rows(); ++y)
 			for (int x = 0; x < c.cols(); ++x)
-				if (c.at(x, y).bg.kind() != Qtty::Color::Default) ++coloured;
+				if (c.at(x, y).ch != QStringLiteral(" ")
+				    && c.at(x, y).bg.kind() == Qtty::Color::Default) ++coloured;
 		// drawRoundedRect and drawChord, the two remaining operations that
 		// appear nowhere in this tree. QPainter is expected to convert both
 		// to a path and so to the overridden drawPath -- expected is not
@@ -6070,12 +6071,11 @@ int suite_render(bool record) {
 		}
 
 		const char *dots = "three points ink the three cells they fall in"
-		    " and no others, QPaintEngine drawing each one as a pen-wide"
-		    " rectangle the fill path resolves to a single cell";
+		    " and no others, each with a dot and none with a ground";
 		if (coloured == 3
-		    && c.at(0, 0).bg.kind() != Qtty::Color::Default
-		    && c.at(3, 0).bg.kind() != Qtty::Color::Default
-		    && c.at(5, 2).bg.kind() != Qtty::Color::Default)
+		    && c.at(0, 0).ch != QStringLiteral(" ")
+		    && c.at(3, 0).ch != QStringLiteral(" ")
+		    && c.at(5, 2).ch != QStringLiteral(" "))
 			printf("PASS: %s\n", dots);
 		else {
 			printf("FAIL: %s\n", dots);

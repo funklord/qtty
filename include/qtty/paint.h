@@ -165,6 +165,8 @@ public:
 	void drawRects(const QRect *, int) override;        // integer overloads matter
 	void drawLines(const QLineF *, int) override;
 	void drawLines(const QLine *, int) override;
+	void drawPoints(const QPointF *, int) override;
+	void drawPoints(const QPoint *, int) override;
 	void drawPath(const QPainterPath &) override;
 	void drawPixmap(const QRectF &, const QPixmap &, const QRectF &) override;
 	void drawPolygon(const QPointF *, int, PolygonDrawMode) override;

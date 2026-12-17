@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2866 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
+2867 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65232,3 +65232,7 @@ grabbed for a frame that is only composed, so a snapshot does not depend on
 whether the machine has a display. A `QGraphicsView`'s OpenGL viewport stays a
 box, the view drawing into it and not itself; so does Qt 5's `QGLWidget`, which
 answered with undrawn memory and was an empty space before (meshlab).
+
+**A point was its whole cell.** `drawPoints()` falls back to rectangles a pixel
+square, whose ground is a cell's: designer's dotted form was a slab with stripes
+in it, and a scatter a patch of blocks. A point is a dot, as a curve's are.
