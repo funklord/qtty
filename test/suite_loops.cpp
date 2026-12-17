@@ -1342,6 +1342,62 @@ int suite_loops() {
 		      " whether or not it answers the moves");
 	}
 
+	// ---- a drag that leaves the widget it began in ------------------------
+	//
+	// Begun as an application begins one, inside its own mousePressEvent(),
+	// where every fixture above calls exec_drag() itself and so has no press.
+	{
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		struct Side : QWidget {
+			int drops = 0, moves = 0;
+			Qt::DropAction did = Qt::IgnoreAction;
+			using QWidget::QWidget;
+			void mousePressEvent(QMouseEvent *) override {
+				auto *drag = new QDrag(this);
+				auto *mime = new QMimeData;
+				mime->setText(QStringLiteral("icon"));
+				drag->setMimeData(mime);
+				did = Qtty::exec_drag(drag, Qt::CopyAction);
+			}
+			void mouseMoveEvent(QMouseEvent *) override { ++moves; }
+			void dragEnterEvent(QDragEnterEvent *e) override {
+				e->acceptProposedAction();
+			}
+			void dropEvent(QDropEvent *e) override {
+				++drops;
+				e->acceptProposedAction();
+			}
+		};
+		QWidget h;
+		h.setAttribute(Qt::WA_DontShowOnScreen);
+		h.resize(GridMetrics::cells(20, 4));
+		auto *from = new Side(&h), *to = new Side(&h);
+		from->setGeometry(0, 0, 9 * cw, 4 * ch);
+		to->setGeometry(10 * cw, 0, 9 * cw, 4 * ch);
+		from->setAcceptDrops(true);
+		to->setAcceptDrops(true);
+		h.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&h);
+		QTimer rest;
+		rest.setInterval(5);
+		QObject::connect(&rest, &QTimer::timeout, qApp, [&] {
+			if (!Qtty::drag_active()) return;
+			rest.stop();
+			r.on_mouse({QPoint(4, 1), 1, false, false, true, 0});
+			r.on_mouse({QPoint(13, 2), 1, false, false, true, 0});
+			r.on_mouse({QPoint(14, 2), 1, false, true, false, 0});
+		});
+		rest.start();
+		r.on_mouse({QPoint(2, 1), 1, true, false, false, 0});
+		rest.stop();
+		CHECK(to->drops == 1 && from->drops == 0 && from->did == Qt::CopyAction,
+		      "a drag begun by a press in one widget is dropped in another");
+		r.on_mouse({QPoint(13, 2), 1, false, false, true, 0});
+		CHECK(from->moves == 0, "and the source does not go on holding the mouse"
+		      " after it");
+	}
+
 	set_keyboard_conventions(had_conventions);
 	return fails;
 }

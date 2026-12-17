@@ -85,10 +85,10 @@ about them is struck).
 See section 8a, which carries what the session of 2026-11-13 and 11-18
 knew** -- two rendering defects closed (a
 frame's cached insets, and the contract that said one event filter where
-there are seven), the sabotage spec at 1073 entries, what a full sweep
+there are seven), the sabotage spec at 1075 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2829 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
+2831 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65060,4 +65060,7 @@ the item itself still meaning into it.
 sent as if nothing had been said, so a target without a `dragMoveEvent()` of
 its own, which is how Qt's draggabletext and draggableicons are written, was
 never given the drop: `exec_drag()`'s own fault since it was written, and not
-seen because every target in the suite answers the moves.
+seen because every target in the suite answers the moves. **Nor could a drag leave the widget it was
+begun in**: the press that starts one makes its widget the mouse's holder, and
+the router gave that widget every move. The fixtures called `exec_drag()` with
+no press before it, so none had a holder.

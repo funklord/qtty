@@ -3676,7 +3676,14 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 	// There is no platform here, so the router keeps it: the press records the
 	// target, motion and release go to it wherever the pointer is, and the
 	// release clears it.
-	if (!grab_.isNull() && (m.motion || m.release)) target = grab_;
+	//
+	// NOT WHILE SOMETHING IS BEING DRAGGED, which is the one gesture that is
+	// about the widget the pointer is over and not the one it began in. The
+	// press that starts a drag makes its widget the grabber, so every move
+	// was given to the source and a drag never left it: Qt's draggableicons
+	// has two frames to drag between.
+	if (!drag_active() && !grab_.isNull() && (m.motion || m.release))
+		target = grab_;
 
 	// AN EXPLICIT MOUSE GRAB, which an application asks for with
 	// grabMouse() and which this router ignored entirely -- while honouring
@@ -3832,7 +3839,10 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 		}
 		if (drag_active()) {
 			if (m.motion) drag_move_to(target, pos, screen);
-			if (m.release) drag_drop_at(target, pos, screen);
+			if (m.release) {
+				grab_ = nullptr;
+				drag_drop_at(target, pos, screen);
+			}
 			QCoreApplication::processEvents();
 			return;
 		}

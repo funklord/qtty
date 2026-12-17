@@ -11660,3 +11660,19 @@ find = "\tif (g_live->over_accepts) {\n\t\tmove.setDropAction(g_live->preferred)
 into = "\tif (false) {\n\t\tmove.setDropAction(g_live->preferred);"
 count = 1
 check = "a target that accepts a drag as it enters is given the drop"
+
+[[sabotage]]
+name = "a drag stays in the widget it began in"
+file = "src/runtime/input_router.cpp"
+find = "\tif (!drag_active() && !grab_.isNull() && (m.motion || m.release))"
+into = "\tif (!grab_.isNull() && (m.motion || m.release))"
+count = 1
+check = "a drag begun by a press in one widget is dropped in another"
+
+[[sabotage]]
+name = "a drop leaves the source holding the mouse"
+file = "src/runtime/input_router.cpp"
+find = "\t\t\t\tgrab_ = nullptr;\n\t\t\t\tdrag_drop_at(target, pos, screen);"
+into = "\t\t\t\tdrag_drop_at(target, pos, screen);"
+count = 1
+check = "and the source does not go on holding the mouse"
