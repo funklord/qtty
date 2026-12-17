@@ -65161,7 +65161,8 @@ Every window is stamped `WA_DontShowOnScreen` as it opens; Qt 6's message box,
 and its file, colour and font dialogs, clear that attribute as they close, so
 Qt hides a window it never showed and keeps it on the list of modal ones. No
 key and no press reached any other window. The four are not stamped any more,
-the offscreen platform having no screen to keep them off. The segmentation
+the offscreen platform having no screen to keep them off; nor on another, where
+they would be seen, since the stale entry is worse (the xcb arm said so). The segmentation
 fault an earlier pass met at the second message box was this one too.
 
 ### 8.847 What a desktop gives a program before it asks (2026-12-17)

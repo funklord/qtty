@@ -11635,8 +11635,8 @@ check = "a list reorders by its own drag on a terminal"
 [[sabotage]]
 name = "a pointer on a row is in the middle of it"
 file = "src/runtime/drag.cpp"
-find = "\treturn QPoint(p.x(), down ? row.bottom() : row.top());"
-into = "\treturn p;"
+find = "\t              down ? row.bottom() : row.top());"
+into = "\t              (void(down), p.y()));"
 count = 1
 check = "and an item dropped on a row one cell high goes after it"
 
@@ -11787,8 +11787,8 @@ check = "and is left out where the terminal has not said what that is"
 [[sabotage]]
 name = "a message box is stamped as any other window is"
 file = "src/runtime/input_router.cpp"
-find = "\tif (QGuiApplication::platformName() == QLatin1String(\"offscreen\")\n"
-into = "\tif (false && QGuiApplication::platformName() == QLatin1String(\"offscreen\")\n"
+find = "qobject_cast<QFontDialog *>(w))\n\t\treturn;\n"
+into = "qobject_cast<QFontDialog *>(w))\n\t\t(void)w;\n"
 count = 1
 check = "three message boxes opened and closed in turn"
 expect = "crash"

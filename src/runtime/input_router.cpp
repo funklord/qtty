@@ -545,11 +545,11 @@ static bool move_focus(QWidget *scope, bool forward);
 // press reached any other window until the box was deleted. The static
 // functions delete theirs at once, and left an entry for one that was gone; a
 // program that keeps its message box as a member was dead. The offscreen
-// platform, which prepare_environment() chooses, has no screen to map them to.
+// platform, which prepare_environment() chooses, has no screen to map them to;
+// on another they would be seen there too, which is the lesser fault.
 void stamp_offscreen(QWidget *w) {
-	if (QGuiApplication::platformName() == QLatin1String("offscreen")
-	    && (qobject_cast<QMessageBox *>(w) || qobject_cast<QFileDialog *>(w)
-	        || qobject_cast<QColorDialog *>(w) || qobject_cast<QFontDialog *>(w)))
+	if (qobject_cast<QMessageBox *>(w) || qobject_cast<QFileDialog *>(w)
+	    || qobject_cast<QColorDialog *>(w) || qobject_cast<QFontDialog *>(w))
 		return;
 	w->setAttribute(Qt::WA_DontShowOnScreen);
 }
