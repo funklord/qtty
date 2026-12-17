@@ -3500,6 +3500,17 @@ int suite_graphics() {
 		caption->hide();
 		QCoreApplication::processEvents();
 		CHECK(covered() == all, "and the picture is whole without it");
+		// A panel in the terminal's own ground: no cell of it looks drawn in
+		// but those its word is in, and all of it is over the film.
+		caption->setText(QStringLiteral("p"));
+		caption->setAutoFillBackground(true);
+		caption->setGeometry(2 * cw, 1 * ch, 9 * cw, 3 * ch);
+		caption->show();
+		QCoreApplication::processEvents();
+		CHECK(covered() == all.subtracted(QRect(2, 1, 9, 3)),
+		      "and a panel filled with the terminal's own ground covers it"
+		      " whole and not only where its letters are");
+		caption->hide();
 		Qtty::set_pixel_surfaces(pictures);
 	}
 

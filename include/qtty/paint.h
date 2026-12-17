@@ -127,12 +127,16 @@ public:
 	// appended to `placements` directly is never cut.
 	void place(const CellImage &image) const;
 	void settle_placements();
+	// These cells have been given the terminal's own ground, which looks like
+	// nothing drawn and is a panel: what is under it is covered.
+	void cleared(const QRect &cells) const;
 
 private:
 	struct Under {
 		int index = 0;                          // in `placements`
 		QRect cells;
 		QVector<Cell> was;
+		QRegion cleared;                        // since, by somebody's ground
 	};
 	mutable QVector<Under> under_;
 	CellBuffer &buf_;

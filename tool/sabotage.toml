@@ -11676,3 +11676,11 @@ find = "\t\t\t\tgrab_ = nullptr;\n\t\t\t\tdrag_drop_at(target, pos, screen);"
 into = "\t\t\t\tdrag_drop_at(target, pos, screen);"
 count = 1
 check = "and the source does not go on holding the mouse"
+
+[[sabotage]]
+name = "a panel over a picture is seen through between its letters"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\tdev_->cleared(c);\n"
+into = ""
+count = 1
+check = "and a panel filled with the terminal's own ground covers it"

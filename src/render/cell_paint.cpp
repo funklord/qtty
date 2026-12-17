@@ -849,6 +849,10 @@ void CellPaintDevice::place(const CellImage &image) const {
 	placements.append(image);
 }
 
+void CellPaintDevice::cleared(const QRect &cells) const {
+	for (Under &u : under_) u.cleared += cells & u.cells;
+}
+
 void CellPaintDevice::settle_placements() {
 	const QString blank = QStringLiteral(" ");
 	// From the last, so that a picture cut into several moves only those
@@ -873,7 +877,8 @@ void CellPaintDevice::settle_placements() {
 			};
 			for (int x = u.cells.left(); x <= u.cells.right(); ++x, ++i) {
 				const Cell &was = u.was.at(i), &now = buf_.at(x, y);
-				if (now.bg == was.bg && (now.ch == was.ch || now.ch == blank))
+				if (now.bg == was.bg && (now.ch == was.ch || now.ch == blank)
+				    && !u.cleared.contains(QPoint(x, y)))
 					continue;
 				// A space or two between words is part of the text.
 				if (!run.isNull() && x - run.right() > 3) keep();
@@ -2205,7 +2210,10 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 		// Measured in situ's editor as `|abroadcast (5) |`, the `a` being
 		// the table cell beneath, and in suite_widgets over a row of x.
 		// Settled in 8.787.
-		if (!thin) dev_->buffer().fill(c, Cell{});
+		if (!thin) {
+			dev_->buffer().fill(c, Cell{});
+			dev_->cleared(c);
+		}
 		return;
 	}
 	// A TRANSLUCENT brush drew opaque, which is worse than it sounds: an

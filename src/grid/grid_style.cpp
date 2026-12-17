@@ -3279,6 +3279,7 @@ void GridStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPai
 			// transparent, and the frameless editor is exactly the one an
 			// item view opens.
 			dev->buffer().fill(c, Cell{});
+			dev->cleared(c);
 			if (le && !le->hasFrame()) return;
 			if (c.height() >= 3) {
 				draw_box(dev->buffer(), c, owns_focus(w), with_state(opt));
@@ -4901,6 +4902,7 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 				// Channel B before its children, and the leftover showed
 				// between the label and the closing bracket -- "[Cut-]".
 				dev->buffer().fill(c, Cell{});
+				dev->cleared(c);
 				// owns_focus() for the focus third of this, and the
 				// push button one case up says why the other two stay.
 				const bool on = (tb->state & State_On)
