@@ -3851,5 +3851,84 @@ int suite_graphics() {
 		Qtty::set_pixel_surfaces(pictures);
 	}
 
+	// ---- a button with a picture and no words ----------------------------
+	//
+	// Qt's imagecomposition example chooses its two images by such buttons,
+	// 200 pixels square, and diagramscene its shapes; each was "[]".
+	{
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		const bool pictures = Qtty::pixel_surfaces();
+		Qtty::set_pixel_surfaces(true);
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(GridMetrics::cells(40, 8));
+		QPixmap red(6 * cw, 4 * ch);
+		red.fill(Qt::red);
+		QPixmap arrow(ch, ch);                 // black on nothing
+		arrow.fill(Qt::transparent);
+		QPainter(&arrow).fillRect(4, 4, 4, 8, Qt::black);
+		auto *row = new QHBoxLayout(&win);
+		auto *tool = new QToolButton(&win);
+		tool->setIcon(red);
+		tool->setIconSize(red.size());
+		auto *push = new QPushButton(&win);
+		push->setIcon(red.copy(0, 0, 6 * cw, 2 * ch));
+		push->setIconSize(QSize(6 * cw, 2 * ch));
+		auto *small = new QToolButton(&win);
+		small->setIcon(arrow);
+		auto *named = new QPushButton(&win);
+		named->setIcon(red);
+		named->setIconSize(red.size());
+		named->setToolTip(QStringLiteral("Red"));
+		for (QWidget *w : { static_cast<QWidget *>(tool),
+		                    static_cast<QWidget *>(push),
+		                    static_cast<QWidget *>(small),
+		                    static_cast<QWidget *>(named) })
+			row->addWidget(w, 0, Qt::AlignTop);
+		row->addStretch();
+		win.show();
+		QCoreApplication::processEvents();
+		CHECK(tool->sizeHint() == QSize(8 * cw, 4 * ch)
+		      && push->sizeHint() == QSize(8 * cw, 2 * ch)
+		      && small->sizeHint() == QSize(4 * cw, ch)
+		      && named->sizeHint() == QSize(5 * cw, ch),
+		      "a button with a picture and no words is as large as the"
+		      " picture, and one with a tool tip as its words");
+		Qtty::CellBuffer f(40, 8);
+		QVector<Qtty::CellImage> images;
+		Qtty::render_once(win, f, &images);
+		const auto under = [&](const QWidget *w) {
+			const QRect g(w->x() / cw, w->y() / ch, w->width() / cw,
+			              w->height() / ch);
+			for (const Qtty::CellImage &ci : std::as_const(images))
+				if (ci.cell_rect == g.adjusted(1, 0, -1, 0)) return true;
+			return false;
+		};
+		CHECK(images.size() == 3 && under(tool) && under(push)
+		      && f.to_text().contains(QStringLiteral("<Red>"))
+		      && f.to_text().contains(QLatin1Char('['))
+		      && f.to_text().contains(QLatin1Char('<')),
+		      "and shows it between its brackets");
+
+		struct Terminal : Qtty::NullBackend {
+			Qtty::Capabilities caps;
+			Qtty::Capabilities capabilities() const override { return caps; }
+		};
+		Terminal t;
+		t.caps.background_known = true;
+		t.caps.background = Qt::black;
+		Qtty::take_terminal(&t);
+		images.clear();
+		Qtty::render_once(win, f, &images);
+		const QColor light = QGuiApplication::palette().color(QPalette::Button);
+		int grounds = 0;
+		for (const Qtty::CellImage &ci : std::as_const(images))
+			if (ci.pixmap.toImage().pixelColor(0, 0) == light) ++grounds;
+		CHECK(grounds == 1, "a black icon on a black terminal has the button's"
+		      " colour behind it, and only that one");
+		Qtty::release_terminal(&t);
+		Qtty::set_pixel_surfaces(pictures);
+	}
+
 	return fails;
 }

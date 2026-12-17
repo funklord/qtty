@@ -531,6 +531,74 @@ static QString tool_button_label(const QStyleOptionToolButton *tb, const QWidget
 	return glyph + QLatin1Char(' ') + text;
 }
 
+// The words of a push button with none, by the same order: its tool tip, a
+// mark, the name a screen reader gives it.
+static QString push_button_label(const QStyleOptionButton *b, const QWidget *w) {
+	QString text = strip_mnemonic(b->text);
+	if (!text.isEmpty() || b->icon.isNull()) return text;
+	if (w) text = strip_mnemonic(w->toolTip());
+	if (text.isEmpty()) text = standard_mark(b->icon, b->direction);
+	if (text.isEmpty() && w) text = strip_mnemonic(w->accessibleName());
+	return text;
+}
+
+// A BUTTON WITH A PICTURE AND NOTHING ELSE SHOWS THE PICTURE, between its
+// brackets. Qt's imagecomposition and diagramscene examples choose images
+// and shapes by such buttons and each was "[]". The size is the icon size the
+// button was given, in cells: two by one for a toolbar's sixteen pixels.
+// No size at all is the common case, PM_ToolBarIconSize being nothing here.
+static QSize icon_size(const QSize &asked) {
+	const int ch = GridMetrics::ch();
+	return asked.isEmpty() ? QSize(ch, ch) : asked;
+}
+static QSize icon_cells(const QSize &given) {
+	const QSize asked = icon_size(given);
+	return QSize(qMax(2, qRound(asked.width() / double(GridMetrics::cw()))),
+	             qMax(1, qRound(asked.height() / double(GridMetrics::ch()))));
+}
+
+// The picture as it can be seen on this terminal's ground. An icon is drawn
+// for a light button, and a black arrow on nothing is nothing on a black
+// terminal: it gets the button's colour behind it where it needs it.
+static QPixmap icon_on_ground(const QPixmap &pm, const QPalette &palette) {
+	const Capabilities can = capabilities();
+	if (pm.isNull() || !can.background_known || !pm.hasAlphaChannel()) return pm;
+	const QImage img = pm.toImage().scaled(16, 16)
+	                     .convertToFormat(QImage::Format_ARGB32);
+	const int under = qGray(can.background.rgb());
+	int seen = 0, inked = 0;
+	for (int y = 0; y < img.height(); ++y)
+		for (int x = 0; x < img.width(); ++x) {
+			const QRgb v = img.pixel(x, y);
+			if (qAlpha(v) < 128) continue;
+			++inked;
+			if (qAbs(qGray(v) - under) >= 48) ++seen;
+		}
+	if (seen * 4 >= inked) return pm;
+	QPixmap out(pm.size());
+	out.setDevicePixelRatio(pm.devicePixelRatio());
+	out.fill(palette.color(QPalette::Button));
+	QPainter(&out).drawPixmap(0, 0, pm);
+	return out;
+}
+
+// Draws it in `box`, whole cells of the widget in its own pixels.
+static void draw_button_icon(QPainter *p, const QStyleOption *opt, const QIcon &icon,
+                             const QSize &given, const QRect &box) {
+	if (box.width() < 1 || box.height() < 1) return;
+	const QSize asked = icon_size(given);
+	const bool on = opt->state & QStyle::State_On;
+	const QPixmap pm = icon_on_ground(
+	    icon.pixmap(asked, opt->state & QStyle::State_Enabled ? QIcon::Normal
+	                                                          : QIcon::Disabled,
+	                on ? QIcon::On : QIcon::Off), opt->palette);
+	if (pm.isNull()) return;
+	p->save();
+	p->setClipRect(box, Qt::IntersectClip);
+	p->drawPixmap(decoration_rect(box, pm, asked), pm);
+	p->restore();
+}
+
 static int s_cw = 8, s_ch = 16;
 int GridMetrics::cw() { return s_cw; }
 int GridMetrics::ch() { return s_ch; }
@@ -2637,6 +2705,15 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 		// CE_CheckBox puts the label.
 		return QSize(qMax(width, label_floor(4)), ch);
 	case CT_PushButton:
+		if (const auto *b = qstyleoption_cast<const QStyleOptionButton *>(o))
+			if (b->text.isEmpty() && !b->icon.isNull()
+			    && !qobject_cast<const QCommandLinkButton *>(w)) {
+				const QString label = push_button_label(b, w);
+				const QSize icon = icon_cells(b->iconSize);
+				return label.isEmpty()
+				    ? QSize((icon.width() + 2) * cw, icon.height() * ch)
+				    : QSize((text_cells(label) + 2) * cw, ch);
+			}
 		return QSize(qMax(width, label_floor(2)), ch);   // `<label>`
 	case CT_MenuBarItem:
 		// A LEADING CELL, which is where CE_MenuBarItem starts the label
@@ -2788,7 +2865,12 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 			// the elide eats a letter to make room for something the
 			// measurement never admitted was there.
 			const bool menu = tb->features & QStyleOptionToolButton::HasMenu;
-			return QSize((cells + 2 + (menu ? 2 : 0)) * cw, ch);
+			int rows = 1;
+			if (cells == 0 && !tb->icon.isNull()) {
+				cells = icon_cells(tb->iconSize).width();
+				rows = icon_cells(tb->iconSize).height();
+			}
+			return QSize((cells + 2 + (menu ? 2 : 0)) * cw, rows * ch);
 		}
 		return QSize(width, ch);
 
@@ -3565,12 +3647,26 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// had been cut. Same fault the tab had, in another control,
 				// and the bracket is what says where the button ends.
 				const QString body =
-				    elide_to_cells(strip_mnemonic(b->text),
+				    elide_to_cells(push_button_label(b, w),
 				                   qMax(0, bc.width() - 2 - (menu ? 1 : 0)));
 				// The label is written APART from the brackets and the
 				// arrow, which are the control's and not its text: in one
 				// string they would be reordered with an Arabic label.
 				const Attrs ba = label_attrs(opt, w, extra);
+				if (body.isEmpty() && !b->icon.isNull() && bc.width() > 2) {
+					const int row = bc.top() + (bc.height() - 1) / 2;
+					dev->buffer().put_cluster(bc.left(), row, QStringLiteral("<"),
+					                          Color(), Color(), ba);
+					dev->buffer().put_cluster(bc.right(), row, QStringLiteral(">"),
+					                          Color(), Color(), ba);
+					const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+					const QRect all = w ? w->rect() : opt->rect;
+					draw_button_icon(p, opt, b->icon, b->iconSize,
+					                 QRect(all.left() + cw, all.top(),
+					                       (bc.width() - 2) * cw,
+					                       bc.height() * ch));
+					return;
+				}
 				int x = bc.left();
 				x += dev->buffer().text(x, bc.top(), QStringLiteral("<"),
 				                        Color(), Color(), ba);
@@ -4891,6 +4987,16 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 					    row, QStringLiteral("▾"),
 					    Color(), Color(), mark);
 				const int inner = c.width() - (bracket ? 2 : 0) - (menu ? 2 : 0);
+				if (inner > 0 && label.isEmpty() && !tb->icon.isNull()) {
+					const int cw = GridMetrics::cw();
+					const bool rtl = opt->direction == Qt::RightToLeft;
+					draw_button_icon(p, opt, tb->icon, tb->iconSize,
+					                 QRect(opt->rect.left()
+					                       + (1 + (menu && rtl ? 2 : 0)) * cw,
+					                       opt->rect.top(), inner * cw,
+					                       c.height() * GridMetrics::ch()));
+					return;
+				}
 				if (inner > 0) {
 					const QString shown = elide_to_cells(label, inner);
 					// AND PAST THE ARROW WHEN THE ARROW IS ON THIS SIDE.

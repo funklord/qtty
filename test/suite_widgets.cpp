@@ -7855,6 +7855,7 @@ int suite_widgets() {
 		tb->addAction(icon, QStringLiteral("&Cut"));
 		tb->addAction(icon, QString())->setToolTip(QStringLiteral("Copy"));
 		tb->addAction(icon, QString());          // no text, no tip: no words
+		tb->addAction(QString());                // and no picture
 		tb->addAction(QStringLiteral("Find"));
 		win.setCentralWidget(new QLabel(QStringLiteral("body")));
 		win.resize(GridMetrics::cells(40, 6));
@@ -7871,7 +7872,10 @@ int suite_widgets() {
 		// cells of "[]" into two blank cells, which is an invisible button.
 		// Brackets are dropped to buy room for content, so with no content
 		// there is nothing to buy.
-		CHECK(row.contains(QStringLiteral("[]")),
+		// One with no words and a picture has room for the picture, which is
+		// a placement and not in the text.
+		CHECK(row.contains(QStringLiteral("[]"))
+		      && row.contains(QStringLiteral("[  ]")),
 		      "and one with no words at all is still visibly a control");
 		CHECK(row.contains(QStringLiteral("[Cut]")) && row.contains(QStringLiteral("[Find]")),
 		      "while an action with text is untouched");

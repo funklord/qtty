@@ -246,6 +246,10 @@ a third spelling**, which is the other half of practice 10.
 | a box with a class name in it | a widget whose content is out of reach -- a `QVideoWidget`, a web view |
 | `▒` | a bar whose length is unknown, or something too small to draw a box around |
 
+A button with an icon of its own and no words shows the icon between its
+brackets, as a picture where the terminal has them. Give it a tool tip or an
+accessible name and the words are shown instead, which every terminal can do.
+
 **Two of these are near neighbours on purpose and one is a trap worth
 knowing.** `✕` is close-or-clear and appears on a tab, a dock title and
 a clear button; `(o)` is a chosen radio. A mark of your own spelled

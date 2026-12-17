@@ -11596,3 +11596,35 @@ find = "\t\t\"QOpenGLWidget\", \"QQuickWidget\", \"QWebEngineView\", \"QVideoWid
 into = "\t\t\"QGraphicsView\", \"QOpenGLWidget\", \"QQuickWidget\", \"QWebEngineView\", \"QVideoWidget\","
 count = 1
 check = "and is painted in cells where there are no pictures"
+
+[[sabotage]]
+name = "a picture button is one row tall"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\trows = icon_cells(tb->iconSize).height();"
+into = "\t\t\t\trows = 1;"
+count = 1
+check = "a button with a picture and no words is as large as the"
+
+[[sabotage]]
+name = "a push button's tool tip is not its words"
+file = "src/grid/grid_style.cpp"
+find = "\tif (w) text = strip_mnemonic(w->toolTip());\n\tif (text.isEmpty()) text = standard_mark(b->icon, b->direction);"
+into = "\tif (text.isEmpty()) text = standard_mark(b->icon, b->direction);"
+count = 1
+check = "a button with a picture and no words is as large as the"
+
+[[sabotage]]
+name = "a picture button does not draw its picture"
+file = "src/grid/grid_style.cpp"
+find = "\tp->drawPixmap(decoration_rect(box, pm, asked), pm);\n\tp->restore();\n}"
+into = "\tp->restore();\n}"
+count = 1
+check = "and shows it between its brackets"
+
+[[sabotage]]
+name = "a black icon goes on a black ground"
+file = "src/grid/grid_style.cpp"
+find = "\tif (seen * 4 >= inked) return pm;"
+into = "\treturn pm;"
+count = 1
+check = "a black icon on a black terminal has the button's colour"

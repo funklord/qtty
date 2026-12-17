@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1065 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2821 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
+2824 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65010,3 +65010,15 @@ mouse needed nothing: dragging an item works, and is checked through the
 router. A scene in an OpenGL viewport is still out of reach.
 
 design.md 8.4's table still names it under Unsupported; whose move that is, 0b.
+
+### 8.838 A button with a picture and no words shows the picture (2026-12-17)
+
+8.832 gave such a button a mark where its icon is one of Qt's own, and left
+`[]` for the rest: the two images of Qt's imagecomposition, the shapes of
+diagramscene, the zoom and turn buttons of chip. The icon is drawn between the
+brackets now, at the size the application gave it, so an image chooser is as
+tall as its images and a toolbar's icon is two cells by one; no size means one
+row, `PM_ToolBarIconSize` being 0 here and read by applications. Words still
+win where there are any, a push button's tool tip included, which it did not
+look at before. An icon that cannot be seen on the terminal's own ground --
+black lines on nothing, on black -- gets the button's colour behind it.
