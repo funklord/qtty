@@ -952,11 +952,14 @@ int suite_router() {
 		// xcb one pass of the events was not enough on a loaded machine.
 		QElapsedTimer showing;
 		showing.start();
-		do QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
-		while (!Qtty::window_tabs().contains(loose) && showing.elapsed() < 2000);
-		CellBuffer lb(50, 10);
-		wc.compose(lb);
-		const QString loose_frame = lb.to_text();
+		QString loose_frame;
+		do {
+			QCoreApplication::processEvents();
+			CellBuffer lb(50, 10);
+			wc.compose(lb);
+			loose_frame = lb.to_text();
+		} while (!loose_frame.contains(QStringLiteral("Copying files"))
+		         && showing.elapsed() < 2000);
 		CHECK(Qtty::window_tabs().contains(loose)
 		      && loose_frame.contains(QStringLiteral("Copying files"))
 		      && !loose_frame.contains(QStringLiteral("MAIN")),

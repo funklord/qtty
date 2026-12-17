@@ -261,12 +261,12 @@ inline QList<QObject *> associated_objects(const QAction *a) {
 #endif
 }
 
-// QLabel::pixmap() returns a pointer in Qt 5 and a value in Qt 6.
+// QLabel::pixmap() returns a pointer in Qt 5 unless told otherwise.
 inline bool label_has_picture(const QLabel *label) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 	return !label->pixmap().isNull();
 #else
-	return label->pixmap() && !label->pixmap()->isNull();
+	return !label->pixmap(Qt::ReturnByValue).isNull();
 #endif
 }
 

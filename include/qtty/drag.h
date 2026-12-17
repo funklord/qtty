@@ -24,6 +24,7 @@
 #include <QPoint>
 
 class QDrag;
+class QObject;
 class QWidget;
 class QMimeData;
 

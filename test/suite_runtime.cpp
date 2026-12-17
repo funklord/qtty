@@ -413,7 +413,14 @@ int suite_runtime() {
 		CHECK(GridMetrics::cw() == cw0 && GridMetrics::ch() == ch0,
 		      "and the grid goes back when the run ends");
 		run(&grid, &window, QSize(6, 13));
-		CHECK(grid == QSize(6, 13) && label_spacing == -1,
+		// Reached so under Qt 6. Qt 5 measures the ten-pixel font at 6x13 as it
+		// is, so there is no spacing for a widget to carry.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		const int spaced = -1;
+#else
+		const int spaced = 0;
+#endif
+		CHECK(grid == QSize(6, 13) && label_spacing == spaced,
 		      "a 6x13 cell, reached with letter spacing, is measured with it,"
 		      " and every widget carries the spacing");
 		qputenv("QTTY_GRID", "font");
