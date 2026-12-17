@@ -293,22 +293,26 @@ $(LIB): $(BUILD_DIR)/Makefile FORCE
 # `helpers` phony, because the targets that need them name the one they
 # need -- `test-negotiate` wants the negotiator and nothing else -- and a
 # rule per path is what lets them say so.
-$(INSPECT): $(BUILD_DIR)/Makefile FORCE
+#
+# AFTER THE LIBRARY, each of them. Every one of these sub-makes builds it as
+# its own first step, so under -j from a clean tree four of them wrote the same
+# objects at once and one found `cell_buffer.o` gone.
+$(INSPECT): $(LIB) $(BUILD_DIR)/Makefile FORCE
 	$(MAKE) -C $(BUILD_DIR) sub-tool-inspect
 
-$(REPLAY): $(BUILD_DIR)/Makefile FORCE
+$(REPLAY): $(LIB) $(BUILD_DIR)/Makefile FORCE
 	$(MAKE) -C $(BUILD_DIR) sub-tool-replay
 
-$(NEGOTIATE): $(BUILD_DIR)/Makefile FORCE
+$(NEGOTIATE): $(LIB) $(BUILD_DIR)/Makefile FORCE
 	$(MAKE) -C $(BUILD_DIR) sub-tool-negotiate
 
-$(TRAY_CHECK): $(BUILD_DIR)/Makefile FORCE
+$(TRAY_CHECK): $(LIB) $(BUILD_DIR)/Makefile FORCE
 	$(MAKE) -C $(BUILD_DIR) sub-tool-tray
 
-$(EXAMPLE): $(BUILD_DIR)/Makefile FORCE
+$(EXAMPLE): $(LIB) $(BUILD_DIR)/Makefile FORCE
 	$(MAKE) -C $(BUILD_DIR) sub-example-chat
 
-$(RASTER_EXAMPLE): $(BUILD_DIR)/Makefile FORCE
+$(RASTER_EXAMPLE): $(LIB) $(BUILD_DIR)/Makefile FORCE
 	$(MAKE) -C $(BUILD_DIR) sub-example-raster
 
 # And two names for the groups, for a person who wants them all.
