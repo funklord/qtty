@@ -65181,3 +65181,11 @@ its ground is, nor on a ground the application chose as well.
 
 **A maximised MDI window's buttons**, which Qt puts in the menu bar, were white
 boxes two rows high (meshlab). They are the marks of 8.844 in that row.
+
+### 8.848 The same programs, driven (2026-12-17)
+
+- **Escape closed no menu in pcmanfm**, whose window has an Escape of its own.
+  A chord that matches a shortcut is swallowed while a menu is up; a key by
+  itself is the menu's now, whoever else claims it.
+- **The chord of a menu's current item** was dim on the white bar, pale grey on
+  white. It is as plain as the item's name there.

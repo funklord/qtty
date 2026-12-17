@@ -1056,6 +1056,36 @@ int suite_router() {
 		CHECK(tr.input_popups().contains(&menu) && field->text().isEmpty(),
 		      "while a menu is in both lists and still takes the keys away "
 		      "from the window behind it");
+		// A window with an Escape of its own, as pcmanfm's has, and a menu
+		// over it.
+		QShortcut own(QKeySequence(Qt::Key_Escape), &host);
+		int fired = 0;
+		QObject::connect(&own, &QShortcut::activated, &host, [&] { ++fired; });
+		tr.on_key({Qt::Key_Escape, QString(), false, false, false});
+		QCoreApplication::processEvents();
+		const bool closed = !menu.isVisible() && fired == 0;
+		tr.on_key({Qt::Key_Escape, QString(), false, false, false});
+		QCoreApplication::processEvents();
+		CHECK(closed && fired == 1,
+		      "Escape closes a menu though the window behind it has an Escape "
+		      "of its own, which answers when the menu has gone");
+
+		// The chord of the menu's current item, on the bar.
+		QAction *const chord = menu.addAction(QStringLiteral("Open"));
+		chord->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_O));
+		chord->setShortcutVisibleInContextMenu(true);
+		menu.popup(QPoint(0, 0));
+		menu.setActiveAction(chord);
+		QCoreApplication::processEvents();
+		CellBuffer drawn(30, 8);
+		Qtty::render_once(menu, drawn);
+		const int row = drawn.to_text().split(QLatin1Char('\n'))
+		    .indexOf(QRegularExpression(QStringLiteral(".*Ctrl\\+O.*")));
+		const int col = row < 0 ? -1 : drawn.to_text().split(QLatin1Char('\n'))
+		    .at(row).indexOf(QStringLiteral("Ctrl+O"));
+		CHECK(col > 0 && (drawn.at(col, row).attrs & Attr::Reverse)
+		      && !(drawn.at(col, row).attrs & Attr::Dim),
+		      "and the chord of the current item is not dimmed on its bar");
 		menu.close();
 		tip.hide();
 		QCoreApplication::processEvents();

@@ -11840,7 +11840,7 @@ check = "a style a program sets is wrapped, and the object it made is"
 [[sabotage]]
 name = "a dark ink stays dark on a dark terminal"
 file = "src/render/cell_paint.cpp"
-find = "\tif (qAbs(light(from) - under) >= 56) return ink;"
+find = "\tif (qAbs(light(from) - under) >= 96) return ink;"
 into = "\tif (qAbs(light(from) - under) >= 0) return ink;"
 count = 1
 check = "dark blue on the terminal's black is a blue that can be read"
@@ -11860,3 +11860,19 @@ find = "\t\tcase CC_MdiControls:\n\t\t\tdev->buffer().fill("
 into = "\t\tcase CC_MdiControls: if (true) break;\n\t\t\tdev->buffer().fill("
 count = 1
 check = "a maximised MDI window's buttons are marks in the menu bar"
+
+[[sabotage]]
+name = "a window's Escape is swallowed under a menu"
+file = "src/runtime/input_router.cpp"
+find = "\tif (popup_owns_input && !k.ctrl && !k.alt) return false;\n"
+into = ""
+count = 1
+check = "Escape closes a menu though the window behind it has an Escape"
+
+[[sabotage]]
+name = "the current menu item's chord is dim on its bar"
+file = "src/grid/grid_style.cpp"
+find = "la & Attrs(Attr::Reverse) ? la\n"
+into = "false ? la\n"
+count = 1
+check = "and the chord of the current item is not dimmed on its bar"

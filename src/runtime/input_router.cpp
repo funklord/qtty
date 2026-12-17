@@ -2427,6 +2427,10 @@ bool InputRouter::match_shortcut(const KeyEvent &k) {
 	// shortcut, falls through, and reaches QMenu::keyPressEvent, which is
 	// where the desktop answers it from.
 	const bool popup_owns_input = !input_popups().isEmpty();
+	// And a key by itself is the popup's whoever claims it: swallowed, Escape
+	// closed no menu in a program that had given its window an Escape of its
+	// own, as pcmanfm does, and the arrows and Return could go the same way.
+	if (popup_owns_input && !k.ctrl && !k.alt) return false;
 	// ONE list, in this function's own order, and the same one
 	// shortcut_conflicts() reads: actions here, application-context actions
 	// in other windows, this scope's QShortcuts, then application-context

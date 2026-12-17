@@ -3856,7 +3856,12 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 					const QString sc = parts[1];
 					dev->buffer().text(at(c.width() - 1 - int(sc.size()),
 					                      int(sc.size())), c.top(), sc,
-					                   Color(), Color(), la | Attr::Dim);
+					                   Color(), Color(),
+					                   // Dim on the bar of the current item is
+					                   // pale grey on white: its chord as plain
+					                   // as its name there.
+					                   la & Attrs(Attr::Reverse) ? la
+					                                             : la | Attr::Dim);
 				}
 				if (mi->menuItemType == QStyleOptionMenuItem::SubMenu)
 					dev->buffer().text(at(c.width() - 1, 1), c.top(),

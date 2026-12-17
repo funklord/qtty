@@ -2389,7 +2389,7 @@ Color seen_on_terminal(const Color &ink) {
 	};
 	const int under = light(*ground);
 	const QRgb from = ink.value();
-	if (qAbs(light(from) - under) >= 56) return ink;
+	if (qAbs(light(from) - under) >= 96) return ink;
 	const int to = under < 128 ? 255 : 0;
 	QRgb best = from;
 	for (int part = 1; part <= 16 && qAbs(light(best) - under) < 96; ++part) {
