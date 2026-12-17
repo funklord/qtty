@@ -175,12 +175,20 @@ def umbrella_gaps():
 	surface that reaches a person" for the copyright line a consuming
 	program prints. Both were installed, both were listed in src.pro, and
 	neither could be reached by the documented include.
+
+	Except the one that is to be left out: qdrag_exec.h DEFINES two functions
+	of Qt's, so a program includes it once and by its own choice.
 	"""
+	by_choice = {"qdrag_exec.h"}
 	inc = os.path.join(ROOT, "include", "qtty")
 	with open(os.path.join(inc, "qtty.h"), encoding="utf-8") as f:
 		included = set(re.findall(r'#include\s+"([^"]+)"', f.read()))
 	here = [h for h in os.listdir(inc) if h.endswith(".h")]
-	return sorted(h for h in here if h != "qtty.h" and h not in included)
+	if by_choice & included:
+		return ["%s, which qtty.h must NOT include" % h
+		        for h in sorted(by_choice & included)]
+	return sorted(h for h in here if h != "qtty.h" and h not in included
+	              and h not in by_choice)
 
 
 def unreadable_settings():
