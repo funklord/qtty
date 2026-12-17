@@ -1274,7 +1274,10 @@ int suite_loops() {
 			rest.stop();
 			QCoreApplication::processEvents();
 		};
-		drag_it();
+		// Not on a real display: the call is Qt's there, Qt has a platform to
+		// drag with, and the drag waits for a pointer nobody moves.
+		if (QGuiApplication::platformName() == QLatin1String("offscreen"))
+			drag_it();
 		const QString without = order();
 		NullBackend terminal(QSize(12, 6));
 		Qtty::take_terminal(&terminal);
