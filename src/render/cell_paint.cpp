@@ -20,6 +20,7 @@
 #include "qtty/theme.h"
 #include "../cell_geometry.h"
 #include "../core/bidi.h"
+#include "../core/terminal_font.h"
 #include <QGuiApplication>
 #include <QPalette>
 #include <QPainterPath>
@@ -326,6 +327,9 @@ static QString lcd_decode(const QVector<QRectF> &segs) {
 static int rule_arms(const CellBuffer &b, int x, int y);
 static bool is_dots(const QString &ch);
 static int bar_end(const Cell &cell);
+static void settle_edge(Cell &cell);
+static void fill_quarters(CellBuffer &buf, int x, int y, int mask,
+                          const Cell &fill);
 
 // See set_pixel_surfaces() in paint.h.
 static bool s_pixel_surfaces = true;
@@ -1447,6 +1451,7 @@ void CellPaintEngine::place_run(TextRun &run, int col, int row,
 		const int w = cluster_width(cl);
 		if (run.cells && x >= run.col && x + w <= run.col + run.cells
 		    && x + w <= buf.cols()) {
+			for (int i = 0; i < w; ++i) settle_edge(buf.at(x + i, row));
 			const Attrs had = buf.at(x, row).attrs & Attrs(Attr::Reverse);
 			// Blended per cell, so a translucent string over two different
 			// grounds reads as two colours rather than one.
@@ -1529,8 +1534,20 @@ void CellPaintEngine::lay_line(int row, const std::optional<QRect> &clip) {
 // arrives as four lines beside the filled polygon, and QLCDNumber's frame as
 // rects and lines, so a sink that recorded only polygons and let the rest
 // through would leave the noise this exists to remove.
-void CellPaintEngine::drawRects(const QRectF *r, int n) { if (segment_sink_) return; for (int i = 0; i < n; ++i) fill_rectf(r[i]); }
-void CellPaintEngine::drawRects(const QRect *r, int n)  { if (segment_sink_) return; for (int i = 0; i < n; ++i) fill_rectf(QRectF(r[i])); }
+// A rectangle that is still one once it is turned. fill_rectf() works in the
+// bounding rectangle, which at thirty degrees is another shape altogether:
+// the hour marks of Qt's analogclock came out as squares.
+void CellPaintEngine::rect(const QRectF &r) {
+	const bool upright = (qFuzzyIsNull(xf_.m12()) && qFuzzyIsNull(xf_.m21()))
+	                  || (qFuzzyIsNull(xf_.m11()) && qFuzzyIsNull(xf_.m22()));
+	if (upright) { fill_rectf(r); return; }
+	const QPointF corners[4] = { r.topLeft(), r.topRight(),
+	                             r.bottomRight(), r.bottomLeft() };
+	drawPolygon(corners, 4, OddEvenMode);
+}
+
+void CellPaintEngine::drawRects(const QRectF *r, int n) { if (segment_sink_) return; for (int i = 0; i < n; ++i) rect(r[i]); }
+void CellPaintEngine::drawRects(const QRect *r, int n)  { if (segment_sink_) return; for (int i = 0; i < n; ++i) rect(QRectF(r[i])); }
 void CellPaintEngine::drawLines(const QLineF *l, int n) { if (segment_sink_) return; for (int i = 0; i < n; ++i) line(l[i]); }
 void CellPaintEngine::drawLines(const QLine *l, int n)  { if (segment_sink_) return; for (int i = 0; i < n; ++i) line(QLineF(l[i])); }
 
@@ -2142,7 +2159,9 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 	                               + 0.5), 255);
 	if (alpha == 0) return;
 
-	const FillCell f = brush_cell();
+	const FillCell f = brush_cell(!thin && alpha == 255
+	    && xf_.type() > QTransform::TxTranslate
+	    && !spans_widget(xf_.mapRect(rn).translated(dev_->origin)));
 	if (f.erase) {
 		// ANY FILL THAT IS NOT THIN, as the opaque fill below has always
 		// been. This asked for more than one cell in EACH direction, a guard
@@ -2339,7 +2358,29 @@ QColor CellPaintEngine::pen_ink() const {
 
 // The palette-role rule for a fill, in one place. See the declaration in
 // qtty/paint.h for why it is not written out twice.
-CellPaintEngine::FillCell CellPaintEngine::brush_cell() const {
+//
+// A SHAPE FILLED IN THE TEXT COLOUR IS DRAWN IN THE TERMINAL'S. A light
+// desktop's text is black, and that black was carried here as the literal
+// colour, onto terminals that are mostly black: Qt's analogclock example
+// showed one hand of three and none of its hour marks, and its stardelegate
+// no stars at all. A pen in the same colour has been drawn in the terminal's
+// own since line_for(), so the two halves of one drawing disagreed.
+//
+// Not for a ground, nor for a plain rectangle. Black is also what an image
+// viewer letterboxes with and what a colour dialog's black swatch is, and
+// QPainter does not say which was meant, so the caller answers from the
+// shape: a polygon is a drawing, and so is a rectangle in a painter that has
+// been scaled or turned, unless it reaches across its widget.
+bool CellPaintEngine::spans_widget(const QRectF &m) const {
+	const QRegion sys = systemClip();
+	const QRectF all = sys.isEmpty()
+	    ? QRectF(0, 0, dev_->buffer().cols() * GridMetrics::cw(),
+	             dev_->buffer().rows() * GridMetrics::ch())
+	    : QRectF(sys.boundingRect()).translated(dev_->origin);
+	return m.width() >= all.width() - 1 || m.height() >= all.height() - 1;
+}
+
+CellPaintEngine::FillCell CellPaintEngine::brush_cell(bool ink) const {
 	// CLEAR MEANS ERASE, AND IT IS THE ONE COMPOSITION MODE THIS ENGINE CAN
 	// HONOUR EXACTLY. A cell written as Cell{} is the terminal's own ground,
 	// which is what punching a hole asks for.
@@ -2371,6 +2412,18 @@ CellPaintEngine::FillCell CellPaintEngine::brush_cell() const {
 	    role_of(col, {QPalette::Window, QPalette::Base, QPalette::Button,
 	                  QPalette::AlternateBase, QPalette::Highlight,
 	                  QPalette::ToolTipBase});
+
+	if (ink && matched == QPalette::NoRole) {
+		const QPalette::ColorRole text =
+		    role_of(col, {QPalette::WindowText, QPalette::Text,
+		                  QPalette::ButtonText});
+		if (text != QPalette::NoRole) {
+			Cell v;
+			v.bg = theme().foreground(text);
+			if (v.bg.kind() == Color::Default) v.attrs = Attr::Reverse;
+			return FillCell{v, false};
+		}
+	}
 
 	// Normalised to OPAQUE rgb, because a Color is a terminal colour and a
 	// terminal has no alpha channel. Storing the byte anyway made two cells
@@ -2508,13 +2561,87 @@ static int rule_arms(const CellBuffer &b, int x, int y) {
 	return 0;
 }
 
-// How many eighths of a cell the end of a bar covers, 0 where there is none.
+// The four quarters of a cell, as bits: upper left, upper right, lower left,
+// lower right. The glyph for each set of them.
+static const char16_t quarter_glyphs[16] = {
+	u' ', 0x2598, 0x259D, 0x2580, 0x2596, 0x258C, 0x259E, 0x259B,
+	0x2597, 0x259A, 0x2590, 0x259C, 0x2584, 0x2599, 0x259F, 0x2588,
+};
+
+// The quarters a cell's glyph fills with its foreground, 0 for anything
+// that is not one of those glyphs.
+static int quarters_of(const Cell &cell) {
+	if (cell.ch.size() != 1 || (cell.attrs & Attr::Reverse)) return 0;
+	for (int mask = 1; mask < 15; ++mask)
+		if (cell.ch.at(0).unicode() == quarter_glyphs[mask]) return mask;
+	return 0;
+}
+
+static int bits_in(int mask) {
+	int n = 0;
+	for (; mask; mask &= mask - 1) ++n;
+	return n;
+}
+
+// How many eighths of a cell a fill's edge covers -- the end of a bar, the
+// slope of a polygon -- and 0 where there is none.
 static int bar_end(const Cell &cell) {
 	if (cell.ch.size() != 1) return 0;
+	if (const int quarters = quarters_of(cell)) return 2 * bits_in(quarters);
 	const int u = cell.ch.at(0).unicode();
 	const int block = u >= 0x2581 && u <= 0x2587 ? u - 0x2580
 	                : u >= 0x2589 && u <= 0x258f ? 0x2590 - u : 0;
 	return block && (cell.attrs & Attr::Reverse) ? 8 - block : block;
+}
+
+// A cell a glyph is about to be written in, where the edge of a fill is: the
+// cell has one glyph, so the edge gives way and leaves the colour that had
+// most of the cell. The terminal's own ink is no colour a ground can be
+// given, so it stays as reverse video.
+static void settle_edge(Cell &cell) {
+	const int covered = bar_end(cell);
+	if (!covered) return;
+	const Color fill = cell.fg, ground = cell.bg;
+	cell = Cell{};
+	cell.bg = covered >= 4 ? fill : ground;
+	if (covered >= 4 && fill.kind() == Color::Default) cell.attrs = Attr::Reverse;
+}
+
+// Lay `fill` over some quarters of a cell, as fill_polygon() does along a
+// shape's edge. What the cell held keeps the rest: its ground, or the other
+// shape whose edge is already there.
+static void fill_quarters(CellBuffer &buf, int x, int y, int mask,
+                          const Cell &fill) {
+	if (!buf.writable(x, y)) return;
+	Cell &cell = buf.at(x, y);
+	const int held = quarters_of(cell);
+	if (!held && cell.ch != QStringLiteral(" ")) {
+		// Text, a rule or a curve. It stays, on whichever ground has more.
+		if (bits_in(mask) >= 2 && !is_dots(cell.ch) && !bar_end(cell)) {
+			cell.bg = fill.bg;
+			cell.attrs |= fill.attrs;
+		}
+		return;
+	}
+	struct Paint { Color color; bool ink; };
+	const Paint front{fill.bg, bool(fill.attrs & Attr::Reverse)};
+	Paint back{cell.bg, bool(cell.attrs & Attr::Reverse)};
+	if (held) {
+		const Paint other{cell.fg, cell.fg.kind() == Color::Default};
+		if (other.ink == front.ink && other.color == front.color) mask |= held;
+		else if (2 * bits_in(held & ~mask) > 4 - bits_in(mask)) back = other;
+	}
+	if (mask == 15 || (front.ink && back.ink)) {
+		buf.fill(QRect(x, y, 1, 1), fill);
+		return;
+	}
+	cell = Cell{};
+	// Ink is a foreground and nothing else, so over ink the glyph is the
+	// ink's part and the fill is the ground.
+	if (back.ink) mask = 15 & ~mask;
+	cell.ch = QChar(quarter_glyphs[mask]);
+	cell.fg = back.ink ? Color() : front.color;
+	cell.bg = back.ink ? front.color : back.color;
 }
 
 static bool is_dots(const QString &ch) {
@@ -3072,13 +3199,7 @@ void CellPaintEngine::stroke_dots(const QPointF &a, const QPointF &b,
 			if (clip && !clip->contains(x, y)) continue;
 			Cell &cell = buf.at(x, y);
 			const bool dots = is_dots(cell.ch);
-			if (const int covered = bar_end(cell)) {
-				// Over the end of a bar, whose colour stays behind the line
-				// where the bar had most of the cell.
-				const Color bar = cell.fg, ground = cell.bg;
-				cell = Cell{};
-				cell.bg = covered >= 4 ? bar : ground;
-			}
+			settle_edge(cell);
 			if (!dots && cell.ch != QStringLiteral(" ")
 			    && !rule_arms(buf, x, y)) continue;
 			// Unicode numbers the first three rows down the left and then
@@ -3310,7 +3431,8 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 	if (clip) bounded &= *clip;
 	if (bounded.isEmpty()) return;
 
-	const FillCell f = brush_cell();
+	const FillCell f = brush_cell(
+	    int(brush_colour(brush_).alpha() * opacity_ + 0.5) >= 255);
 	// The same test fill_rectf() applies, asked of the polygon's own cell
 	// extent rather than of a scanline's: a surface role the theme has left at
 	// the terminal's own background erases, and a shape one cell wide or one
@@ -3339,17 +3461,79 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 	if (alpha <= 0) return;                     // a shape Qt draws nothing of
 	const bool washing = !erasing && alpha < 255;
 	const std::optional<QRgb> ground = washing ? terminal_ground() : std::nullopt;
-	QVector<int> covered;
+	// AN OPAQUE SHAPE'S EDGE IS DRAWN IN QUARTERS OF A CELL, where the font
+	// has the glyphs: a cell the shape covers part of holds the block nearest
+	// that part, over the ground it had. Whole cells made a clock's hand a
+	// staircase three cells wide and five rating stars one bar. Halves on the
+	// Linux console, whole cells where there is nothing past ASCII.
+	const TerminalFont font = terminal_font();
+	const bool quarters = !erasing && !washing && !font.ascii;
+	QVector<int> covered;              // per cell, or per quarter of one
 	if (washing) covered.resize(bounded.width());
+	if (quarters) covered.resize(bounded.width() * 4);
 	const auto put = [&](int from, int to, int y) {
-		if (!washing) buf.fill(QRect(from, y, to - from + 1, 1), written);
+		if (!washing && !quarters)
+			buf.fill(QRect(from, y, to - from + 1, 1), written);
 	};
 	// The pixels of one sample row's span that fall in each cell.
-	const auto count = [&](int first_px, int last_px) {
+	const auto count = [&](int first_px, int last_px, bool lower) {
 		for (int x = qMax(first_px / cw, bounded.left());
-		     x <= qMin(last_px / cw, bounded.right()); ++x)
-			covered[x - bounded.left()] +=
-			    qMin(last_px, (x + 1) * cw - 1) - qMax(first_px, x * cw) + 1;
+		     x <= qMin(last_px / cw, bounded.right()); ++x) {
+			const auto within = [&](int from, int to) {
+				return qMax(0, qMin(last_px, to - 1) - qMax(first_px, from) + 1);
+			};
+			const int left = x * cw, middle = left + cw / 2;
+			int *const at = covered.data()
+			              + (x - bounded.left()) * (quarters ? 4 : 1);
+			if (washing) {
+				at[0] += within(left, left + cw);
+				continue;
+			}
+			at[lower ? 2 : 0] += within(left, middle);
+			at[lower ? 3 : 1] += within(middle, left + cw);
+		}
+	};
+	// The cells the shape only grazes, kept in case it does nothing else.
+	struct Graze { int x, y, mask; };
+	QVector<Graze> grazes;
+	bool drew = false;
+	const auto lay_quarters = [&](int y) {
+		const int upper = (ch + 1) / 2, lower = ch - upper;
+		const int narrow = cw / 2, wide = cw - narrow;
+		const int area[4] = { narrow * upper, wide * upper,
+		                      narrow * lower, wide * lower };
+		for (int x = bounded.left(); x <= bounded.right(); ++x) {
+			const int *const c = covered.constData() + (x - bounded.left()) * 4;
+			int share[4] = { c[0], c[1], c[2], c[3] };
+			const int total = share[0] + share[1] + share[2] + share[3];
+			if (total <= 0) continue;
+			int mask = 0, most = 0;
+			for (int q = 0; q < 4; ++q) {
+				if (share[q] * 2 >= area[q]) mask |= 1 << q;
+				if (share[q] * area[most] > share[most] * area[q]) most = q;
+			}
+			if (font.console) {        // it has the halves one above the other
+				mask = (2 * (share[0] + share[1]) >= area[0] + area[1] ? 3 : 0)
+				     | (2 * (share[2] + share[3]) >= area[2] + area[3] ? 12 : 0);
+			}
+			// A shape thinner than a quarter still shows, where it has a
+			// tenth of the cell. Less is its corner reaching over from the
+			// cell beside, which has it -- unless no cell does.
+			const bool graze = !mask && total * 10 < cw * ch;
+			// Every quarter with as much of it, or a level band is a comb.
+			if (!mask && font.console) mask = most < 2 ? 3 : 12;
+			if (!mask)
+				for (int q = 0; q < 4; ++q)
+					if (4 * share[q] * area[most] >= 3 * share[most] * area[q])
+						mask |= 1 << q;
+			if (graze) {
+				if (!drew) grazes.append({x, y, mask});
+				continue;
+			}
+			drew = true;
+			if (mask == 15) buf.fill(QRect(x, y, 1, 1), written);
+			else fill_quarters(buf, x, y, mask, written);
+		}
 	};
 
 	// Hoisted out of the row loop and cleared per row: a chart's area polygon
@@ -3464,8 +3648,8 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 				const int first_px = int(std::ceil(lo - 0.5));
 				const int last_px = int(std::ceil(hi - 0.5)) - 1;
 				if (last_px < first_px) continue;
-				if (washing) {
-					count(qMax(first_px, 0), last_px);
+				if (washing || quarters) {
+					count(qMax(first_px, 0), last_px, s - top > (ch + 1) / 2);
 					continue;
 				}
 				int first = first_px / cw;
@@ -3479,8 +3663,9 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 	};
 
 	for (int y = bounded.top(); y <= bounded.bottom(); ++y) {
-		if (washing) std::fill(covered.begin(), covered.end(), 0);
+		if (washing || quarters) std::fill(covered.begin(), covered.end(), 0);
 		mark_covered(y);
+		if (quarters) { lay_quarters(y); continue; }
 		const double sample = (double(y) + 0.5) * ch;
 		crossings.clear();
 		directions.clear();
@@ -3590,6 +3775,9 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 				wash(buf.at(x, y), src, a, written.bg, ground);
 			}
 	}
+	if (!drew)
+		for (const Graze &g : grazes)
+			fill_quarters(buf, g.x, g.y, g.mask, written);
 }
 
 } // namespace Qtty

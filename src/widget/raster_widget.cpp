@@ -5,6 +5,7 @@
 #include "qtty/application.h"
 #include "qtty/graphics.h"
 #include "qtty/grid.h"
+#include "../core/terminal_font.h"
 #include "../render/content_hash.h"
 #include <QElapsedTimer>
 #include <QPointer>
@@ -47,23 +48,6 @@ RasterWidget::Dither resolve_dither(RasterWidget::Dither wanted,
 	if (wanted != RasterWidget::Dither::Auto) return wanted;
 	return depth <= Capabilities::Ansi16 ? RasterWidget::Dither::Ordered
 	                                     : RasterWidget::Dither::None;
-}
-
-// What the terminal's font can draw, from TERM, as the rest of qtty decides
-// it (the Linux console's plain dots in ansi_backend.cpp). Not the locale:
-// every other widget is drawn in UTF-8 whatever LANG says, and one widget
-// downgrading alone would be the only thing on the screen that did.
-struct Font {
-	bool console = false;   // cp437's blocks and shades; no quadrants, no braille
-	bool ascii = false;     // nothing past ASCII
-};
-
-Font terminal_font() {
-	const QByteArray term = qgetenv("TERM");
-	Font f;
-	f.console = term == "linux";
-	f.ascii = term == "dumb" || term == "ansi" || term.startsWith("vt");
-	return f;
 }
 
 // ---- the palette the terminal was negotiated down to -----------------------
@@ -605,7 +589,7 @@ RasterWidget::Tier RasterWidget::resolve_tier(const Capabilities &caps,
 	                                              "ascii"});
 	if (env >= 0) t = Tier(env);
 	const bool mono = caps.color == Capabilities::Mono;
-	const Font font = terminal_font();
+	const TerminalFont font = terminal_font();
 	if (t == Tier::Picture && !pictures) t = Tier::Auto;
 	if (t == Tier::Auto) {
 		if (pictures) return Tier::Picture;
@@ -674,7 +658,7 @@ void RasterWidget::paint_terminal(CellPaintDevice *dev, const Paint &how) {
 	d->last_was_picture = false;
 
 	if (!replay) {
-		const Font font = terminal_font();
+		const TerminalFont font = terminal_font();
 		const TerminalGround ground = TerminalGround::from(caps);
 		const QSize sub = subpixels(tier);
 		QImage painted = how.render();

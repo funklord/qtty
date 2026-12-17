@@ -34,6 +34,7 @@ HEADERS += \
     standard_icons.h \
     core/bidi.h \
     core/wide_table.h \
+    core/terminal_font.h \
     backend/ansi/ansi_backend.h \
     runtime/frame_request.h \
     render/placement_cut.h \

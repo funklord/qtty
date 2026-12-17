@@ -11404,3 +11404,59 @@ find = "now.bg == was.bg && (now.ch == was.ch || now.ch == blank)"
 into = "now.bg == was.bg && now.ch == blank"
 count = 1
 check = "a caption over a picture in the same window is seen, the transparent widget holding it hides nothing, and what the picture was drawn over stays under it"
+
+[[sabotage]]
+name = "a shape in the text colour keeps the desktop's black"
+file = "src/render/cell_paint.cpp"
+find = "\tif (ink && matched == QPalette::NoRole) {"
+into = "\tif (false && ink) {"
+count = 1
+check = "a shape filled in the text colour is filled in the terminal's"
+
+[[sabotage]]
+name = "a ground that reaches across is taken for a drawing"
+file = "src/render/cell_paint.cpp"
+find = "\t    && !spans_widget(xf_.mapRect(rn).translated(dev_->origin)));"
+into = "\t    );"
+count = 1
+check = "but a swatch and a ground that reaches across"
+
+[[sabotage]]
+name = "a swatch is taken for a drawing"
+file = "src/render/cell_paint.cpp"
+find = "\t    && xf_.type() > QTransform::TxTranslate\n"
+into = ""
+count = 1
+check = "but a swatch and a ground that reaches across"
+
+[[sabotage]]
+name = "a shape's edge is whole cells"
+file = "src/render/cell_paint.cpp"
+find = "\tconst bool quarters = !erasing && !washing && !font.ascii;"
+into = "\tconst bool quarters = false;"
+count = 1
+check = "a cell a shape covers half of is drawn as half a block"
+
+[[sabotage]]
+name = "a second shape in a cell drops the first"
+file = "src/render/cell_paint.cpp"
+find = "\t\telse if (2 * bits_in(held & ~mask) > 4 - bits_in(mask)) back = other;"
+into = ""
+count = 1
+check = "and two shapes that meet inside a cell are both in it"
+
+[[sabotage]]
+name = "a letter on a shape's edge forgets the shape"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\tfor (int i = 0; i < w; ++i) settle_edge(buf.at(x + i, row));\n"
+into = ""
+count = 1
+check = "a letter on a shape's edge stands on"
+
+[[sabotage]]
+name = "a turned rectangle is its bounding box"
+file = "src/render/cell_paint.cpp"
+find = "\tif (upright) { fill_rectf(r); return; }"
+into = "\tif (true) { fill_rectf(r); return; }"
+count = 1
+check = "a turned rectangle is drawn turned"

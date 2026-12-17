@@ -203,6 +203,7 @@ private:
 	void fill_rectf(const QRectF &, bool outline_only = false);
 	void box(const QRect &cells, const std::optional<QRect> &clip = std::nullopt);
 	void line(const QLineF &);
+	void rect(const QRectF &);       // fill_rectf(), or a polygon where turned
 
 	// What a brush fill puts in one cell. `erase` says the brush resolved to
 	// a SURFACE the theme has left at the terminal's own background, which is
@@ -215,7 +216,14 @@ private:
 	// palette-role question and only two of them being corrected; a fourth
 	// copy is how that happens again.
 	struct FillCell { Cell cell; bool erase = false; };
-	FillCell brush_cell() const;
+	//
+	// `ink` is the caller saying this shape is a drawn thing rather than a
+	// ground or a swatch. Such a shape in the text colour is filled with the
+	// terminal's own.
+	FillCell brush_cell(bool ink = false) const;
+	// Does a rectangle in pixels reach across everything being painted, one
+	// way or the other? Such a fill is a ground -- a letterbox, a stripe.
+	bool spans_widget(const QRectF &m) const;
 	// The colour a PEN writes, with the painter's opacity applied and a
 	// gradient pen resolved the way a gradient brush is. Four drawing paths
 	// need it, and each of them read pen_.color() directly before -- which

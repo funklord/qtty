@@ -85,10 +85,10 @@ about them is struck).
 See section 8a, which carries what the session of 2026-11-13 and 11-18
 knew** -- two rendering defects closed (a
 frame's cached insets, and the contract that said one event filter where
-there are seven), the sabotage spec at 864 entries, what a full sweep
+there are seven), the sabotage spec at 871 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2801 checks, 0 failures (2026-12-16). **The duration is 8.54 seconds of user time, taken
+2807 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64944,3 +64944,25 @@ By cells, not widgets: the transparent widget that holds a player's controls
 covers the whole film and draws nothing, and cutting its rectangle would blank
 it. So an opaque panel whose ground is the terminal's own is seen through
 between its letters. More than 32 holes in one picture become one.
+
+### 8.834 A drawing's shapes: the terminal's ink, and an edge in quarters (2026-12-17)
+
+Qt's own widget examples, 64 of them, were built with their sources
+untouched and run in kitty and tmux (the method is in 8.843). None crashed.
+`analogclock` showed one hand of three and no hour marks, and `stardelegate`
+no stars: they fill polygons in the palette's text colour, which is black
+under a light desktop's palette, and the black reached a black terminal. A
+PEN in that colour has been the terminal's own since `line_for()`.
+
+- **A shape in the text colour is the terminal's ink**, reverse video where
+  the theme names no colour. Only a shape: a plain `fillRect()` in black is a
+  colour dialog's swatch or a viewer's letterbox as often as a bar, and
+  nothing in QPainter says which, so a rectangle is ink only in a painter that
+  has been scaled or turned, and never where it reaches across its widget.
+- **An opaque shape's edge is drawn in quarters of a cell**, with the sixteen
+  quadrant glyphs (halves on the Linux console, whole cells on an ASCII
+  terminal). This closes what 8.800 left: "an area's edge is whole cells". Two
+  shapes that meet in a cell share it. Text or a line over an edge takes the
+  cell, and the ground becomes whatever had more of it. A cell with less than
+  a tenth of it covered is left alone, unless the shape has no better cell.
+- **A turned rectangle is a polygon.** `drawRects()` filled its bounding box.

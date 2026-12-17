@@ -83,6 +83,13 @@ public:
 };
 
 // Which of the two bands a harvested placement carries, as a pair.
+// A cell a fill has reached: its ground, or the block glyph that is the
+// shape's edge in a cell it covers part of.
+static bool filled(const Qtty::Cell &cell) {
+	return cell.bg.kind() != Qtty::Color::Default
+	    || cell.ch != QStringLiteral(" ");
+}
+
 static QPair<int, int> bands(const Qtty::CellImage &im) {
 	const QImage img = im.pixmap.toImage();
 	int red = 0, blue = 0;
@@ -4023,7 +4030,7 @@ int suite_render(bool record) {
 				int n = 0;
 				for (int y = 0; y < b.rows(); ++y)
 					for (int x = 0; x < 20; ++x)
-						if (b.at(x, y).bg.kind() != Qtty::Color::Default) ++n;
+						if (filled(b.at(x, y))) ++n;
 				return n;
 			};
 			const double slopes[] = { 0.25, 0.5, 1.0, 2.0, 4.0, 8.0 };
@@ -4072,7 +4079,7 @@ int suite_render(bool record) {
 				int n = 0;
 				for (int y = 0; y < 4; ++y)
 					for (int x = 0; x < 20; ++x)
-						if (b.at(x, y).bg.kind() != Qtty::Color::Default) ++n;
+						if (filled(b.at(x, y))) ++n;
 				return n;
 			};
 			// THE SAME SHAPE THROUGH AN INDEPENDENT RENDERER, so the check
@@ -4100,14 +4107,14 @@ int suite_render(bool record) {
 				int n = 0;
 				for (int cy = 0; cy < 4; ++cy)
 					for (int cx = 0; cx < 20; ++cx) {
-						bool on = false;
-						for (int y = cy * ch; y < (cy + 1) * ch && !on; ++y)
+						// A tenth of the cell, which is what the fill asks:
+						// less is the shape's corner reaching over from
+						// the cell beside, which is drawn.
+						int on = 0;
+						for (int y = cy * ch; y < (cy + 1) * ch; ++y)
 							for (int x = cx * cw; x < (cx + 1) * cw; ++x)
-								if (qAlpha(im.pixel(x, y)) >= 40) {
-									on = true;
-									break;
-								}
-						if (on) ++n;
+								if (qAlpha(im.pixel(x, y)) >= 127) ++on;
+						if (on * 10 >= cw * ch) ++n;
 					}
 				return n;
 			};
@@ -4171,7 +4178,7 @@ int suite_render(bool record) {
 				}
 				int legs = 0, between = 0, past = 0;
 				for (int x = 0; x < 10; ++x) {
-					if (b.at(x, 1).bg.kind() != Qtty::Color::Rgb) continue;
+					if (!filled(b.at(x, 1))) continue;
 					if (x < 2 || (x >= 6 && x < 8)) ++legs;
 					else if (x >= 2 && x < 6) ++between;
 					else ++past;
@@ -4231,7 +4238,7 @@ int suite_render(bool record) {
 			int empty_cells = 0;
 			for (int y = 0; y < 4; ++y)
 				for (int x = 0; x < 20; ++x)
-					if (empty_buf.at(x, y).bg.kind() != Qtty::Color::Default)
+					if (filled(empty_buf.at(x, y)))
 						++empty_cells;
 			const int thick = band(1.0, 8.0 * ch / 19.0, 40);
 			const int thin = band(1.0, 3.0, 40);
@@ -4277,7 +4284,7 @@ int suite_render(bool record) {
 				int fq = 0, fr = 0;
 				for (int cy = 0; cy < 2; ++cy)
 					for (int cx = 0; cx < 6; ++cx) {
-						if (fb.at(cx, cy).bg.kind() != Qtty::Color::Default)
+						if (filled(fb.at(cx, cy)))
 							++fq;
 						bool on = false;
 						for (int y = cy * ch; y < (cy + 1) * ch && !on; ++y)
@@ -4780,7 +4787,7 @@ int suite_render(bool record) {
 				QSet<QPair<int, int>> hit;
 				for (int y = 0; y < 4; ++y)
 					for (int x = 0; x < 8; ++x)
-						if (b.at(x, y).bg.kind() == Qtty::Color::Rgb)
+						if (filled(b.at(x, y)))
 							hit.insert(qMakePair(x, y));
 				return hit;
 			};
@@ -6231,6 +6238,112 @@ int suite_render(bool record) {
 		if (off == 0 && t->horizontalHeader()->defaultSectionSize() % cw == 0)
 			printf("PASS: %s\n", hs);
 		else { printf("FAIL: %s\n", hs); ++r; }
+	}
+
+	// ---- a drawing's filled shapes: their ink, their edge, their turn ----
+	//
+	// From Qt's own analogclock and stardelegate examples, built unmodified:
+	// one clock hand of three, no hour mark, and no star. The shapes are
+	// filled in the palette's text colour, which under a light desktop's
+	// palette is black, and black was carried to a black terminal.
+	{
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		const QColor text = QGuiApplication::palette().color(QPalette::Text);
+		const auto painted = [](const std::function<void(QPainter &)> &draw) {
+			Qtty::CellBuffer b(10, 6);
+			Qtty::CellPaintDevice dev(b);
+			QPainter p(&dev);
+			p.setPen(Qt::NoPen);
+			draw(p);
+			p.end();
+			return b;
+		};
+		const auto check = [&r](bool ok, const char *what, const Qtty::CellBuffer &b) {
+			if (ok) { printf("PASS: %s\n", what); return; }
+			printf("FAIL: %s\n%s\n", what, qPrintable(b.to_text()));
+			++r;
+		};
+		const auto is_ink = [](const Qtty::Cell &c) {
+			return c.bg.kind() == Qtty::Color::Default
+			    && (c.attrs & Qtty::Attr::Reverse);
+		};
+		const QPolygonF whole({ QPointF(cw, ch), QPointF(cw * 5, ch),
+		                        QPointF(cw * 5, ch * 3), QPointF(cw, ch * 3) });
+		Qtty::CellBuffer b = painted([&](QPainter &p) {
+			p.setBrush(text);
+			p.drawPolygon(whole);
+		});
+		check(is_ink(b.at(2, 1)) && is_ink(b.at(4, 2)) && !is_ink(b.at(5, 1)),
+		      "a shape filled in the text colour is filled in the terminal's",
+		      b);
+
+		const auto plain = [&](const QRectF &rect, qreal scale) {
+			return painted([&](QPainter &p) {
+				p.scale(scale, scale);
+				p.fillRect(rect, text);
+			});
+		};
+		b = plain(QRectF(cw, ch, cw * 3, ch), 1);
+		const Qtty::CellBuffer across = plain(QRectF(0, 0, cw * 5, ch), 2);
+		const Qtty::CellBuffer scaled = plain(QRectF(0, 0, cw * 2, ch), 2);
+		check(b.at(2, 1).bg == Qtty::Color::rgb(text.rgb())
+		      && across.at(2, 1).bg == Qtty::Color::rgb(text.rgb())
+		      && is_ink(scaled.at(2, 1)),
+		      "but a swatch and a ground that reaches across keep their own"
+		      " colour, where a rectangle in a scaled drawing is ink", b);
+
+		// Half of one column, so the edge is one glyph; and a label on it.
+		const QColor red(200, 40, 40);
+		const QPolygonF left_part({ QPointF(cw, ch), QPointF(cw * 2.5, ch),
+		                            QPointF(cw * 2.5, ch * 2),
+		                            QPointF(cw, ch * 2) });
+		const QPolygonF right_part = left_part.translated(cw * 1.5, 0);
+		const auto half = [&](QPainter &p) {
+			p.setBrush(red);
+			p.drawPolygon(left_part);
+		};
+		b = painted(half);
+		check(b.at(1, 1).bg == Qtty::Color::rgb(red.rgb())
+		      && b.at(2, 1).ch == QStringLiteral("\u258c")
+		      && b.at(2, 1).fg == Qtty::Color::rgb(red.rgb())
+		      && b.at(2, 1).bg.kind() == Qtty::Color::Default,
+		      "a cell a shape covers half of is drawn as half a block", b);
+
+		b = painted([&](QPainter &p) {
+			half(p);
+			p.setBrush(QColor(40, 160, 60));
+			p.drawPolygon(right_part);
+		});
+		check(b.at(2, 1).bg == Qtty::Color::rgb(red.rgb())
+		      && b.at(2, 1).fg == Qtty::Color::rgb(qRgb(40, 160, 60)),
+		      "and two shapes that meet inside a cell are both in it", b);
+
+		b = painted([&](QPainter &p) {
+			half(p);
+			p.setPen(Qt::white);
+			p.drawText(QRectF(cw, ch, cw * 3, ch), Qt::AlignLeft,
+			           QStringLiteral("abc"));
+		});
+		check(b.at(2, 1).ch == QStringLiteral("b")
+		      && b.at(2, 1).bg == Qtty::Color::rgb(red.rgb())
+		      && b.at(3, 1).bg.kind() == Qtty::Color::Default,
+		      "a letter on a shape's edge stands on what most of the cell was",
+		      b);
+
+		// A rectangle turned 45 degrees about the middle leaves the corners
+		// of its bounding box alone.
+		b = painted([&](QPainter &p) {
+			p.setBrush(red);
+			p.translate(cw * 5, ch * 3);
+			p.rotate(45);
+			p.drawRect(QRectF(-ch * 2, -2, ch * 4, 4));
+		});
+		const double reach = ch * 2 / std::sqrt(2.0);
+		const int left = int((cw * 5 - reach) / cw) + 1;
+		const int top = int((ch * 3 - reach) / ch);
+		check(filled(b.at(5, 3)) && !filled(b.at(9 - left, top))
+		      && !filled(b.at(left, 5 - top)),
+		      "a turned rectangle is drawn turned, not as its bounding box", b);
 	}
 
 	return r;
