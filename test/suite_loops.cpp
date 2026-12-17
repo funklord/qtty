@@ -1201,7 +1201,10 @@ int suite_loops() {
 		// fires after the loop has already returned and finds nothing to
 		// close, which costs one timer; when they do not, the checks go red
 		// with their conditions printed instead of never finishing.
-		QTimer::singleShot(250, [] {
+		// Under valgrind the keys themselves take longer than a beat.
+		const int beat = qEnvironmentVariableIsEmpty("QTTY_UNDER_VALGRIND")
+		    ? 250 : 20000;
+		QTimer::singleShot(beat, [] {
 			for (QWidget *w : QApplication::topLevelWidgets())
 				if (auto *d = qobject_cast<QDialog *>(w))
 					if (d->isVisible()) d->reject();

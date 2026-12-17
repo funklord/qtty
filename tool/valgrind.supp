@@ -42,3 +42,14 @@
    obj:*
    obj:*
 }
+
+# Qt 6's QProcess asks the kernel whether waitid() knows P_PIDFD, with no place
+# for an answer. Linux takes a null infop, and valgrind's description of the
+# call does not say so. Only from inside QtCore.
+{
+   qt-probes-waitid-with-no-infop
+   Memcheck:Param
+   waitid(infop)
+   fun:syscall
+   obj:*libQt6Core.so*
+}
