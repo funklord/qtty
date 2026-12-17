@@ -347,7 +347,7 @@ int suite_runtime() {
 			}
 		};
 		int label_spacing = 0;
-		bool by_hand = false, whole = false;
+		bool by_hand = false, whole = false, fits = false;
 		const auto run = [&](QSize *grid, QSize *window, QSize cell = QSize(9, 18)) {
 			Reporting backend(QSize(40, 12));
 			backend.cell = cell;
@@ -361,6 +361,19 @@ int suite_runtime() {
 			auto *second = new QLabel(QStringLiteral("two"), board);
 			first->setGeometry(cw0, ch0, 4 * cw0, ch0);
 			second->setGeometry(6 * cw0, 2 * ch0, 5 * cw0, ch0);
+			// A list whose items ask for the width the view has.
+			struct Wide : QStyledItemDelegate {
+				using QStyledItemDelegate::QStyledItemDelegate;
+				QSize sizeHint(const QStyleOptionViewItem &,
+				               const QModelIndex &) const override {
+					const auto *of = qobject_cast<QAbstractItemView *>(parent());
+					return QSize(of->viewport()->width(), GridMetrics::ch());
+				}
+			};
+			auto *list = new QListWidget;
+			list->setItemDelegate(new Wide(list));
+			list->addItem(QStringLiteral("row"));
+			v->addWidget(list, 2);
 			auto *boat = new QLabel(board);
 			boat->setPixmap(QPixmap(37, 41));
 			boat->setGeometry(cw0, 4 * ch0, 37, 41);
@@ -377,6 +390,7 @@ int suite_runtime() {
 				const int w = GridMetrics::cw(), h = GridMetrics::ch();
 				by_hand = first->geometry() == QRect(w, h, 4 * w, h)
 				       && second->geometry() == QRect(6 * w, 2 * h, 5 * w, h);
+				fits = list->horizontalScrollBar()->maximum() == 0;
 				whole = boat->pos() == QPoint(w, 4 * h)
 				     && boat->width() + w / 2 >= 37
 				     && boat->height() + h / 2 >= 41;
@@ -393,6 +407,8 @@ int suite_runtime() {
 		      " is its cells in that grid");
 		CHECK(by_hand, "and what the application placed by hand is in the"
 		      " cells it was put in");
+		CHECK(fits, "and a list's items are laid out in the width the view has"
+		      " after it");
 		CHECK(whole, "and a picture so placed is not cut down with them");
 		CHECK(GridMetrics::cw() == cw0 && GridMetrics::ch() == ch0,
 		      "and the grid goes back when the run ends");

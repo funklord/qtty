@@ -1348,6 +1348,13 @@ static bool install_grid_font(const QFont &f) {
 	const QSize cells = terminal_cells();
 	if (cells.isEmpty()) return true;
 	relayout_live_routers(cells);
+	// Views lay their items out at the StyleChange above, in the width the
+	// window had then: a list whose delegate asks for the view's width had a
+	// scroll bar for the pixels the window has since lost, in cells as wide as
+	// before. The chat example, in kitty.
+	for (const QPointer<QWidget> &w : std::as_const(alive))
+		if (auto *view = qobject_cast<QAbstractItemView *>(w.data()))
+			if (view->isVisible()) view->doItemsLayout();
 	// AND A FULL REPAINT, not merely a frame. Every cell on the screen was
 	// drawn at the old metrics, and the diff compares cells rather than
 	// pixels -- so a cell whose glyph has not changed is a cell the next

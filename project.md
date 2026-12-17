@@ -85,10 +85,10 @@ about them is struck).
 See section 8a, which carries what the session of 2026-11-13 and 11-18
 knew** -- two rendering defects closed (a
 frame's cached insets, and the contract that said one event filter where
-there are seven), the sabotage spec at 1079 entries, what a full sweep
+there are seven), the sabotage spec at 1080 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2835 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
+2836 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65036,7 +65036,9 @@ wheyou" in tmux, whose cell is 16 pixels where the words had been measured on
 one of 10. Such a widget keeps its place and size in cells now: one whose
 parent has no layout, is not one of Qt's containers, and has not been moved by
 the application in answer to the new grid. A label with a picture keeps its
-size in pixels, which is the picture's.
+size in pixels, which is the picture's. Item views are laid out once more after
+the windows have their new size: the chat example's delegate asks for the
+view's width, and had a scroll bar for the pixels the window had lost.
 
 ### 8.840 QDrag::exec() itself, for a program that asks (2026-12-17)
 

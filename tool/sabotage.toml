@@ -11708,3 +11708,11 @@ find = "if (!drew || (!body && g.share * 20 >= cw * ch))"
 into = "if (!drew)"
 count = 1
 check = "a thin ring is drawn without gaps"
+
+[[sabotage]]
+name = "items keep the width a view had on the old grid"
+file = "src/runtime/application.cpp"
+find = "\t\t\tif (view->isVisible()) view->doItemsLayout();"
+into = "\t\t\t(void)view;"
+count = 1
+check = "and a list's items are laid out in the width the view has"
