@@ -505,7 +505,8 @@ int suite_render(bool record) {
 			int inked = -1, extra = 0;
 			for (int y = 0; y < 4; ++y)
 				for (int x = 0; x < 4; ++x)
-					if (b.at(x, y).bg.kind() != Qtty::Color::Default) {
+					if (b.at(x, y).ch == QStringLiteral("\u2500")
+					    && b.at(x, y).fg == Qtty::Color::rgb(qRgb(255, 0, 0))) {
 						if (inked < 0) inked = y;
 						else if (y != inked) ++extra;
 					}

@@ -463,27 +463,13 @@ int suite_widgets() {
 		       " with a colour sheet [%s]; a label with one [%s]\n",
 		       qPrintable(a1), qPrintable(a2), qPrintable(a3),
 		       qPrintable(a4));
-		// AND THE COLOUR-ONLY CASE IS THE VERSION'S ANSWER RATHER THAN
-		// THIS LIBRARY'S. Qt 6.8.2 draws nothing at all; Qt 5.15.15 draws
-		// "Hi", keeping the text and losing only the brackets -- measured
-		// 2026-10-20, and Qt 5's is the better of the two for a terminal
-		// user, who at least sees the label.
-		//
-		// Pinned PER VERSION rather than loosened to a relationship that
-		// covers both, because this check exists to notice the behaviour
-		// changing in either direction, and "either nothing or the text"
-		// is exactly the sentence that would stop noticing.
-		const QString tinted_expect =
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-		    QString();
-#else
-		    QStringLiteral("Hi");
-#endif
-		CHECK(a1 == QStringLiteral("<Hi>") && a2 == QStringLiteral("Hi")
-		      && a3 == tinted_expect && a4 == QStringLiteral("Hi"),
-		      "a style sheet costs a button its brackets, and a colour-only "
-		      "one draws it not at all, while a label is unharmed -- pinned "
-		      "as measured rather than as wanted");
+		// The colour-only one drew nothing at all on Qt 6, and the words
+		// without their brackets on Qt 5.
+		CHECK(a1 == QStringLiteral("<Hi>") && a3 == QStringLiteral("<Hi>")
+		      && a4 == QStringLiteral("Hi"),
+		      "a button that a style sheet only colours is a button still");
+		CHECK(a2 == QStringLiteral("\u2500\u2500\u2500\u2500Hi\u2500\u2500\u2500\u2500"),
+		      "and one it gives a border has the border, in one row of it");
 	}
 
 

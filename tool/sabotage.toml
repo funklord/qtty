@@ -383,8 +383,8 @@ check = "and a transparent pen draws no text"
 [[sabotage]]
 name = "a pen's ink ignores the ground under it"
 file = "src/render/cell_paint.cpp"
-find = "\tif (alpha >= 255 || ink.kind() != Color::Rgb"
-into = "\tif (true || ink.kind() != Color::Rgb"
+find = "\tif (alpha >= 255) return ink;"
+into = "\tif (true) return ink;"
 count = 1
 check = "and a translucent pen blends with the ground"
 
@@ -2612,19 +2612,6 @@ find = "\tconst QVector<QWidget *> open = input_popups();"
 into = "\tconst QVector<QWidget *> open = popups();"
 count = 1
 check = "typing still reaches the window a person is in"
-
-[[sabotage]]
-# The stamp back to Show alone, which is after Qt has created the platform
-# window: the second dialog then takes the process down. 8.196. The suite
-# cannot report a failure it does not survive, so this entry expects the
-# crash rather than a red line.
-name = "a window is stamped only once it is being shown"
-file = "src/runtime/input_router.cpp"
-find = "\tif (e->type() == QEvent::Polish) {\n\t\tif (auto *w = qobject_cast<QWidget *>(o))\n\t\t\tif (w->isWindow() && w != win_)\n\t\t\t\tstamp_offscreen(w);\n\t}\n"
-into = ""
-count = 1
-check = "three dialogs opened and closed in turn"
-expect = "crash"
 
 [[sabotage]]
 # The completer's list given the keys again, so Qt's own filter hides it
@@ -11728,8 +11715,8 @@ check = "a marked piece of a line is marked on its own row"
 [[sabotage]]
 name = "an MDI window's title bar is the base style's"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\tdev->buffer().fill(QRect(c.left(), c.top(), c.width(), 1), Cell{});\n\t\t\treturn;\n\t\tcase CC_ComboBox"
-into = "\t\t\tbreak;\n\t\tcase CC_ComboBox"
+find = "\t\t\tdev->buffer().fill(QRect(c.left(), c.top(), c.width(), 1), Cell{});\n\t\t\treturn;\n\t\t// And a maximised one's"
+into = "\t\t\tbreak;\n\t\t// And a maximised one's"
 count = 1
 check = "and the name stands on the terminal's own ground"
 
@@ -11803,7 +11790,8 @@ file = "src/runtime/input_router.cpp"
 find = "\tif (QGuiApplication::platformName() == QLatin1String(\"offscreen\")\n"
 into = "\tif (false && QGuiApplication::platformName() == QLatin1String(\"offscreen\")\n"
 count = 1
-check = "a message box that is kept after it has closed does not go on"
+check = "three message boxes opened and closed in turn"
+expect = "crash"
 
 [[sabotage]]
 name = "a dialog run before exec() has no terminal"
@@ -11892,3 +11880,19 @@ find = "\t\t\t\tif (alpha * 2 < 255) dev_->shaded(x, y, after.bg);\n"
 into = ""
 count = 1
 check = "a faint shade over a picture leaves the picture"
+
+[[sabotage]]
+name = "a coloured button's words have no height"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\tif (b->rect.height() >= GridMetrics::ch())\n\t\t\t\treturn button_words(b, w);"
+into = "\t\t\tif (false)\n\t\t\t\treturn button_words(b, w);"
+count = 1
+check = "a button that a style sheet only colours is a button still"
+
+[[sabotage]]
+name = "a style sheet's border is a slab"
+file = "src/render/cell_paint.cpp"
+find = "\t\tif (!outline_only && !fine_fills_ && (flat || upright)) {"
+into = "\t\tif (false && !outline_only && !fine_fills_ && (flat || upright)) {"
+count = 1
+check = "and one it gives a border has the border, in one row of it"

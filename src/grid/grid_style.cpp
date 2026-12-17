@@ -1662,6 +1662,20 @@ static void draw_title_buttons(CellBuffer &b, const QRect &c, const QWidget *w,
 	}
 }
 
+// Where a button's words are, for Qt to write them itself, as it does under a
+// style sheet: the cells they have between their brackets. Qt's own inset is
+// the frame's width on all four sides, a cell, and left a button of one row no
+// height to write in: one given `color: red` was not on the screen at all.
+static QRect button_words(const QStyleOptionButton *b, const QWidget *w) {
+	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+	const int room = qMax(cw, b->rect.width() - 2 * cw);
+	const int words = text_cells(strip_mnemonic(push_button_label(b, w))) * cw;
+	const bool plain = b->icon.isNull() && words > 0
+	    && !(b->features & QStyleOptionButton::HasMenu);
+	return QRect(b->rect.left() + cw, b->rect.top(),
+	             plain ? qMin(words, room) : room, ch);
+}
+
 // What a tab is called. One with an icon and no words, a sidebar's, is called
 // by its tool tip, as such a button is: okular's three were empty brackets.
 static QString tab_label(const QStyleOptionTab *t, const QWidget *w) {
@@ -1918,6 +1932,10 @@ QRect GridStyle::subElementRect(SubElement se, const QStyleOption *opt,
 
 QRect GridStyle::sub_element_rect(SubElement se, const QStyleOption *opt,
                                   const QWidget *w) const {
+	if (se == SE_PushButtonContents)
+		if (const auto *b = qstyleoption_cast<const QStyleOptionButton *>(opt))
+			if (b->rect.height() >= GridMetrics::ch())
+				return button_words(b, w);
 	QRect r = QProxyStyle::subElementRect(se, opt, w);
 	// The vertical half of a framed widget's inset, which
 	// PM_DefaultFrameWidth cannot supply: it is one number and a cell is not
@@ -3659,7 +3677,26 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 			}
 			break;
 		case CE_PushButtonBevel:
-			return;                                   // bevel is the label's brackets
+			// Which is the label's brackets, and drawn with it. But a style
+			// sheet that colours a button has Qt write the words, and asks
+			// here for the rest: without them nothing said it was a button.
+			if (auto *b = qstyleoption_cast<const QStyleOptionButton *>(opt);
+			    b && w && qstrcmp(w->style()->metaObject()->className(),
+			                      "QStyleSheetStyle") == 0
+			    && !qobject_cast<const QCommandLinkButton *>(w)) {
+				const QRect words = button_words(b, w);
+				const Attrs ba = label_attrs(opt, w,
+				    (((opt->state & (State_HasFocus | State_Sunken | State_On))
+				      || owns_focus(w)) ? Attrs(Attr::Reverse) : Attrs())
+				    | ((b->features & QStyleOptionButton::DefaultButton)
+				       ? Attrs(Attr::Bold) : Attrs()));
+				const QRect at = cells_of(words, p, dev, w);
+				dev->buffer().put_cluster(at.left() - 1, at.top(),
+				                          QStringLiteral("<"), Color(), Color(), ba);
+				dev->buffer().put_cluster(at.right() + 1, at.top(),
+				                          QStringLiteral(">"), Color(), Color(), ba);
+			}
+			return;
 		case CE_PushButtonLabel:
 			if (auto *b = qstyleoption_cast<const QStyleOptionButton *>(opt)) {
 				QRect bc = w ? widget_cells(w->rect(), p, dev, w) : c;

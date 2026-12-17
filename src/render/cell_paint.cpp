@@ -2187,6 +2187,28 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 		if (fold_into_underline(QPointF(m.left(), mid),
 		                        QPointF(m.right(), mid)))
 			return;
+		// A RULE ARRIVES AS A FILL TOO: each edge of a style sheet's
+		// `border: 1px solid` is a rectangle one pixel thick. It coloured the
+		// cells it passed, so a banner of three rows was a grey slab with its
+		// text on the top edge (diskcfgd). It is the line it looks like. Two
+		// cells long or more, since at one cell down it may be a caret, and
+		// the two are the same rectangle; and not in a plot, whose thin bars
+		// are data.
+		const bool flat = m.height() * 2 < GridMetrics::ch()
+		    && m.width() >= 2 * GridMetrics::cw();
+		const bool upright = m.width() * 2 < GridMetrics::cw()
+		    && m.height() >= 2 * GridMetrics::ch();
+		if (!outline_only && !fine_fills_ && (flat || upright)) {
+			if (brush_cell().erase) return;
+			const QPen had = pen_;
+			pen_ = QPen(brush_colour(brush_), 1);
+			const QPointF in = rn.center();
+			line(m.width() > m.height()
+			     ? QLineF(rn.left(), in.y(), rn.right(), in.y())
+			     : QLineF(in.x(), rn.top(), in.x(), rn.bottom()));
+			pen_ = had;
+			return;
+		}
 	}
 	// A box keeps its shape and loses the cells outside the clip, rather than
 	// being shrunk to fit: a smaller complete rectangle is a different frame,
