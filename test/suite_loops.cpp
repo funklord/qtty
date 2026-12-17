@@ -1306,6 +1306,61 @@ int suite_loops() {
 		      " platform to drag with");
 	}
 
+	// ---- and a tree's, between its items and into one --------------------
+	{
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		const auto dragged_to = [&](const QPoint &cell) {
+			QWidget h;
+			h.setAttribute(Qt::WA_DontShowOnScreen);
+			h.resize(GridMetrics::cells(20, 6));
+			auto *tree = new QTreeWidget(&h);
+			tree->setFrameShape(QFrame::NoFrame);
+			tree->setHeaderHidden(true);
+			tree->setGeometry(0, 0, 20 * cw, 6 * ch);
+			tree->setDragDropMode(QAbstractItemView::InternalMove);
+			for (const char *name : { "one", "two", "three" })
+				new QTreeWidgetItem(tree, { QString::fromLatin1(name) });
+			h.show();
+			QCoreApplication::processEvents();
+			NullBackend terminal(QSize(20, 6));
+			Qtty::take_terminal(&terminal);
+			InputRouter r(&h);
+			QTimer rest;
+			rest.setInterval(5);
+			QObject::connect(&rest, &QTimer::timeout, qApp, [&] {
+				if (!Qtty::drag_active()) return;
+				rest.stop();
+				r.on_mouse({cell, 1, false, false, true, 0});
+				r.on_mouse({cell, 1, false, true, false, 0});
+			});
+			rest.start();
+			r.on_mouse({QPoint(4, 0), 1, true, false, false, 0});
+			r.on_mouse({QPoint(6, 0), 1, false, false, true, 0});
+			r.on_mouse({QPoint(8, 0), 1, false, false, true, 0});
+			if (rest.isActive())
+				r.on_mouse({QPoint(8, 0), 1, false, true, false, 0});
+			rest.stop();
+			QCoreApplication::processEvents();
+			Qtty::release_terminal(&terminal);
+			QStringList out;
+			for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+				const QTreeWidgetItem *it = tree->topLevelItem(i);
+				out << it->text(0);
+				for (int k = 0; k < it->childCount(); ++k)
+					out << QStringLiteral("(%1)").arg(it->child(k)->text(0));
+			}
+			return out.join(QLatin1Char(' '));
+		};
+		const QString beside = dragged_to(QPoint(0, 1));
+		const QString into = dragged_to(QPoint(4, 1));
+		printf("info: a tree's item dragged beside another \"%s\", onto it"
+		       " \"%s\"\n", qPrintable(beside), qPrintable(into));
+		CHECK(beside == QStringLiteral("two one three")
+		      && into == QStringLiteral("two (one) three"),
+		      "a tree's item goes between two others when it is dropped left of"
+		      " one, and into the one it is dropped on");
+	}
+
 	// ---- a target that answers the enter and nothing else ----------------
 	//
 	// Which is enough on a desktop, and how Qt's own examples are written.

@@ -1392,6 +1392,9 @@ int suite_widgets() {
 		w.show();
 		QCoreApplication::processEvents();
 		const QString drawn = Qtty::test::snapshot_of(w, 40, 8);
+		CHECK(drawn.count(QStringLiteral("\u25b8")) == 1,
+		      "a column view marks the item with more behind it, and only"
+		      " that one");
 		CHECK(drawn.contains(QStringLiteral("src"))
 		          && drawn.contains(QStringLiteral("README")),
 		      "a column view draws its first column's names, which is the "
@@ -5005,9 +5008,25 @@ int suite_widgets() {
 		      "and the border is still a border either side of it, rather "
 		      "than a line of text where a frame should be");
 
+		// Nothing of the base style's bar behind it, and its buttons shown in
+		// the cells a press reaches them in.
+		bool grounded = false;
+		for (int x = 0; x < 30; ++x)
+			grounded = grounded || buf.at(x, 0).bg.kind() != Color::Default;
+		CHECK(!grounded, "and the name stands on the terminal's own ground,"
+		      " whether the window is the current one or not");
+		const int close_at = top.indexOf(QStringLiteral("\u2715"));
+		const QPointer<QMdiSubWindow> open = sub;
+		InputRouter mr(&mdi);
+		mr.on_mouse({QPoint(close_at, 0), 1, true, false, false, 0});
+		mr.on_mouse({QPoint(close_at, 0), 1, false, true, false, 0});
+		QCoreApplication::processEvents();
+		CHECK(close_at > 0 && (!open || !open->isVisible()),
+		      "and a press on the mark that closes it does");
+
 		// The title bar is one row, which is what lets the name share the
 		// border rather than straddling two.
-		CHECK(mdi.style()->pixelMetric(QStyle::PM_TitleBarHeight, nullptr, sub)
+		CHECK(mdi.style()->pixelMetric(QStyle::PM_TitleBarHeight, nullptr, &mdi)
 		          == GridMetrics::ch(),
 		      "the title bar itself measures one row, Qt's own 24 pixels "
 		      "against nineteen being what put it between two");

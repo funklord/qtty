@@ -3857,6 +3857,18 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 		// until the next event happened along.
 		QPointer<QWidget> alive(target);
 		update_hover(target, pos);
+		// A POINTER ARRIVES BY MOVING, and a terminal reports presses and
+		// drags and not that. A widget that tracks the mouse was told of a
+		// press in a place it had never heard of: an MDI window decides what
+		// is under the pointer as it moves, so its buttons, and its edges for
+		// resizing, answered no press at all. So it hears of the move first,
+		// as Qt sends one, to widgets that track. A menu has its own below.
+		if (alive && m.press && target->hasMouseTracking()
+		    && !qobject_cast<QMenu *>(target) && m.cell != last_press_cell_) {
+			QMouseEvent here(QEvent::MouseMove, QPointF(pos), QPointF(screen),
+			                 Qt::NoButton, Qt::NoButton, mods);
+			QApplication::sendEvent(target, &here);
+		}
 		if (alive && m.press) {
 			prime_menu_motion(target, screen, mods);
 			grab_ = target;

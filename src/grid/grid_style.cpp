@@ -41,6 +41,7 @@
 #include <QCommandLinkButton>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMdiSubWindow>
 #include <QToolButton>
 #include <QToolBar>
 #include <QWidget>
@@ -1628,6 +1629,33 @@ static int one_line_row(const QStyleOption *opt, QPainter *p, CellPaintDevice *d
 	                   opt->rect.top() + (opt->rect.height() - ch + 1) / 2,
 	                   GridMetrics::cw(), ch);
 	return qBound(c.top(), cells_of(middle, p, dev, w).top(), c.bottom());
+}
+
+// The marks of an MDI window's title bar, each over the middle of where the
+// style says its button is, which is what the window's own hit test asks.
+static void draw_title_buttons(CellBuffer &b, const QRect &c, const QWidget *w,
+                               int after, Attrs a) {
+	QStyleOptionTitleBar bar;
+	bar.initFrom(w);
+	bar.rect = QRect(0, 0, w->width(),
+	                 w->style()->pixelMetric(QStyle::PM_TitleBarHeight, &bar, w));
+	bar.titleBarFlags = w->windowFlags();
+	bar.titleBarState = int(w->windowState());
+	bar.subControls = QStyle::SC_All;
+	const struct { QStyle::SubControl part; const char16_t mark; } buttons[] = {
+		{ QStyle::SC_TitleBarCloseButton, u'\u2715' },
+		{ QStyle::SC_TitleBarMaxButton, u'\u25a1' },
+		{ QStyle::SC_TitleBarNormalButton, u'\u25ab' },
+		{ QStyle::SC_TitleBarMinButton, u'_' },
+	};
+	for (const auto &button : buttons) {
+		const QRect at = w->style()->subControlRect(QStyle::CC_TitleBar, &bar,
+		                                            button.part, w);
+		if (at.isEmpty()) continue;
+		const int x = c.left() + at.center().x() / GridMetrics::cw();
+		if (x <= after || x >= c.right()) continue;
+		b.put_cluster(x, c.top(), QString(QChar(button.mark)), Color(), Color(), a);
+	}
 }
 
 GridStyle::GridStyle() : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion"))) {}
@@ -3227,13 +3255,21 @@ void GridStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPai
 				const QString name =
 				    elide_to_cells(w->windowTitle(), c.width() - 6);
 				int x = c.left() + 2;
-				const Attrs a = with_state(opt);
+				// The current one of several is bold, as its bar is coloured on
+				// a desktop.
+				const bool mdi = qobject_cast<const QMdiSubWindow *>(w);
+				const Attrs a = with_state(opt)
+				    | (mdi && (opt->state & State_Active) ? Attrs(Attr::Bold)
+				                                          : Attrs());
 				dev->buffer().put_cluster(x++, c.top(), QStringLiteral(" "),
 				                          Color(), Color(), a);
 				x += dev->buffer().text(x, c.top(), name, Color(), Color(), a,
 				                        opt->direction);
 				dev->buffer().put_cluster(x, c.top(), QStringLiteral(" "),
 				                          Color(), Color(), a);
+				// And the bar's buttons, which a press reaches and nothing
+				// showed.
+				if (mdi) draw_title_buttons(dev->buffer(), c, w, x, a);
 			}
 			return;
 		// A one-row line edit is bracketed, the way the combo box and the spin
@@ -3454,6 +3490,18 @@ void GridStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPai
 		                     Color(), Color(), with_state(opt)); return;
 		case PE_IndicatorArrowLeft:  dev->buffer().text(c.left(), c.top(), QStringLiteral("◂"),
 		                     Color(), Color(), with_state(opt)); return;
+		// More columns to the right, in a column view. Qt draws a triangle
+		// in a highlighted box, which came out as two dots on a white cell.
+		case PE_IndicatorColumnViewArrow: {
+			const bool rtl = opt->direction == Qt::RightToLeft;
+			const bool on = opt->state & State_Selected;
+			const QString mark = rtl ? QStringLiteral("◂") : QStringLiteral("▸");
+			dev->buffer().put_cluster(c.left() + (c.width() - 1) / 2,
+			                          c.top() + (c.height() - 1) / 2, mark,
+			                          Color(), Color(), with_state(opt)
+			                          | (on ? Attrs(Attr::Reverse) : Attrs()));
+			return;
+		}
 		case PE_IndicatorArrowRight: dev->buffer().text(c.left(), c.top(), QStringLiteral("▸"),
 		                     Color(), Color(), with_state(opt)); return;
 		// Suppress pixel-noise primitives; selection is handled semantically
@@ -4854,6 +4902,13 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 				return;
 			}
 			break;
+		// An MDI window's title bar is its top border, which PE_FrameWindow
+		// draws with the name on it. The base style's was left under that: its
+		// colours behind the name, white on white where the window was not
+		// the current one.
+		case CC_TitleBar:
+			dev->buffer().fill(QRect(c.left(), c.top(), c.width(), 1), Cell{});
+			return;
 		case CC_ComboBox: {
 			// A box needs three rows to have a line inside it, and since
 			// sizeFromContents made a combo one cell tall it never has them.

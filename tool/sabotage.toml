@@ -11724,3 +11724,43 @@ find = "\t             thin_y ? 1 : qMax(1, qRound(m.bottom() / ch) - t));"
 into = "\t             thin_y ? 1 : qMax(1, int(std::ceil(m.bottom() / ch)) - t));"
 count = 1
 check = "a marked piece of a line is marked on its own row"
+
+[[sabotage]]
+name = "an MDI window's title bar is the base style's"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\tdev->buffer().fill(QRect(c.left(), c.top(), c.width(), 1), Cell{});\n\t\t\treturn;\n\t\tcase CC_ComboBox"
+into = "\t\t\tbreak;\n\t\tcase CC_ComboBox"
+count = 1
+check = "and the name stands on the terminal's own ground"
+
+[[sabotage]]
+name = "an MDI window's buttons are marked a cell off"
+file = "src/grid/grid_style.cpp"
+find = "at.center().x() / GridMetrics::cw();"
+into = "at.center().x() / GridMetrics::cw() - 3;"
+count = 1
+check = "and a press on the mark that closes it does"
+
+[[sabotage]]
+name = "a column view's arrow is the base style's"
+file = "src/grid/grid_style.cpp"
+find = "\t\tcase PE_IndicatorColumnViewArrow: {"
+into = "\t\tcase PE_IndicatorColumnViewArrow: if (true) break; else {"
+count = 1
+check = "a column view marks the item with more behind it"
+
+[[sabotage]]
+name = "a drop on a tree's item always goes beside it"
+file = "src/runtime/drag.cpp"
+find = "\tif (tree && (at.column() != 0"
+into = "\tif (false && (at.column() != 0"
+count = 1
+check = "a tree's item goes between two others when it is dropped left"
+
+[[sabotage]]
+name = "a press comes to a tracking widget with no move before it"
+file = "src/runtime/input_router.cpp"
+find = "\t\tif (alive && m.press && target->hasMouseTracking()"
+into = "\t\tif (false && alive && m.press && target->hasMouseTracking()"
+count = 1
+check = "and a press on the mark that closes it does"

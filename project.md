@@ -85,10 +85,10 @@ about them is struck).
 See section 8a, which carries what the session of 2026-11-13 and 11-18
 knew** -- two rendering defects closed (a
 frame's cached insets, and the contract that said one event filter where
-there are seven), the sabotage spec at 1081 entries, what a full sweep
+there are seven), the sabotage spec at 1086 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2837 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
+2841 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65106,3 +65106,16 @@ The quadrant glyphs of 8.834 are in fewer fonts than the half blocks (8 of 20
 fixed-pitch families against 11, section 7's count), which matters only to a
 terminal that takes them from the font: kitty, foot, VTE, WezTerm, Alacritty and
 Ghostty draw them themselves.
+
+### 8.844 The stock widgets no pass had looked at (2026-12-17)
+
+Printing, its preview, What's This, an MDI area, a floating dock, a wizard with
+artwork and a column view, looked at in kitty as 8.843 does the examples. Two
+were wrong. An MDI window's title bar was still the base style's under the
+border that carries its name, white behind white where the window was not the
+current one; the border alone is drawn now, the current name bold, and the
+bar's buttons are marked over the places Qt has them. None of them answered a
+press: an MDI window learns what is under the pointer as it moves, and a
+terminal reports presses and drags and no bare motion. The router sends a
+widget that tracks the mouse the move that a press implies. A
+column view's arrow was two dots on a white cell and is `▸`.
