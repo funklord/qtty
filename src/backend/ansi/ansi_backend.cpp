@@ -283,8 +283,8 @@ AnsiBackend::AnsiBackend() {
 		if (!caps_.answered && inside_tmux()) {
 			QByteArray more;
 			const TermCaps again =
-			    collect_caps(0, 1, wait_ms, nullptr, &more);
-			pending_ += more;
+			    collect_caps(0, 1, wait_ms, &more);
+			pending_ = strip_escapes(pending_ + more);
 			// Only when it learned something. `collect_caps()` builds a
 			// fresh TermCaps, so assigning it unconditionally throws away
 			// whatever the first attempt DID gather -- and the first

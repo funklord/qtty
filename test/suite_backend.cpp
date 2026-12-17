@@ -7435,6 +7435,41 @@ int suite_backend() {
 		CHECK(without.contains("TYPED[]"),
 		      "and nothing is invented when nothing was typed");
 
+		// A REPLY THE WINDOW CLOSED ON IN THE MIDDLE is joined to its other
+		// half when that comes, where the first half was dropped and the
+		// second was typed into whatever had the focus. Cut at three places:
+		// after the ESC alone, inside a CSI, and inside a DCS.
+		int typed_wrong = 0;
+		for (const auto &cut : { std::pair<const char *, const char *>
+		         { "\033", "P1+r726570=2563\033\\" },
+		         { "\033[?62;", "4c" },
+		         { "\033P1+r72657", "0=2563\033\\" } }) {
+			const QByteArray split = fatal_child(true, [] {
+				Qtty::AnsiBackend backend;
+				Recorder rec;
+				backend.set_event_sink(&rec);
+				QString got;
+				for (int i = 0; i < 2000 && got != QLatin1String("q"); ++i) {
+					QCoreApplication::processEvents();
+					got.clear();
+					for (const KeyEvent &k : rec.keys) got += k.text;
+					usleep(1000);
+				}
+				fprintf(stderr, "\nTYPED[%s]\n", qPrintable(got));
+				::_exit(0);
+			}, QByteArray(cut.first), nullptr, nullptr,
+			   QByteArray(cut.second) + "q", 200);
+			if (split.contains("TYPED[q]")) continue;
+			++typed_wrong;
+			const int at = split.indexOf("TYPED[");
+			printf("info: a reply cut after %d byte(s) -> %s\n",
+			       int(qstrlen(cut.first)), at < 0 ? "no marker"
+			       : split.mid(at, 40).toPercentEncoding("[] ").constData());
+		}
+		CHECK(typed_wrong == 0,
+		      "a terminal's reply cut in two by the end of the query is not"
+		      " typed into the program, and the key after it is");
+
 		// THE KEYBOARD PROTOCOL, END TO END, which 8.270 said was not
 		// asserted on the wire and named this fixture as what it would
 		// take. The preload is the terminal's answer -- CSI ? 1 u for the

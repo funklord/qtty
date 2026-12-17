@@ -237,8 +237,13 @@ bool caps_complete(const QByteArray &buf);
 // left the case it exists for: over a slow link the reply window is longest,
 // which is exactly when somebody types ahead, and their keys arrive
 // interleaved with the answers rather than in front of them.
+//
+// And a reply the window closed on in the middle: its first half is kept, at
+// the end, so that the decoder it is handed to joins it to the rest.
 TermCaps collect_caps(int in_fd, int out_fd, int timeout_ms,
                       QByteArray *raw = nullptr, QByteArray *typed = nullptr);
+// The rule itself, over bytes read by somebody else.
+QByteArray strip_escapes(const QByteArray &buf);
 
 } // namespace Qtty
 

@@ -653,7 +653,8 @@ bool caps_complete(const QByteArray &buf) {
 	return probe.answered;
 }
 
-// Everything in `buf` that is not part of an escape sequence.
+// Everything in `buf` that is not part of an escape sequence, and the start of
+// one that has not all arrived.
 //
 // This is the type-ahead rule, and it replaced a narrower one that kept only
 // the bytes BEFORE the first ESC. That was safe and left the case this exists
@@ -666,21 +667,27 @@ bool caps_complete(const QByteArray &buf) {
 // -- or half of one, split across two reads -- reaching the application as
 // input, which types garbage into somebody's document. Dropping it costs a
 // typed arrow or function key in the few milliseconds of the query, which is
-// the smaller loss and is stated rather than hidden. An incomplete sequence at
-// the end of the buffer is dropped for the same reason.
-static QByteArray strip_escapes(const QByteArray &buf) {
+// the smaller loss and is stated rather than hidden.
+//
+// THE UNFINISHED ONE AT THE END IS KEPT, for the decoder to finish. It was
+// dropped "for the same reason", and that did the very thing the reason is
+// against: its other half arrived after the query was over, without the
+// opener that made it a reply, and was typed. Seen in Qt's diagramscene
+// example started in a busy kitty: the font box, which has the focus, read
+// "DejaVu Sans Mono5635c455b257032...", the end of the XTGETTCAP answer.
+QByteArray strip_escapes(const QByteArray &buf) {
 	QByteArray out;
 	int i = 0;
 	while (i < buf.size()) {
 		const unsigned char c = buf[i];
 		if (c != 0x1b) { out += char(c); ++i; continue; }
-		if (i + 1 >= buf.size()) break;            // a lone trailing ESC
+		if (i + 1 >= buf.size()) return out + buf.mid(i);
 		const char kind = buf[i + 1];
 		int j = i + 2;
 		if (kind == '[') {                         // CSI: ... final 0x40..0x7e
 			while (j < buf.size() && (uchar(buf[j]) < 0x40 || uchar(buf[j]) > 0x7e))
 				++j;
-			if (j >= buf.size()) break;            // not all here yet
+			if (j >= buf.size()) return out + buf.mid(i);
 			i = j + 1;
 		} else if (kind == ']' || kind == 'P' || kind == '_' || kind == '^'
 		           || kind == 'X') {               // OSC/DCS/APC/PM/SOS: ... ST
@@ -690,7 +697,7 @@ static QByteArray strip_escapes(const QByteArray &buf) {
 				    && buf[j + 1] == '\\') { ++j; break; }     // ESC backslash
 				++j;
 			}
-			if (j >= buf.size()) break;
+			if (j >= buf.size()) return out + buf.mid(i);
 			i = j + 1;
 		} else {
 			i = i + 2;                             // SS3, or Alt and a letter

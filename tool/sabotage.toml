@@ -11460,3 +11460,11 @@ find = "\tif (upright) { fill_rectf(r); return; }"
 into = "\tif (true) { fill_rectf(r); return; }"
 count = 1
 check = "a turned rectangle is drawn turned"
+
+[[sabotage]]
+name = "the first half of a split reply is dropped"
+file = "src/backend/ansi/term_caps.cpp"
+find = "\t\t\tif (j >= buf.size()) return out + buf.mid(i);\n\t\t\ti = j + 1;\n\t\t} else {"
+into = "\t\t\tif (j >= buf.size()) break;\n\t\t\ti = j + 1;\n\t\t} else {"
+count = 1
+check = "a terminal's reply cut in two by the end of the query"

@@ -64966,3 +64966,14 @@ PEN in that colour has been the terminal's own since `line_for()`.
   cell, and the ground becomes whatever had more of it. A cell with less than
   a tenth of it covered is left alone, unless the shape has no better cell.
 - **A turned rectangle is a polygon.** `drawRects()` filled its bounding box.
+
+### 8.837 A reply cut in two by the end of the query was typed (2026-12-17)
+
+The font box of Qt's diagramscene, started in a busy kitty, read "DejaVu Sans
+Mono5635c455b257032...": the second half of the terminal's XTGETTCAP answer.
+`strip_escapes()` dropped a sequence that had not all arrived when the query's
+100 ms were over, so that half of a reply would not reach the program -- and
+the other half, arriving a moment later without its opener, did. The first
+half is now kept for the decoder, which joins them, so the answer is learned
+too. A slow link is where this happens, and it typed into whatever had the
+focus.
