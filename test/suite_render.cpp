@@ -4105,14 +4105,14 @@ int suite_render(bool record) {
 				int n = 0;
 				for (int cy = 0; cy < 4; ++cy)
 					for (int cx = 0; cx < 20; ++cx) {
-						// A tenth of the cell, which is what the fill asks:
-						// less is the shape's corner reaching over from
-						// the cell beside, which is drawn.
+						// A twentieth of the cell, which is what the fill
+						// asks of a thin shape: less is its corner reaching
+						// over from the cell beside, which is drawn.
 						int on = 0;
 						for (int y = cy * ch; y < (cy + 1) * ch; ++y)
 							for (int x = cx * cw; x < (cx + 1) * cw; ++x)
 								if (qAlpha(im.pixel(x, y)) >= 127) ++on;
-						if (on * 10 >= cw * ch) ++n;
+						if (on * 20 >= cw * ch) ++n;
 					}
 				return n;
 			};
@@ -6327,6 +6327,38 @@ int suite_render(bool record) {
 		      && b.at(3, 1).bg.kind() == Qtty::Color::Default,
 		      "a letter on a shape's edge stands on what most of the cell was",
 		      b);
+
+		// A ring a pixel and a half thick is whole all the way round: no
+		// cell of it is full, so none of its crumbs is noise.
+		{
+			Qtty::CellBuffer ring(24, 12);
+			QImage seen(24 * cw, 12 * ch, QImage::Format_ARGB32);
+			seen.fill(Qt::transparent);
+			QPainterPath path;
+			path.setFillRule(Qt::OddEvenFill);
+			const QRectF outer(cw * 2.3, ch * 1.2, cw * 18, ch * 9);
+			path.addEllipse(outer);
+			path.addEllipse(outer.adjusted(1.5, 1.5, -1.5, -1.5));
+			Qtty::CellPaintDevice dev(ring);
+			for (QPaintDevice *to : { static_cast<QPaintDevice *>(&dev),
+			                          static_cast<QPaintDevice *>(&seen) }) {
+				QPainter p(to);
+				p.setPen(Qt::NoPen);
+				p.setBrush(red);
+				p.drawPath(path);
+			}
+			int missing = 0;
+			for (int y = 0; y < 12; ++y)
+				for (int x = 0; x < 24; ++x) {
+					int on = 0;
+					for (int v = 0; v < ch; ++v)
+						for (int u = 0; u < cw; ++u)
+							if (qAlpha(seen.pixel(x * cw + u, y * ch + v)) > 127)
+								++on;
+					if (on * 16 >= cw * ch && !filled(ring.at(x, y))) ++missing;
+				}
+			check(missing == 0, "a thin ring is drawn without gaps", ring);
+		}
 
 		// A rectangle turned 45 degrees about the middle leaves the corners
 		// of its bounding box alone.

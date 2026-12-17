@@ -85,10 +85,10 @@ about them is struck).
 See section 8a, which carries what the session of 2026-11-13 and 11-18
 knew** -- two rendering defects closed (a
 frame's cached insets, and the contract that said one event filter where
-there are seven), the sabotage spec at 1077 entries, what a full sweep
+there are seven), the sabotage spec at 1079 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2833 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
+2835 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -64965,7 +64965,8 @@ PEN in that colour has been the terminal's own since `line_for()`.
   terminal). This closes what 8.800 left: "an area's edge is whole cells". Two
   shapes that meet in a cell share it. Text or a line over an edge takes the
   cell, and the ground becomes whatever had more of it. A cell with less than
-  a tenth of it covered is left alone, unless the shape has no better cell.
+  a tenth of it covered is left alone beside a body and kept, down to a
+  twentieth, in a shape that is thin all over, or a ring has gaps.
 - **A turned rectangle is a polygon.** `drawRects()` filled its bounding box.
 
 ### 8.837 A reply cut in two by the end of the query was typed (2026-12-17)
@@ -65032,7 +65033,8 @@ draggabletext, which sets each word after the one before it, read "QtAcadeis
 wheyou" in tmux, whose cell is 16 pixels where the words had been measured on
 one of 10. Such a widget keeps its place and size in cells now: one whose
 parent has no layout, is not one of Qt's containers, and has not been moved by
-the application in answer to the new grid.
+the application in answer to the new grid. A label with a picture keeps its
+size in pixels, which is the picture's.
 
 ### 8.840 QDrag::exec() itself, for a program that asks (2026-12-17)
 

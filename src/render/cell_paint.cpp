@@ -3558,10 +3558,11 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 			at[lower ? 3 : 1] += within(middle, left + cw);
 		}
 	};
-	// The cells the shape only grazes, kept in case it does nothing else.
-	struct Graze { int x, y, mask; };
+	// The cells the shape only grazes, kept for the end: they are noise along
+	// the edge of a body and part of a line.
+	struct Graze { int x, y, mask, share; };
 	QVector<Graze> grazes;
-	bool drew = false;
+	bool drew = false, body = false;
 	const auto lay_quarters = [&](int y) {
 		const int upper = (ch + 1) / 2, lower = ch - upper;
 		const int narrow = cw / 2, wide = cw - narrow;
@@ -3583,7 +3584,9 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 			}
 			// A shape thinner than a quarter still shows, where it has a
 			// tenth of the cell. Less is its corner reaching over from the
-			// cell beside, which has it -- unless no cell does.
+			// cell beside, which has it -- unless the shape is thin all
+			// over, as a ring is, and then a twentieth counts; or no cell
+			// has even that.
 			const bool graze = !mask && total * 10 < cw * ch;
 			// Every quarter with as much of it, or a level band is a comb.
 			if (!mask && font.console) mask = most < 2 ? 3 : 12;
@@ -3592,10 +3595,11 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 					if (4 * share[q] * area[most] >= 3 * share[most] * area[q])
 						mask |= 1 << q;
 			if (graze) {
-				if (!drew) grazes.append({x, y, mask});
+				grazes.append({x, y, mask, total});
 				continue;
 			}
 			drew = true;
+			body = body || total * 2 > cw * ch;
 			if (mask == 15) buf.fill(QRect(x, y, 1, 1), written);
 			else fill_quarters(buf, x, y, mask, written);
 		}
@@ -3840,8 +3844,8 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 				wash(buf.at(x, y), src, a, written.bg, ground);
 			}
 	}
-	if (!drew)
-		for (const Graze &g : grazes)
+	for (const Graze &g : grazes)
+		if (!drew || (!body && g.share * 20 >= cw * ch))
 			fill_quarters(buf, g.x, g.y, g.mask, written);
 }
 

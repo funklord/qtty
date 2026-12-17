@@ -11692,3 +11692,19 @@ find = "near && near->intersects(c))"
 into = "near && false)"
 count = 1
 check = "a picture cut off by its item is in as many rows as"
+
+[[sabotage]]
+name = "a picture placed by hand is cut down to the cells it had"
+file = "src/runtime/application.cpp"
+find = "\t\tif (label && label_has_picture(label)) {"
+into = "\t\tif (false) {"
+count = 1
+check = "and a picture so placed is not cut down with them"
+
+[[sabotage]]
+name = "a thin shape loses the cells it has little of"
+file = "src/render/cell_paint.cpp"
+find = "if (!drew || (!body && g.share * 20 >= cw * ch))"
+into = "if (!drew)"
+count = 1
+check = "a thin ring is drawn without gaps"

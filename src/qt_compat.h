@@ -15,6 +15,7 @@
 
 #include <QtGlobal>
 #include <QKeySequence>
+#include <QLabel>
 #include <QPalette>
 #include <QString>
 #include <QStyle>
@@ -257,6 +258,15 @@ inline QList<QObject *> associated_objects(const QAction *a) {
 	out.reserve(widgets.size());
 	for (QWidget *w : widgets) out.append(w);
 	return out;
+#endif
+}
+
+// QLabel::pixmap() returns a pointer in Qt 5 and a value in Qt 6.
+inline bool label_has_picture(const QLabel *label) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+	return !label->pixmap().isNull();
+#else
+	return label->pixmap() && !label->pixmap()->isNull();
 #endif
 }
 

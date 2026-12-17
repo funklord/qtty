@@ -1255,6 +1255,13 @@ static void keep_in_cells(const QVector<Placed> &placed, int was_cw, int was_ch)
 		if (!p.widget || p.widget->geometry() != p.geometry) continue;
 		const QRect &g = p.geometry;
 		const int left = qRound(g.x() * across), top = qRound(g.y() * down);
+		// A label round a picture is as large as the picture, whose pixels
+		// are the same on any grid.
+		const auto *label = qobject_cast<const QLabel *>(p.widget.data());
+		if (label && label_has_picture(label)) {
+			p.widget->move(left, top);
+			continue;
+		}
 		p.widget->setGeometry(left, top,
 		                      qRound((g.x() + g.width()) * across) - left,
 		                      qRound((g.y() + g.height()) * down) - top);
