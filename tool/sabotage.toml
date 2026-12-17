@@ -11876,3 +11876,19 @@ find = "la & Attrs(Attr::Reverse) ? la\n"
 into = "false ? la\n"
 count = 1
 check = "and the chord of the current item is not dimmed on its bar"
+
+[[sabotage]]
+name = "a tab with no words is empty brackets"
+file = "src/grid/grid_style.cpp"
+find = "\treturn bar->tabToolTip(index).section("
+into = "\treturn QString().section("
+count = 1
+check = "a tab with no words is called by its tool tip"
+
+[[sabotage]]
+name = "a faint shade covers the picture under it"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\t\tif (alpha * 2 < 255) dev_->shaded(x, y, after.bg);\n"
+into = ""
+count = 1
+check = "a faint shade over a picture leaves the picture"

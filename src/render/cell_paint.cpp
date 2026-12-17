@@ -853,6 +853,21 @@ void CellPaintDevice::cleared(const QRect &cells) const {
 	for (Under &u : under_) u.cleared += cells & u.cells;
 }
 
+// A SHADE OVER A PICTURE LEAVES THE PICTURE. A cell has one ground, so the
+// shade cannot be seen through it, and hiding the picture behind the shade is
+// the worse half of that: okular dims the part of a page that is in view, at
+// 100 of 255, and that half of its thumbnail was black. Below half strength,
+// by left_out()'s argument; a stronger one covers, as a panel does.
+void CellPaintDevice::shaded(int x, int y, const Color &to) const {
+	const Color from = buf_.at(x, y).bg;
+	for (Under &u : under_) {
+		if (!u.cells.contains(x, y)) continue;
+		Cell &was = u.was[(y - u.cells.top()) * u.cells.width()
+		                  + x - u.cells.left()];
+		if (was.bg == from) was.bg = to;
+	}
+}
+
 void CellPaintDevice::settle_placements() {
 	const QString blank = QStringLiteral(" ");
 	// From the last, so that a picture cut into several moves only those
@@ -2256,7 +2271,10 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 			for (int x = c.left(); x <= c.right(); ++x) {
 				Cell &cell = dev_->buffer().at(x, y);
 				if (left_out(fine_fills_, alpha, cell.bg, ground)) continue;
-				wash(cell, src, alpha, f.cell.bg, ground);
+				Cell after = cell;
+				wash(after, src, alpha, f.cell.bg, ground);
+				if (alpha * 2 < 255) dev_->shaded(x, y, after.bg);
+				cell = after;
 			}
 		return;
 	}

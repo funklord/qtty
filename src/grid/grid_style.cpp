@@ -1662,6 +1662,21 @@ static void draw_title_buttons(CellBuffer &b, const QRect &c, const QWidget *w,
 	}
 }
 
+// What a tab is called. One with an icon and no words, a sidebar's, is called
+// by its tool tip, as such a button is: okular's three were empty brackets.
+static QString tab_label(const QStyleOptionTab *t, const QWidget *w) {
+	if (!t->text.isEmpty()) return t->text;
+	const auto *const bar = qobject_cast<const QTabBar *>(w);
+	if (!bar) return QString();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+	const int index = t->tabIndex;
+#else
+	const auto *const numbered = qstyleoption_cast<const QStyleOptionTabV4 *>(t);
+	const int index = numbered ? numbered->tabIndex : -1;
+#endif
+	return bar->tabToolTip(index).section(QLatin1Char('\n'), 0, 0);
+}
+
 GridStyle::GridStyle() : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion"))) {}
 GridStyle::GridStyle(QStyle *base) : QProxyStyle(base) {}
 
@@ -2774,7 +2789,7 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 			                   || t->shape == QTabBar::TriangularEast;
 			if (vertical) {
 				int cells = 0;
-				for (const QString &cl : to_clusters(strip_mnemonic(t->text)))
+				for (const QString &cl : to_clusters(strip_mnemonic(tab_label(t, w))))
 					cells += cluster_width(cl);
 				// A ROW for a close button, where the tab carries one. This
 				// branch rebuilds the size from the text and so discards the
@@ -2793,6 +2808,8 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 				                  || t->leftButtonSize.isValid()) ? 2 : 1;
 				return QSize((cells + 2) * cw, rows * ch);   // + two brackets
 			}
+			if (t->text.isEmpty())
+				return QSize(qMax(width, (text_cells(tab_label(t, w)) + 2) * cw), ch);
 		}
 		// A horizontal tab, which took the proxied width and so was short
 		// for a wide label by the same two cells the vertical one counts.
@@ -4440,7 +4457,7 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// tab bar's base rule to show through: "[One]-------X-". A
 				// tab is a region you can click, and the bracket is what says
 				// where it ends.
-				QString inner = strip_mnemonic(t->text);
+				QString inner = strip_mnemonic(tab_label(t, w));
 				const int room = qMax(0, c.width() - 2);
 				inner = elide_to_cells(inner, room);
 				// Padded in CELLS, which is the unit `room` is in.

@@ -130,6 +130,8 @@ public:
 	// These cells have been given the terminal's own ground, which looks like
 	// nothing drawn and is a panel: what is under it is covered.
 	void cleared(const QRect &cells) const;
+	// And a ground about to be shaded, faintly: what is under it stays.
+	void shaded(int x, int y, const Color &to) const;
 
 private:
 	struct Under {

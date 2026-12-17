@@ -65189,3 +65189,7 @@ boxes two rows high (meshlab). They are the marks of 8.844 in that row.
   itself is the menu's now, whoever else claims it.
 - **The chord of a menu's current item** was dim on the white bar, pale grey on
   white. It is as plain as the item's name there.
+- **A faint shade hid the picture under it.** okular dims the part of a page
+  that is in view, and that half of its thumbnail was black. Below half
+  strength the picture stays and the shade goes; a stronger one covers.
+- **A tab with an icon and no words** is called by its tool tip, as a button is.

@@ -12158,6 +12158,51 @@ int suite_widgets() {
 		      "a style a program sets is wrapped, and the object it made is"
 		      " still there");
 
+		// okular's sidebar: tabs that are an icon and a tool tip.
+		{
+			QTabBar bar;
+			bar.addTab(QString());
+			bar.addTab(QStringLiteral("two"));
+			bar.setTabToolTip(0, QStringLiteral("Contents"));
+			bar.resize(GridMetrics::cells(30, 1));
+			CHECK(Qtty::test::snapshot_of(bar, 30, 1)
+			          .startsWith(QStringLiteral("[Contents")),
+			      "a tab with no words is called by its tool tip");
+		}
+		// And its thumbnail: a picture, a part of it shaded.
+		{
+			struct Shaded : QWidget {
+				int strength = 0;
+				void paintEvent(QPaintEvent *) override {
+					QPainter p(this);
+					QPixmap page(size());
+					page.fill(Qt::red);
+					p.drawPixmap(0, 0, page);
+					p.fillRect(QRect(0, 0, width(), height() / 2),
+					           QColor(0, 0, 0, strength));
+				}
+			};
+			const auto shown = [](int strength) {
+				Shaded w;
+				w.strength = strength;
+				w.setAttribute(Qt::WA_DontShowOnScreen);
+				w.resize(GridMetrics::cells(10, 4));
+				w.show();
+				CellBuffer b(10, 4);
+				QVector<CellImage> images;
+				Qtty::render_once(w, b, &images);
+				int cells = 0;
+				for (const CellImage &i : std::as_const(images)) {
+					const QRect at = i.has_clip ? i.clip & i.cell_rect : i.cell_rect;
+					cells += at.width() * at.height();
+				}
+				return cells;
+			};
+			CHECK(shown(100) == 40 && shown(255) == 20,
+			      "a faint shade over a picture leaves the picture, and a panel"
+			      " covers it");
+		}
+
 		// A widget with a style of its own: qterminal's tabs.
 		struct Bold : QProxyStyle {
 			mutable int asked = 0;
