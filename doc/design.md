@@ -1105,9 +1105,9 @@ Coverage is declared, not discovered. Each widget is classified:
 | Class | Widgets | Meaning |
 |---|---|---|
 | **Native (Channel A)** | `QPushButton`, `QLabel` (plain), `QCheckBox`, `QRadioButton`, `QLineEdit`, `QComboBox`, `QGroupBox`, `QTabWidget`, `QScrollArea`, `QSplitter`, `QProgressBar`, `QSlider`, `QMenu`, `QMenuBar`, `QDialogButtonBox`, `QListView`, `QTreeView`, `QTableView` | Style-drawn, reviewed, snapshot-tested |
-| **Generic (Channel B)** | Custom `paintEvent` widgets, third-party | Renders legibly, no guarantees |
+| **Generic (Channel B)** | Custom `paintEvent` widgets, third-party, `QGraphicsView` | Renders legibly, no guarantees |
 | **Replaced** | *(empty -- see below)* | No cell-native substitute was needed, or written |
-| **Unsupported** | `QGraphicsView`, `QOpenGLWidget`, `QQuickWidget`, `QWebEngineView`, `QVideoWidget`, `QAxWidget` (Windows only) | Renders a labelled placeholder box |
+| **Unsupported** | `QOpenGLWidget` (as a `QGraphicsView`'s viewport too), `QQuickWidget`, `QWebEngineView`, `QVideoWidget`, `QAxWidget` (Windows only) | Renders a labelled placeholder box |
 
 Item views work because they paint through `QStyledItemDelegate`; a `CellItemDelegate`
 gives Channel A coverage for the common roles and inherits everything else.

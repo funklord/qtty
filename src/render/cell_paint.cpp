@@ -68,7 +68,7 @@ CellPaintDevice::~CellPaintDevice() { s_active = outer_; delete eng_; }
 // device, the filter stands down, and the widget paints normally. Section
 // 10.1's inertness rule made concrete.
 // design.md section 8.4's Unsupported tier: "renders a labelled placeholder
-// box". It promised one and nothing drew it -- measured, a QGraphicsView came
+// box". It promised one and nothing drew it -- measured, one of them came
 // out as 42 glyphs, every one of them its own empty QFrame border, which is
 // what any framed widget with no content draws. So an unsupported widget was
 // indistinguishable from a bug, which is the one thing a placeholder exists
@@ -86,7 +86,7 @@ CellPaintDevice::~CellPaintDevice() { s_active = outer_; delete eng_; }
 // its metaObject chain, QWindow and QWidget being disjoint hierarchies.
 // QQuickWidget is the reachable form of the same thing and is listed.
 //
-// The six that remain were checked against the installed Qt headers on
+// The five that remain were checked against the installed Qt headers on
 // 2026-11-11 and all exist. QAxWidget has no header on this machine because
 // ActiveQt is Windows-only; it is a real QWidget there, so it stays.
 static const char *unsupported_class(const QObject *o) {
@@ -470,8 +470,8 @@ public:
 		// A scene in an OpenGL viewport is still out of reach.
 		//
 		// It was a labelled box until pictures were good enough to carry
-		// one (design.md 8.4's Unsupported row): nine of the sixty-four
-		// examples Qt ships showed nothing else.
+		// one, and is in design.md 8.4's Generic row since: nine of the
+		// sixty-four examples Qt ships showed nothing else.
 		const auto *view = qobject_cast<const QGraphicsView *>(w->parentWidget());
 		const bool scene = view && view->viewport() == w;
 		if (scene && s_pixel_surfaces)
