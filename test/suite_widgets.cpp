@@ -12113,6 +12113,35 @@ int suite_widgets() {
 		      " block");
 	}
 
+	// A maximised MDI window's buttons move into the menu bar.
+	{
+		QMainWindow win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		auto *const area = new QMdiArea;
+		win.setCentralWidget(area);
+		win.menuBar()->addMenu(QStringLiteral("File"))->addAction(QStringLiteral("x"));
+		auto *const sub = area->addSubWindow(new QTextEdit(QStringLiteral("body")));
+		win.resize(GridMetrics::cells(40, 10));
+		win.show();
+		sub->showMaximized();
+		QCoreApplication::processEvents();
+		CellBuffer buf(40, 10);
+		Qtty::render_once(win, buf);
+		const QString bar = buf.to_text().section(QLatin1Char('\n'), 0, 0);
+		printf("info: a maximised window's bar \"%s\"\n", qPrintable(bar));
+		const int restore = bar.indexOf(QStringLiteral("\u25ab"));
+		CHECK(bar.contains(QStringLiteral("File")) && restore > 0
+		      && bar.contains(QStringLiteral("_"))
+		      && bar.contains(QStringLiteral("\u2715"))
+		      && buf.at(restore, 0).bg.kind() == Color::Default,
+		      "a maximised MDI window's buttons are marks in the menu bar");
+		InputRouter mr(&win);
+		mr.on_mouse({QPoint(restore, 0), 1, true, false, false, 0});
+		mr.on_mouse({QPoint(restore, 0), 1, false, true, false, 0});
+		QCoreApplication::processEvents();
+		CHECK(!sub->isMaximized(), "and a press on the one that restores it does");
+	}
+
 	// ---- installed programs, run as they are (8.845) --------------------
 	{
 		QGuiApplication::clipboard()->clear();

@@ -65172,3 +65172,12 @@ wrapped; it is kept now until the program sets another.
 Seen and left: fstl builds its mesh in an OpenGL widget that never gets a
 context (N4). Qt Creator, FreeCAD, Scribus and Clementine take up to a minute
 to show a window in the sandbox and are not hung.
+
+**A colour chosen for white paper** was drawn on the terminal's black: the dark
+blue keywords of openscad's editor, a file's name in kdiff3. Such an ink goes
+towards white until it can be read, towards black on a light terminal, and
+keeps its hue (`seen_on_terminal()`); not where the terminal has not said what
+its ground is, nor on a ground the application chose as well.
+
+**A maximised MDI window's buttons**, which Qt puts in the menu bar, were white
+boxes two rows high (meshlab). They are the marks of 8.844 in that row.

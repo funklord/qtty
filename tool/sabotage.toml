@@ -11852,3 +11852,11 @@ find = "\tif (ink.kind() == Color::Rgb && ground.kind() == Color::Default)\n\t\t
 into = "\tif (ink.kind() == Color::Rgb)\n\t\treturn seen"
 count = 1
 check = "and one that can be read already, or stands on a ground the"
+
+[[sabotage]]
+name = "a maximised MDI window's buttons are the base style's"
+file = "src/grid/grid_style.cpp"
+find = "\t\tcase CC_MdiControls:\n\t\t\tdev->buffer().fill("
+into = "\t\tcase CC_MdiControls: if (true) break;\n\t\t\tdev->buffer().fill("
+count = 1
+check = "a maximised MDI window's buttons are marks in the menu bar"

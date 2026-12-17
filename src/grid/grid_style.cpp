@@ -1431,6 +1431,10 @@ bool GridGuard::is_exempt(const QWidget *w) {
 		if (name.startsWith(QLatin1String("qt_"))) return true;
 		const QLatin1String cls(o->metaObject()->className());
 		if (cls.contains(QLatin1String("Private"))) return true;
+		// The same thing said a third way: QMdi is a namespace in
+		// qmdisubwindow.cpp, holding what a maximised window puts in the
+		// menu bar, its icon at 16 by 16 pixels whatever the style says.
+		if (cls.startsWith(QLatin1String("QMdi::"))) return true;
 		for (const char *k : by_class)
 			if (o->inherits(k)) return true;
 	}
@@ -2973,9 +2977,19 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 	case CT_SizeGrip:
 		return QSize(0, 0);
 
+	// A maximised MDI window's buttons, in the corner of the menu bar, which
+	// is one row: two cells each, a mark and a space.
+	case CT_MdiControls: {
+		int count = 0;
+		if (const auto *mc = qstyleoption_cast<const QStyleOptionComplex *>(o))
+			for (SubControl part : { SC_MdiMinButton, SC_MdiNormalButton,
+			                         SC_MdiCloseButton })
+				if (mc->subControls & part) ++count;
+		return QSize(2 * qMax(1, count) * cw, ch);
+	}
+
 	case CT_GroupBox:
 	case CT_Menu:
-	case CT_MdiControls:
 	case CT_ScrollBar:
 	case CT_Splitter:
 	case CT_TabWidget:
@@ -4908,6 +4922,20 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 		// the current one.
 		case CC_TitleBar:
 			dev->buffer().fill(QRect(c.left(), c.top(), c.width(), 1), Cell{});
+			return;
+		// And a maximised one's, which Qt puts in the menu bar: white boxes
+		// two rows high there, over the end of the row below.
+		case CC_MdiControls:
+			dev->buffer().fill(QRect(c.left(), c.top(), c.width(), 1), Cell{});
+			for (const auto &button : { std::pair(SC_MdiMinButton, u'_'),
+			                            std::pair(SC_MdiNormalButton, u'\u25ab'),
+			                            std::pair(SC_MdiCloseButton, u'\u2715') }) {
+				if (!(opt->subControls & button.first)) continue;
+				const QRect at = subControlRect(CC_MdiControls, opt, button.first, w);
+				dev->buffer().put_cluster(
+				    c.left() + at.center().x() / GridMetrics::cw(), c.top(),
+				    QString(QChar(button.second)), Color(), Color(), with_state(opt));
+			}
 			return;
 		case CC_ComboBox: {
 			// A box needs three rows to have a line inside it, and since
