@@ -11896,3 +11896,11 @@ find = "\t\tif (!outline_only && !fine_fills_ && (flat || upright)) {"
 into = "\t\tif (false && !outline_only && !fine_fills_ && (flat || upright)) {"
 count = 1
 check = "and one it gives a border has the border, in one row of it"
+
+[[sabotage]]
+name = "a dialog's frame goes through its last row"
+file = "src/runtime/compositor.cpp"
+find = "\t\tframe_layer(out, cells_at(w, at), w->windowTitle());"
+into = "\t\tframe_layer(out, QRect(at.x() / cw, at.y() / ch, w->width() / cw, w->height() / ch), w->windowTitle());"
+count = 1
+check = "a dialog that ends inside a row has its frame under that row"

@@ -65203,3 +65203,9 @@ boxes two rows high (meshlab). They are the marks of 8.844 in that row.
   rectangle one pixel thick, and a thin fill coloured the cells it passed. Two
   cells long or more it is a rule, as the same thing drawn as a line always
   was. 0b keeps the case of one cell, where it may be a caret.
+- **A dialog's frame was drawn through its last row** where its height is no
+  whole number of rows: okular's settings had no OK and no Cancel. The frame
+  stands outside every cell the dialog draws in.
+- Seen and left: in that dialog the line under its title goes through the gaps
+  of the first option's words. Not reproduced outside it in eight arrangements
+  of the same widgets.

@@ -15445,6 +15445,27 @@ int suite_router() {
 		      "and the box costs the dialog none of its contents, nor the "
 		      "window behind any of its own");
 
+		// One whose height is no whole number of rows, as okular's settings
+		// are: the ring went through its last, which had OK and Cancel in it.
+		dlg.hide();
+		QDialog uneven(&host);
+		auto *const last = new QLabel(QStringLiteral("Cancel"), &uneven);
+		last->setGeometry(0, 3 * ch - 2, 10 * cw, ch);
+		uneven.setModal(true);
+		uneven.setAttribute(Qt::WA_DontShowOnScreen);
+		uneven.setFixedSize(20 * cw, 4 * ch - 2);
+		uneven.show();
+		QCoreApplication::processEvents();
+		CellBuffer whole(50, 12);
+		bc.compose(whole);
+		CHECK(whole.to_text().contains(QStringLiteral("\u2502Cancel")),
+		      "a dialog that ends inside a row has its frame under that row "
+		      "and not through it");
+		uneven.hide();
+		GridGuard::reset();                        // off the grid on purpose
+		dlg.show();
+		QCoreApplication::processEvents();
+
 		// THE CRAMPED TERMINAL, where the ring does not fit. The dialog
 		// still has to be drawn whole: chrome losing to content is the
 		// whole point of deciding it this way round.

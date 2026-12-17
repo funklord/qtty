@@ -1650,13 +1650,14 @@ int exec(QApplication &app, QWidget &win, ITerminalBackend &backend) {
 // that loop, by a timer, so that everything here is gone from the stack by the
 // time the dialog's exec() returns and the program goes on to its own exec().
 
-std::function<std::unique_ptr<ITerminalBackend>()> early_backend =
-	[]() -> std::unique_ptr<ITerminalBackend> {
+static std::unique_ptr<ITerminalBackend> own_terminal() {
 	// A program whose frames are composed for it, a test above all, has not
 	// asked for the terminal it may have been started from.
 	if (s_composed || !isatty(0) || !isatty(1)) return nullptr;
 	return std::make_unique<AnsiBackend>();
-};
+}
+
+std::function<std::unique_ptr<ITerminalBackend>()> early_backend = own_terminal;
 
 namespace {
 class EarlyDialogs : public QObject {
@@ -1692,14 +1693,15 @@ private:
 			QEventLoop *loop = nullptr;
 			const QWidget *ground = nullptr;
 			bool eventFilter(QObject *o, QEvent *e) override {
-				if (e->type() == QEvent::Hide && o != ground
-				    && o->isWidgetType()
-				    && static_cast<QWidget *>(o)->isWindow())
-					// Asked afterwards: a message box is still the
-					// modal one while it is told that it is hidden.
-					QMetaObject::invokeMethod(loop, [l = loop] {
-						if (!QApplication::activeModalWidget()) l->quit();
-					}, Qt::QueuedConnection);
+				auto *const w = qobject_cast<QWidget *>(o);
+				if (e->type() != QEvent::Hide || !w || w == ground || !w->isWindow())
+					return false;
+				// Asked afterwards: a message box is still the modal one
+				// while it is told that it is hidden.
+				const auto quit_when_none = [l = loop] {
+					if (!QApplication::activeModalWidget()) l->quit();
+				};
+				QMetaObject::invokeMethod(loop, quit_when_none, Qt::QueuedConnection);
 				return false;
 			}
 		} closed;

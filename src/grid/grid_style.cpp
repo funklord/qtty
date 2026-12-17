@@ -3017,9 +3017,9 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 	case CT_MdiControls: {
 		int count = 0;
 		if (const auto *mc = qstyleoption_cast<const QStyleOptionComplex *>(o))
-			for (SubControl part : { SC_MdiMinButton, SC_MdiNormalButton,
-			                         SC_MdiCloseButton })
-				if (mc->subControls & part) ++count;
+			count = int((mc->subControls & SC_MdiMinButton) != 0)
+			      + int((mc->subControls & SC_MdiNormalButton) != 0)
+			      + int((mc->subControls & SC_MdiCloseButton) != 0);
 		return QSize(2 * qMax(1, count) * cw, ch);
 	}
 

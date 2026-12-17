@@ -1434,10 +1434,11 @@ void Compositor::compose(CellBuffer &out) {
 		// AFTER the layer, because the ring is cells the window behind
 		// drew and the modal did not: drawn first, the dialog's own
 		// background would have painted over it.
-		frame_layer(out, QRect(at.x() / cw, at.y() / ch,
-		                       qMax(1, w->width() / cw),
-		                       qMax(1, w->height() / ch)),
-		            w->windowTitle());
+		//
+		// Around every cell the dialog draws in. Counted in whole rows only,
+		// one 26.9 rows tall had its ring through its last: the row with OK
+		// and Cancel in it, in okular's settings.
+		frame_layer(out, cells_at(w, at), w->windowTitle());
 		if (w == active_modal) { cursor_layer = w; cursor_origin = at; }
 	}
 	// Only what is still up, so a closed dialog's record cannot dangle -- the
