@@ -375,8 +375,8 @@ int suite_runtime() {
 			list->addItem(QStringLiteral("row"));
 			v->addWidget(list, 2);
 			auto *boat = new QLabel(board);
-			boat->setPixmap(QPixmap(37, 41));
-			boat->setGeometry(cw0, 4 * ch0, 37, 41);
+			boat->setPixmap(QPixmap(120, 76));
+			boat->setGeometry(cw0, 4 * ch0, 120, 76);
 			v->addWidget(board, 1);
 			win.setAttribute(Qt::WA_DontShowOnScreen);
 			int ticks = 0;
@@ -392,8 +392,8 @@ int suite_runtime() {
 				       && second->geometry() == QRect(6 * w, 2 * h, 5 * w, h);
 				fits = list->horizontalScrollBar()->maximum() == 0;
 				whole = boat->pos() == QPoint(w, 4 * h)
-				     && boat->width() + w / 2 >= 37
-				     && boat->height() + h / 2 >= 41;
+				     && boat->width() + w / 2 >= 120
+				     && boat->height() + h / 2 >= 76;
 				QCoreApplication::quit();
 			});
 			quitter.start();

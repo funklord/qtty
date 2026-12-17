@@ -948,7 +948,12 @@ int suite_router() {
 		loose->setMinimumDuration(0);
 		loose->setValue(40);
 		loose->show();
-		QCoreApplication::processEvents();
+		// Until it is there, for a display server answers when it can: under
+		// xcb one pass of the events was not enough on a loaded machine.
+		QElapsedTimer showing;
+		showing.start();
+		do QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+		while (!Qtty::window_tabs().contains(loose) && showing.elapsed() < 2000);
 		CellBuffer lb(50, 10);
 		wc.compose(lb);
 		const QString loose_frame = lb.to_text();
@@ -17090,13 +17095,13 @@ int suite_router() {
 		focus(pad);
 		keys.set_hold(60, 60);
 		heard.clear();
+		QElapsedTimer waited;                  // from before the hold begins
+		waited.start();
 		kr.on_key(a);
 		CHECK(!keys.releases_real() && keys.is_down(Qt::Key_A),
 		      "where the terminal reports no releases the made-up one after a"
 		      " press does not let go, and the state says its releases are"
 		      " not real");
-		QElapsedTimer waited;
-		waited.start();
 		while (keys.is_down(Qt::Key_A) && waited.elapsed() < 2000)
 			QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
 		CHECK(!keys.is_down(Qt::Key_A) && waited.elapsed() >= 50
