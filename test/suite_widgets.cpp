@@ -12144,6 +12144,40 @@ int suite_widgets() {
 		      "a style a program sets is wrapped, and the object it made is"
 		      " still there");
 
+		// A separator whose row its neighbour rounds to, wherever in the row
+		// it stands and whichever of the two is drawn first.
+		{
+			int through = 0, alone = 0, asked = 0;
+			const int ch = GridMetrics::ch();
+			for (int n = 0; n < 4 * (ch + 1); ++n) {
+				QWidget w;
+				w.resize(GridMetrics::cells(30, 4));
+				QFrame line(&w);
+				line.setFrameShape(QFrame::HLine);
+				line.setFrameShadow(n % 2 ? QFrame::Sunken : QFrame::Plain);
+				line.setGeometry(0, ch - 2 + n / 4, w.width(), 3);
+				QCheckBox box(QStringLiteral("Use smooth scrolling"), &w);
+				box.setGeometry(QRect(QPoint(0, ch), GridMetrics::cells(28, 1)));
+				if (n % 4 > 1) line.raise();
+				const QStringList with = Qtty::test::snapshot_of(w, 30, 4)
+				    .section(QStringLiteral("--- attrs"), 0, 0)
+				    .split(QLatin1Char('\n'));
+				for (const QString &row : with)
+					if (row.contains(QStringLiteral("smooth")) || row.contains(QChar(0x2500)))
+						if (row.contains(QChar(0x2500))
+						    && row.trimmed() != QString(30, QChar(0x2500))) ++through;
+				box.hide();
+				++asked;
+				if (Qtty::test::snapshot_of(w, 30, 4)
+				        .contains(QString(30, QChar(0x2500)))) ++alone;
+			}
+			printf("info: of %d separators %d went through words, %d were a"
+			       " whole line alone\n", asked, through, alone);
+			GridGuard::reset();                    // off the grid on purpose
+			CHECK(through == 0 && alone == asked,
+			      "a separator does not go through the words of a row, and is a"
+			      " line where it has one to itself");
+		}
 		// okular's sidebar: tabs that are an icon and a tool tip.
 		{
 			QTabBar bar;

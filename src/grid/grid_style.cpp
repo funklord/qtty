@@ -3671,6 +3671,26 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 					if (c.height() < 3 && qobject_cast<const QLabel *>(w)) return;
 					drawPrimitive(PE_Frame, opt, p, w);
 					return;
+				case QFrame::HLine:
+				case QFrame::VLine: {
+					// Qt shades one as an outline, an L: one line here.
+					const QRect r = opt->rect;
+					const bool across = fo->frameShape == QFrame::HLine;
+					if (across ? c.height() > 1 : c.width() > 1) break;
+					p->save();
+					p->setPen(QPen(opt->palette.color(opt->state & State_Sunken
+					                                  || opt->state & State_Raised
+					                                  ? QPalette::Dark
+					                                  : QPalette::WindowText), 1));
+					if (across)
+						p->drawLine(QLineF(r.left(), r.center().y(),
+						                   r.right() + 1, r.center().y()));
+					else
+						p->drawLine(QLineF(r.center().x(), r.top(),
+						                   r.center().x(), r.bottom() + 1));
+					p->restore();
+					return;
+				}
 				default:
 					break;
 				}
@@ -5822,7 +5842,26 @@ bool GridSnap::eventFilter(QObject *obj, QEvent *event) {
 	if (!w || w->isWindow() || !w->parentWidget() || GridGuard::is_exempt(w))
 		return false;
 
-	const QRect want = snap(w->geometry());
+	QRect want = snap(w->geometry());
+	// A SEPARATOR HAS THE ROW IT IS IN. Three pixels tall, it rounded to
+	// nothing at sixteen positions of nineteen and to a whole row at the other
+	// three, so the lines a form is divided by were mostly not there. Where
+	// the row is another's as well the line is not drawn (ruled()), so it
+	// costs nobody a row; and it takes no press meant for them.
+	if (const auto *line = qobject_cast<const QFrame *>(w)) {
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		const QPoint at = w->geometry().center();
+		const bool across = line->frameShape() == QFrame::HLine;
+		const bool down = line->frameShape() == QFrame::VLine;
+		if (across && w->height() <= ch) {
+			want.setTop(qFloor(double(at.y()) / ch) * ch);
+			want.setHeight(ch);
+		} else if (down && w->width() <= cw) {
+			want.setLeft(qFloor(double(at.x()) / cw) * cw);
+			want.setWidth(cw);
+		}
+		if (across || down) w->setAttribute(Qt::WA_TransparentForMouseEvents);
+	}
 	if (want == w->geometry()) return false;
 
 	s_snapping = true;

@@ -132,6 +132,8 @@ public:
 	void cleared(const QRect &cells) const;
 	// And a ground about to be shaded, faintly: what is under it stays.
 	void shaded(int x, int y, const Color &to) const;
+	// A separator's line, drawn in these cells: gone if words join it.
+	void ruled(const QRect &cells) const;
 
 private:
 	struct Under {
@@ -141,6 +143,8 @@ private:
 		QRegion cleared;                        // since, by somebody's ground
 	};
 	mutable QVector<Under> under_;
+	mutable QVector<QRect> rules_;
+	void settle_rules();
 	CellBuffer &buf_;
 	CellPaintEngine *eng_;
 	CellPaintDevice *outer_;                    // restored on destruction

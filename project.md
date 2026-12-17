@@ -65206,6 +65206,8 @@ boxes two rows high (meshlab). They are the marks of 8.844 in that row.
 - **A dialog's frame was drawn through its last row** where its height is no
   whole number of rows: okular's settings had no OK and no Cancel. The frame
   stands outside every cell the dialog draws in.
-- Seen and left: in that dialog the line under its title goes through the gaps
-  of the first option's words. Not reproduced outside it in eight arrangements
-  of the same widgets.
+- **The lines a form is divided by were mostly not there.** A `QFrame` line is
+  three pixels tall, and the grid fit rounded that to nothing at sixteen
+  positions of nineteen. At the other three it had a whole row and went through
+  the words in it, which is how it was found (okular, hydra). It has the row it
+  stands in now, and is not drawn where that row has words, before or after it.

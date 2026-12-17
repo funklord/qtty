@@ -11904,3 +11904,19 @@ find = "\t\tframe_layer(out, cells_at(w, at), w->windowTitle());"
 into = "\t\tframe_layer(out, QRect(at.x() / cw, at.y() / ch, w->width() / cw, w->height() / ch), w->windowTitle());"
 count = 1
 check = "a dialog that ends inside a row has its frame under that row"
+
+[[sabotage]]
+name = "a separator drawn before the words stays between them"
+file = "src/render/cell_paint.cpp"
+find = "\t\tif (!meets_content(buf_, r)) continue;"
+into = "\t\tif (true) continue;"
+count = 1
+check = "a separator does not go through the words of a row"
+
+[[sabotage]]
+name = "a separator is rounded to nothing"
+file = "src/grid/grid_style.cpp"
+find = "\t\tif (across && w->height() <= ch) {"
+into = "\t\tif (false && across && w->height() <= ch) {"
+count = 1
+check = "a separator does not go through the words of a row"

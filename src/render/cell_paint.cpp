@@ -868,7 +868,51 @@ void CellPaintDevice::shaded(int x, int y, const Color &to) const {
 	}
 }
 
+void CellPaintDevice::ruled(const QRect &cells) const { rules_.append(cells); }
+
+// Is there anything on this row that is neither a line nor a curve?
+static bool meets_content(const CellBuffer &b, const QRect &cells) {
+	for (int x = cells.left(); x <= cells.right(); ++x) {
+		const QString &ch = b.at(x, cells.top()).ch;
+		if (ch != QStringLiteral(" ") && !is_dots(ch)
+		    && !bar_end(b.at(x, cells.top())) && !rule_arms(b, x, cells.top()))
+			return true;
+	}
+	return false;
+}
+
+// A RULE THAT MEETS CONTENT IS NOT DRAWN, line()'s rule, for content that
+// comes after it. A separator is a widget three pixels tall given a row, and
+// what follows it in a layout may have that row too: hydra's settings had a
+// line from "Cookies" to its choices and another before the arrow. Not where a
+// box's corner or side is in the row, whose edge it cannot be told from.
+void CellPaintDevice::settle_rules() {
+	const QString flat = QStringLiteral("\u2500");
+	for (const QRect &r : std::as_const(rules_)) {
+		if (!meets_content(buf_, r)) continue;
+		bool boxed = false;
+		for (int x = qMax(0, r.left() - 1); x <= qMin(buf_.cols() - 1, r.right() + 1); ++x)
+			boxed = boxed || (rule_arms(buf_, x, r.top())
+			                  && buf_.at(x, r.top()).ch != flat);
+		if (boxed) continue;
+		for (int x = r.left(); x <= r.right(); ++x)
+			if (buf_.at(x, r.top()).ch == flat)
+				buf_.at(x, r.top()).ch = QStringLiteral(" ");
+	}
+	rules_.clear();
+}
+
+// The line is all its widget is: a separator and not part of a drawing.
+static bool is_separator(const QPainter *p) {
+	const auto *w = p ? dynamic_cast<const QWidget *>(p->device()) : nullptr;
+	if (!w) return false;
+	const auto *const frame = qobject_cast<const QFrame *>(w);
+	return (frame && frame->frameShape() == QFrame::HLine)
+	    || w->height() * 2 < GridMetrics::ch();
+}
+
 void CellPaintDevice::settle_placements() {
+	settle_rules();
 	const QString blank = QStringLiteral(" ");
 	// From the last, so that a picture cut into several moves only those
 	// already seen to.
@@ -2976,6 +3020,8 @@ void CellPaintEngine::line(const QLineF &l) {
 		}
 		if (grid_of_short_rows(painter(), m.y1() - dev_->origin.y())) return;
 		if (!clear_run(y, span.first, span.second, true)) return;
+		if (is_separator(painter()))
+			dev_->ruled(QRect(span.first, y, span.second - span.first + 1, 1));
 		const Color ink = line_for(qRgb(pi.red(), pi.green(), pi.blue()));
 		// THE PEN'S STYLE, on this road too, by the argument the weight line
 		// below makes: both roads must carry it or a dash would appear on a
