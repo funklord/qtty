@@ -405,6 +405,12 @@ public:
 			if (const char *pw = unsupported_class(p)) {
 				// Its picture is there, and what is laid over it is drawn.
 				if (gl_shown_.contains(p)) break;
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+				// Qt 5 puts the framebuffer on the painter itself and sends
+				// the widget no paint event, so it is asked from here.
+				if (qstrcmp(pw, "QOpenGLWidget") == 0 && !gl_picture(p).isNull())
+					break;
+#endif
 				// Drawn AGAIN, from the ancestor's rectangle, and not merely
 				// consumed. Consuming a child's paint does not stop Qt
 				// filling that child's BACKGROUND first, and the fill lands

@@ -17,8 +17,13 @@ protected:
 	}
 };
 
+// This one is in Qt 5's QtWidgets, and there it is the real one.
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+#include <QOpenGLWidget>
+#else
 class QOpenGLWidget : public QWidget {
 	Q_OBJECT
 public:
 	using QWidget::QWidget;
 };
+#endif

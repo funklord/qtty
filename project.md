@@ -65227,6 +65227,9 @@ offscreen platform has a context while there is an X display, so a program in a
 terminal on a desktop shows its scene, with the mouse and what is laid over it
 working; with no display the answer is a null image and the box stays.
 
+Qt 5 puts the framebuffer on the painter itself, which is why openscad's scene
+was there already; what lay over it drew the box on top, and does not now.
+
 The symbol is looked up and not linked, so no program gains a module. Nothing is
 grabbed for a frame that is only composed, so a snapshot does not depend on
 whether the machine has a display. A `QGraphicsView`'s OpenGL viewport stays a
