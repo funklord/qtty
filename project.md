@@ -85,10 +85,10 @@ about them is struck).
 See section 8a, which carries what the session of 2026-11-13 and 11-18
 knew** -- two rendering defects closed (a
 frame's cached insets, and the contract that said one event filter where
-there are seven), the sabotage spec at 1086 entries, what a full sweep
+there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2841 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
+2864 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65140,6 +65140,10 @@ What was not, and is now:
   which it has since 8.800. qps rules its rows at a tenth of the text's
   strength, and each was struck through. Placeholder text is dim for the same
   reason. A rule below half strength is left out where the ground is unknown.
+
+`tool/qt-programs OUT NAME COMMAND` is how, with keys and presses from a small
+script where one is given. Any program that links Qt Widgets will do; one that
+only wraps Qt Quick shows labelled boxes (systemsettings).
 
 ### 8.846 A dialog outside exec(), and a message box that is kept (2026-12-17)
 

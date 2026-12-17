@@ -1,0 +1,121 @@
+#!/bin/sh
+# tool/qt-programs -- an installed Qt program on a terminal, as it is.
+#
+#	tool/qt-programs OUT NAME COMMAND [ARG ...]
+#
+# Puts qtty under a binary nobody rebuilt, with LD_PRELOAD, and runs it in
+# kitty on a display of its own; OUT/NAME.png is what it drew, OUT/NAME.err
+# what it said. Then look: nothing here can tell a good picture from a bad one.
+#
+#	START=30      seconds before the picture (12); Qt Creator wants 70
+#	FILES=dir     seen as ./files by the program
+#	OUT/NAME.act  shell, run in place of the one picture:
+#	                  k alt+f; k Down Return   keys, by xdotool's names
+#	                  t "some text"            typing
+#	                  c 400 120 [BUTTON]       a press at a pixel
+#	                  s 1                      a picture, OUT/NAME1.png
+#
+# THE PROGRAM IS SHUT IN: bubblewrap gives it an empty home, no network, no
+# system or session bus, no sound card, no other processes, and everything else
+# read-only. It is somebody's real file manager or mail program, and it is
+# about to be sent keys. It ends with the script, at most START + 90 seconds.
+#
+# The Qt it links picks the library: build/ for Qt 6, build-qt5/ for Qt 5
+# (make BUILD_DIR=build-qt5 QMAKE=qmake).
+set -eu
+[ $# -ge 3 ] || { sed -n '2,25p' "$0"; exit 2; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+mkdir -p "$1"
+out=$(cd "$1" && pwd)
+name=$2
+shift 2
+for need in kitty xvfb-run import xdotool bwrap pkg-config; do
+	command -v $need >/dev/null || { echo "qt-programs: needs $need" >&2; exit 1; }
+done
+exe=$(command -v "$1") || { echo "qt-programs: no $1" >&2; exit 1; }
+case $(ldd "$exe" 2>/dev/null) in
+*libQt6Widgets*) qt=6 lib=$root/build/lib/libqtty.a ;;
+*libQt5Widgets*) qt=5 lib=$root/build-qt5/lib/libqtty.a ;;
+*) echo "qt-programs: $exe does not link Qt Widgets" >&2; exit 1 ;;
+esac
+[ -f "$lib" ] || { echo "qt-programs: no $lib, build it first" >&2; exit 1; }
+
+cat > "$out/shim.cpp" <<'SHIM'
+#include <QtWidgets>
+#include <dlfcn.h>
+#include <qtty/application.h>
+#include <qtty/qdrag_exec.h>
+extern "C" {
+static void construct(const char *name, void *self, int &c, char **v, int f) {
+	Qtty::prepare_environment();
+	unsetenv("LD_PRELOAD");                        // not for its children
+	reinterpret_cast<void (*)(void *, int &, char **, int)>(
+	    dlsym(RTLD_NEXT, name))(self, c, v, f);
+	Qtty::setup(*static_cast<QApplication *>(self));
+}
+void _ZN12QApplicationC1ERiPPci(void *s, int &c, char **v, int f) {
+	construct("_ZN12QApplicationC1ERiPPci", s, c, v, f);
+}
+void _ZN12QApplicationC2ERiPPci(void *s, int &c, char **v, int f) {
+	construct("_ZN12QApplicationC2ERiPPci", s, c, v, f);
+}
+static int run(const char *name) {
+	static bool running = false;
+	if (running) return reinterpret_cast<int (*)()>(dlsym(RTLD_NEXT, name))();
+	running = true;
+	QWidget *win = nullptr;                        // the largest window shown
+	QElapsedTimer t;
+	t.start();
+	while (!win && t.elapsed() < 90000) {
+		for (QWidget *w : QApplication::topLevelWidgets())
+			if (w->isVisible() && w->windowType() != Qt::Popup
+			    && w->windowType() != Qt::ToolTip
+			    && (!win || w->width() * w->height()
+			                > win->width() * win->height())) win = w;
+		if (!win) QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+	}
+	const int r = win ? Qtty::exec(*qApp, *win) : 99;
+	running = false;
+	return r;
+}
+int _ZN12QApplication4execEv() { return run("_ZN12QApplication4execEv"); }
+int _ZN15QGuiApplication4execEv() { return run("_ZN15QGuiApplication4execEv"); }
+int _ZN16QCoreApplication4execEv() { return run("_ZN16QCoreApplication4execEv"); }
+}
+SHIM
+# shellcheck disable=SC2046
+g++ -std=c++17 -fPIC -shared -w -o "$out/shim$qt.so" "$out/shim.cpp" \
+	-I"$root/include" $(pkg-config --cflags --libs Qt${qt}Widgets) "$lib" -lz -ldl
+
+cat > "$out/inside.sh" <<'INSIDE'
+name=$1 shim=$2
+shift 2
+printf '%s\n' "LD_PRELOAD=/mnt/$shim $* 2>/mnt/$name.err" \
+	"echo exit \$? >>/mnt/$name.err" "sleep 600" > /tmp/run.sh
+kitty --config NONE -o enable_audio_bell=no -o font_size=10 \
+	-o remember_window_size=no -o initial_window_width=1200 \
+	-o initial_window_height=800 sh /tmp/run.sh >/dev/null 2>&1 &
+s() { import -window root "/mnt/$name${1:-}.png"; }
+k() { for key in "$@"; do xdotool key "$key"; sleep 0.4; done; }
+t() { xdotool type --delay 60 "$1"; sleep 0.5; }
+c() { xdotool mousemove "$1" "$2"; sleep 0.1; xdotool click "${3:-1}"; sleep 0.6; }
+sleep "$START"
+if [ -f "/mnt/$name.act" ]; then . "/mnt/$name.act"; else s; fi
+INSIDE
+
+start=${START:-12}
+files=${FILES:+$(cd "$FILES" && pwd)}
+mesa=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+timeout -k 5 $((start + 90)) bwrap --ro-bind / / --dev /dev --proc /proc \
+	--tmpfs /run --tmpfs /tmp --perms 1777 --dir /tmp/.X11-unix \
+	--tmpfs /home --dir /home/u ${files:+--ro-bind "$files" /home/u/files} \
+	--bind "$out" /mnt --unshare-net --unshare-pid --unshare-ipc \
+	--die-with-parent --clearenv --setenv HOME /home/u \
+	--setenv PATH /usr/bin:/bin --setenv LANG C.UTF-8 --setenv TERM xterm \
+	--setenv XDG_RUNTIME_DIR /tmp --setenv START "$start" \
+	--setenv LIBGL_ALWAYS_SOFTWARE 1 \
+	--setenv __EGL_VENDOR_LIBRARY_FILENAMES "$mesa" \
+	--setenv __GLX_VENDOR_LIBRARY_NAME mesa --chdir /home/u \
+	xvfb-run -a -s '-screen 0 1200x800x24' \
+	sh /mnt/inside.sh "$name" "shim$qt.so" "$@" || true
+echo "$name: $(ls "$out/$name"*.png 2>/dev/null | tr '\n' ' ')"
