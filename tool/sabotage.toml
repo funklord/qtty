@@ -2696,7 +2696,7 @@ check = "a widget drawn over another's text lands in its own columns"
 # the cell it is editing legible underneath what is being typed. 8.205.
 name = "a line edit's panel clears nothing"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\tdev->buffer().fill(c, Cell{});\n\t\t\tif (le && !le->hasFrame()) return;"
+find = "\t\t\tdev->buffer().fill(c, Cell{});\n\t\t\tdev->cleared(c);\n\t\t\tif (le && !le->hasFrame()) return;"
 into = "\t\t\tif (le && !le->hasFrame()) return;"
 count = 1
 check = "and its ground erases the text it covers"
@@ -6039,8 +6039,8 @@ check = "a mouse coordinate of 0 lands on the nearest cell"
 # off the grid, which is the premise the backend's coordinate floor rests on.
 name = "a release is routed by position rather than by the grab"
 file = "src/runtime/input_router.cpp"
-find = "\tif (!grab_.isNull() && (m.motion || m.release)) target = grab_;"
-into = "\tif (!grab_.isNull() && m.motion) target = grab_;"
+find = "\tif (!drag_active() && !grab_.isNull() && (m.motion || m.release))\n\t\ttarget = grab_;"
+into = "\tif (!drag_active() && !grab_.isNull() && m.motion)\n\t\ttarget = grab_;"
 count = 1
 check = "still reaches the widget the press grabbed"
 
@@ -9914,8 +9914,8 @@ check = "a list stays under its field when the window is re-laid out with it ope
 [[sabotage]]
 name = "an erasing fill must be two cells each way"
 file = "src/render/cell_paint.cpp"
-find = "\t\tif (!thin) dev_->buffer().fill(c, Cell{});"
-into = "\t\tif (!thin && c.width() > 1 && c.height() > 1) dev_->buffer().fill(c, Cell{});"
+find = "\t\tif (!thin) {\n\t\t\tdev_->buffer().fill(c, Cell{});"
+into = "\t\tif (!thin && c.width() > 1 && c.height() > 1) {\n\t\t\tdev_->buffer().fill(c, Cell{});"
 count = 1
 check = "and the text it is drawn over does not show through the cells its item leaves blank"
 
