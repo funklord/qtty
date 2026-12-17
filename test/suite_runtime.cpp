@@ -347,6 +347,7 @@ int suite_runtime() {
 			}
 		};
 		int label_spacing = 0;
+		bool by_hand = false;
 		const auto run = [&](QSize *grid, QSize *window, QSize cell = QSize(9, 18)) {
 			Reporting backend(QSize(40, 12));
 			backend.cell = cell;
@@ -354,6 +355,13 @@ int suite_runtime() {
 			auto *v = new QVBoxLayout(&win);
 			auto *label = new QLabel(QStringLiteral("cells"));
 			v->addWidget(label);
+			// Placed by its own hand, on the grid there was at the time.
+			auto *board = new QWidget;
+			auto *first = new QLabel(QStringLiteral("one"), board);
+			auto *second = new QLabel(QStringLiteral("two"), board);
+			first->setGeometry(cw0, ch0, 4 * cw0, ch0);
+			second->setGeometry(6 * cw0, 2 * ch0, 5 * cw0, ch0);
+			v->addWidget(board, 1);
 			win.setAttribute(Qt::WA_DontShowOnScreen);
 			int ticks = 0;
 			QTimer quitter;
@@ -363,6 +371,9 @@ int suite_runtime() {
 				*grid = QSize(GridMetrics::cw(), GridMetrics::ch());
 				*window = win.size();
 				label_spacing = qRound(label->font().letterSpacing());
+				const int w = GridMetrics::cw(), h = GridMetrics::ch();
+				by_hand = first->geometry() == QRect(w, h, 4 * w, h)
+				       && second->geometry() == QRect(6 * w, 2 * h, 5 * w, h);
 				QCoreApplication::quit();
 			});
 			quitter.start();
@@ -374,6 +385,8 @@ int suite_runtime() {
 		CHECK(grid == QSize(9, 18) && window == QSize(40 * 9, 12 * 18),
 		      "a terminal reporting a 9x18 cell gets a 9x18 grid, and the window"
 		      " is its cells in that grid");
+		CHECK(by_hand, "and what the application placed by hand is in the"
+		      " cells it was put in");
 		CHECK(GridMetrics::cw() == cw0 && GridMetrics::ch() == ch0,
 		      "and the grid goes back when the run ends");
 		run(&grid, &window, QSize(6, 13));

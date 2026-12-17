@@ -11628,3 +11628,11 @@ find = "\tif (seen * 4 >= inked) return pm;"
 into = "\treturn pm;"
 count = 1
 check = "a black icon on a black terminal has the button's colour"
+
+[[sabotage]]
+name = "what is placed by hand stays in pixels when the grid changes"
+file = "src/runtime/application.cpp"
+find = "\tkeep_in_cells(placed, was_cw, was_ch);\n\t// And the windows"
+into = "\t// And the windows"
+count = 1
+check = "and what the application placed by hand is in the cells"

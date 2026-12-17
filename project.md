@@ -65022,3 +65022,14 @@ row, `PM_ToolBarIconSize` being 0 here and read by applications. Words still
 win where there are any, a push button's tool tip included, which it did not
 look at before. An icon that cannot be seen on the terminal's own ground --
 black lines on nothing, on black -- gets the button's colour behind it.
+
+### 8.839 What is placed by hand stays in its cells (2026-12-17)
+
+The grid is fitted to the terminal's cell once the terminal has said what it is
+(8.809), which is after the application has built its windows. Layouts are laid
+out again; a widget moved to a pixel by its own application was not, and Qt's
+draggabletext, which sets each word after the one before it, read "QtAcadeis
+wheyou" in tmux, whose cell is 16 pixels where the words had been measured on
+one of 10. Such a widget keeps its place and size in cells now: one whose
+parent has no layout, is not one of Qt's containers, and has not been moved by
+the application in answer to the new grid.

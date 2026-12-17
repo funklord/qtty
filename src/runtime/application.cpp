@@ -1205,6 +1205,62 @@ bool fit_grid_to_cell(QSize cell) {
 	return install_grid_font(f);
 }
 
+// WHAT AN APPLICATION PLACED BY HAND STAYS WHERE IT WAS IN CELLS. Its
+// constructor runs before the terminal has said how large its cell is, so a
+// label moved to the pixel after the last one's width was placed on a grid of
+// 10 and drawn on one of 16: the words of Qt's draggabletext example lay over
+// one another, "QtAcadeis wheyou". A layout is laid out again by what follows
+// a new grid; a widget nobody lays out has only the geometry it was given.
+//
+// Not the insides of Qt's own containers, which place their parts whenever
+// they are resized, as they are about to be.
+struct Placed { QPointer<QWidget> widget; QRect geometry; };
+
+static QVector<Placed> placed_by_hand() {
+	QVector<Placed> out;
+	const auto widgets = QApplication::allWidgets();
+	for (QWidget *w : widgets) {
+		const QWidget *in = w->parentWidget();
+		if (!in || w->isWindow() || in->layout() || w->geometry().isEmpty()
+		    || w->windowType() == Qt::SubWindow)
+			continue;
+		if (qobject_cast<const QAbstractScrollArea *>(in)
+		    || qobject_cast<const QMainWindow *>(in)
+		    || qobject_cast<const QSplitter *>(in)
+		    || qobject_cast<const QTabWidget *>(in)
+		    || qobject_cast<const QTabBar *>(in)
+		    || qobject_cast<const QAbstractSpinBox *>(in)
+		    || qobject_cast<const QComboBox *>(in)
+		    || qobject_cast<const QLineEdit *>(in)
+		    || qobject_cast<const QAbstractButton *>(in)
+		    || qobject_cast<const QMenuBar *>(in)
+		    || qobject_cast<const QMenu *>(in)
+		    || qobject_cast<const QWizard *>(in))
+			continue;
+		// A scroll area's own content is sized by the area.
+		if (const auto *area =
+		        qobject_cast<const QAbstractScrollArea *>(in->parentWidget()))
+			if (area->viewport() == in) continue;
+		out.append({w, w->geometry()});
+	}
+	return out;
+}
+
+static void keep_in_cells(const QVector<Placed> &placed, int was_cw, int was_ch) {
+	const double across = GridMetrics::cw() / double(was_cw);
+	const double down = GridMetrics::ch() / double(was_ch);
+	for (const Placed &p : placed) {
+		// One that has moved was moved by its application, which heard of the
+		// new grid by the same events as everybody.
+		if (!p.widget || p.widget->geometry() != p.geometry) continue;
+		const QRect &g = p.geometry;
+		const int left = qRound(g.x() * across), top = qRound(g.y() * down);
+		p.widget->setGeometry(left, top,
+		                      qRound((g.x() + g.width()) * across) - left,
+		                      qRound((g.y() + g.height()) * down) - top);
+	}
+}
+
 static bool install_grid_font(const QFont &f) {
 	if (const QString problem = grid_font_problem(f); !problem.isEmpty()) {
 		qCWarning(lc_application, "qtty: the grid needs a font with integral metrics, so"
@@ -1224,6 +1280,8 @@ static bool install_grid_font(const QFont &f) {
 		         " grid is unchanged", qPrintable(f.family()), cw, ch);
 		return false;
 	}
+	const int was_cw = GridMetrics::cw(), was_ch = GridMetrics::ch();
+	const QVector<Placed> placed = placed_by_hand();
 	GridMetrics::set(cw, ch);
 	qApp->setFont(f);
 	// The enforcer holds a COPY, so it has to be told. Left stale it would
@@ -1264,6 +1322,7 @@ static bool install_grid_font(const QFont &f) {
 		QEvent sc(QEvent::StyleChange);
 		QApplication::sendEvent(w.data(), &sc);
 	}
+	keep_in_cells(placed, was_cw, was_ch);
 	// And the windows, which are the right size in CELLS and the wrong size
 	// in pixels until somebody multiplies again. The terminal has not
 	// changed, so the cell count is the one it already reported.
