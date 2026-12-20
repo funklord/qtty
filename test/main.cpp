@@ -1,6 +1,7 @@
 // qtty test runner -- one binary, all suites (`make check`).
 // --record rewrites snapshot fixtures; a suite name as argv runs just it.
 #include <qtty/qtty.h>
+#include "src/backend/ansi/held_terminal.h"
 #include <QtWidgets>
 #include <cstdio>
 #include <cstring>
@@ -178,6 +179,8 @@ int main(int argc, char **argv) {
 	Qtty::GridGuard::install(app);
 
 	Qtty::setup(app);
+	// The suites put pipes on standard output and read what is written there.
+	Qtty::let_terminal_go();
 
 	// THE KEYBOARD CONVENTIONS ARE OFF, OBSERVED WHERE AN APPLICATION SEES
 	// THEM: after setup() and before any fixture has run. suite_router

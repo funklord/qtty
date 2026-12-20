@@ -961,8 +961,26 @@ static bool is_separator(const QPainter *p) {
 	    || w->height() * 2 < GridMetrics::ch();
 }
 
+// text_on()'s rule for whatever was drawn without it, which is all the style
+// draws itself: a button's words and brackets, a frame, a check box. They were
+// the terminal's pale ink on a program's pale notice (dirigent), beside a label
+// on the same ground that could be read. Once the window is drawn, since a
+// ground may be laid after what stands on it. Reversed cells too, whose words
+// are the ground's colour on the ink's.
+static void settle_inks(CellBuffer &buf) {
+	for (int y = 0; y < buf.rows(); ++y)
+		for (int x = 0; x < buf.cols(); ++x) {
+			Cell &cell = buf.at(x, y);
+			if (cell.fg.kind() != Color::Default || cell.bg.kind() != Color::Rgb)
+				continue;
+			if (cell.ch == QStringLiteral(" ") && !cell.attrs) continue;
+			cell.fg = text_on(cell.fg, cell.bg);
+		}
+}
+
 void CellPaintDevice::settle_placements() {
 	settle_rules();
+	settle_inks(buf_);
 	const QString blank = QStringLiteral(" ");
 	// From the last, so that a picture cut into several moves only those
 	// already seen to.
@@ -1542,8 +1560,11 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 	// So remember the band that decoration will land in, and let line()
 	// drop a line that falls inside it. Recorded rather than guessed: the
 	// primitive is drawLines with one QLineF, found by probing the engine.
-	const QRectF decoration(q.x(), q.y() - 1,
-	                        fm.horizontalAdvance(ti.text()),
+	//
+	// A pixel more at either end: centred text starts on half a pixel as often
+	// as not, and Qt draws its line from the whole one.
+	const QRectF decoration(q.x() - 1, q.y() - 1,
+	                        fm.horizontalAdvance(ti.text()) + 2,
 	                        fm.descent() + 2);
 	if (a & Attr::Underline) {
 		// From just above the baseline down through the descent, across

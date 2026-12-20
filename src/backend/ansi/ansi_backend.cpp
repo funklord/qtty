@@ -1,5 +1,6 @@
 #include "ansi_backend.h"
 #include "key_codes.h"
+#include "held_terminal.h"
 #include "shared_pixels.h"
 #include <algorithm>
 #include <cstdlib>
@@ -20,6 +21,7 @@
 #include <QCoreApplication>
 #include <unistd.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <csignal>
 #include "qtty/application.h"
 #include <fcntl.h>
@@ -213,7 +215,56 @@ static const char kMokOff[] = "\033[>4m";
 
 static int handovers_so_far();
 
+// The terminal, and the stream the frames go out on. Process-wide, as the
+// restore path in the signal handlers is, and read there.
+static int g_held = -1;
+static int g_out = STDOUT_FILENO;
+static FILE *g_out_stream = nullptr;                // null for stdout
+
+void hold_terminal() {
+	if (g_held >= 0 || !isatty(STDOUT_FILENO)) return;
+	g_held = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 10);
+	if (g_held < 0)
+		qCWarning(lc_terminal, "no descriptor could be kept for the terminal"
+		          " (%s): should the program redirect its output, the screen"
+		          " goes with it", strerror(errno));
+}
+
+void let_terminal_go() {
+	if (g_out_stream) fclose(g_out_stream);         // and the descriptor
+	else if (g_held >= 0) ::close(g_held);
+	g_out_stream = nullptr;
+	g_held = -1;
+	g_out = STDOUT_FILENO;
+}
+
+// The one held wherever standard output is it still, since it may be taken
+// away later. Another terminal put there is somebody's choice and is used.
+int terminal_out() {
+	if (g_held < 0) return STDOUT_FILENO;
+	struct stat held, now;
+	if (isatty(STDOUT_FILENO) && fstat(g_held, &held) == 0
+	    && fstat(STDOUT_FILENO, &now) == 0 && held.st_rdev != now.st_rdev)
+		return STDOUT_FILENO;
+	return isatty(g_held) ? g_held : STDOUT_FILENO;
+}
+
+bool terminal_out_is_tty() { return isatty(terminal_out()); }
+
+static FILE *out_stream() { return g_out_stream && g_out == g_held ? g_out_stream : stdout; }
+
+static void choose_out() {
+	g_out = terminal_out();
+	if (g_out != g_held || g_out_stream) return;
+	g_out_stream = fdopen(g_held, "w");
+	if (!g_out_stream) g_out = STDOUT_FILENO;
+	else if (!isatty(STDOUT_FILENO))
+		qCInfo(lc_terminal, "standard output is no longer the terminal this"
+		       " program was started on; the screen is drawn there all the same");
+}
+
 AnsiBackend::AnsiBackend() {
+	choose_out();
 	clock_.start();
 	// Handovers before this backend existed are not its own: it drew on no
 	// screen then. Starting from zero, the first nudge after a Ctrl+Z
@@ -228,7 +279,7 @@ AnsiBackend::AnsiBackend() {
 	// whose size was set only partly -- and it arrives at the same place: a
 	// frame with no cells, whose rasterisation is a null QImage that QPainter
 	// refuses to open and warns about once per call, onto the terminal.
-	if (ioctl(1, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 && ws.ws_row > 0)
+	if (ioctl(g_out, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 && ws.ws_row > 0)
 		cells_ = QSize(ws.ws_col, ws.ws_row);
 	else
 		cells_ = QSize(80, 24);                     // piped/CI fallback
@@ -261,7 +312,7 @@ AnsiBackend::AnsiBackend() {
 			const int v = ::atoi(env);
 			if (v > 0 && v <= 60000) wait_ms = v;
 		}
-		caps_ = collect_caps(0, 1, wait_ms, nullptr, &pending_);
+		caps_ = collect_caps(0, g_out, wait_ms, nullptr, &pending_);
 		// Inside a multiplexer, ask again when the first attempt was met
 		// with silence. Measured in kitty: three probes in one process
 		// inside tmux answer 0, 1, 1 -- the first gets nothing at all and
@@ -283,7 +334,7 @@ AnsiBackend::AnsiBackend() {
 		if (!caps_.answered && inside_tmux()) {
 			QByteArray more;
 			const TermCaps again =
-			    collect_caps(0, 1, wait_ms, &more);
+			    collect_caps(0, g_out, wait_ms, &more);
 			pending_ = strip_escapes(pending_ + more);
 			// Only when it learned something. `collect_caps()` builds a
 			// fresh TermCaps, so assigning it unconditionally throws away
@@ -531,7 +582,7 @@ bool AnsiBackend::sync_frames() const {
 void AnsiBackend::query_geometry() {
 	if (!tty_out_) return;
 	const QByteArray q = size_query();
-	const ssize_t n = ::write(1, q.constData(), size_t(q.size()));
+	const ssize_t n = ::write(g_out, q.constData(), size_t(q.size()));
 	(void)n;                           // a terminal that will not answer is fine
 }
 
@@ -669,7 +720,7 @@ void AnsiBackend::read_winch() {
 	// ws_row as well as ws_col, for the reason the constructor now gives:
 	// this refused a zero column count and accepted a zero row count, and the
 	// two are one condition arriving at one place.
-	if (ioctl(1, TIOCGWINSZ, &ws) != 0 || ws.ws_col <= 0 || ws.ws_row <= 0) return;
+	if (ioctl(g_out, TIOCGWINSZ, &ws) != 0 || ws.ws_col <= 0 || ws.ws_row <= 0) return;
 
 	// Before the early return below, not after it. The comment on that return
 	// names the exact case this is for: SIGWINCH also fires when only the
@@ -843,14 +894,14 @@ void leave_terminal() {
 		// terminal this process no longer owns.
 		if (g_kbd_wanted) {
 			const char pop[] = "\033[<u";
-			const ssize_t p = ::write(STDOUT_FILENO, pop, sizeof(pop) - 1);
+			const ssize_t p = ::write(g_out, pop, sizeof(pop) - 1);
 			(void)p;
 		}
 		if (g_mok_wanted) {
-			const ssize_t m = ::write(STDOUT_FILENO, kMokOff, sizeof(kMokOff) - 1);
+			const ssize_t m = ::write(g_out, kMokOff, sizeof(kMokOff) - 1);
 			(void)m;
 		}
-		const ssize_t n = ::write(STDOUT_FILENO, kLeave, sizeof(kLeave) - 1);
+		const ssize_t n = ::write(g_out, kLeave, sizeof(kLeave) - 1);
 		(void)n;                         // nothing useful to do in a handler
 	}
 	if (g_restore.raw) tcsetattr(0, TCSANOW, &g_restore.saved);
@@ -863,7 +914,7 @@ void enter_terminal() {
 	if (!g_restore.armed) return;
 	if (g_restore.raw) tcsetattr(0, TCSANOW, &g_restore.raw_mode);
 	if (g_restore.tty) {
-		const ssize_t n = ::write(STDOUT_FILENO, kEnter, sizeof(kEnter) - 1);
+		const ssize_t n = ::write(g_out, kEnter, sizeof(kEnter) - 1);
 		(void)n;
 		// And the keyboard flags again, because a pop happened on the way
 		// out and a stop-and-continue goes through both. Without this a
@@ -871,16 +922,16 @@ void enter_terminal() {
 		// the rest of the run.
 		if (g_kbd_wanted) {
 			const char push[] = "\033[>1u";
-			const ssize_t p = ::write(STDOUT_FILENO, push, sizeof(push) - 1);
+			const ssize_t p = ::write(g_out, push, sizeof(push) - 1);
 			(void)p;
 			if (g_kbd_releases) {
-				const ssize_t r = ::write(STDOUT_FILENO, kKbdReleasesOn,
+				const ssize_t r = ::write(g_out, kKbdReleasesOn,
 				                          sizeof(kKbdReleasesOn) - 1);
 				(void)r;
 			}
 		}
 		if (g_mok_wanted) {
-			const ssize_t m = ::write(STDOUT_FILENO, kMokOn, sizeof(kMokOn) - 1);
+			const ssize_t m = ::write(g_out, kMokOn, sizeof(kMokOn) - 1);
 			(void)m;
 		}
 	}
@@ -970,7 +1021,7 @@ void AnsiBackend::resume() {
 	//
 	// Input setup is asked about separately, because the two ends are
 	// independent: output can be a pipe while input is still a keyboard.
-	tty_out_ = isatty(1);
+	tty_out_ = isatty(g_out);
 	if (isatty(0) && tcgetattr(0, &saved_) == 0) {
 		termios t = saved_;
 		// ISIG and IXON go too, and leaving them on was not a small thing.
@@ -1284,10 +1335,10 @@ void AnsiBackend::suspend() {
 		// happened on the signal path would leave the flags set for every
 		// program after an ordinary exit, which is the whole reason they
 		// are pushed rather than set.
-		if (g_kbd_wanted) fputs("\033[<u", stdout);
-		if (g_mok_wanted) fputs(kMokOff, stdout);
-		fputs(kLeave, stdout);
-		fflush(stdout);
+		if (g_kbd_wanted) fputs("\033[<u", out_stream());
+		if (g_mok_wanted) fputs(kMokOff, out_stream());
+		fputs(kLeave, out_stream());
+		fflush(out_stream());
 	}
 	if (raw_ok_) tcsetattr(0, TCSANOW, &saved_);
 	// The handlers go with it: a program that suspends to shell out has a
@@ -1387,9 +1438,9 @@ void AnsiBackend::write_out(const QByteArray &bytes) {
 	// than by a list of the calls that matter: a write site added later is
 	// simply not on such a list, and nothing would say so.
 	last_cursor_.clear();
-	fwrite(bytes.constData(), 1, size_t(bytes.size()), stdout);
-	fflush(stdout);
-	if (ferror(stdout)) terminal_gone();
+	fwrite(bytes.constData(), 1, size_t(bytes.size()), out_stream());
+	fflush(out_stream());
+	if (ferror(out_stream())) terminal_gone();
 }
 
 // The far end has gone: the window was closed, or the output is a pipe whose
@@ -1420,7 +1471,7 @@ void AnsiBackend::terminal_gone() {
 	drop_all_shared();                     // nobody is left to read them
 	if (gone_ || !sink_) return;
 	gone_ = true;
-	clearerr(stdout);
+	clearerr(out_stream());
 	sink_->on_terminal_lost();
 }
 

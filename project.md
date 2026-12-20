@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2888 checks, 0 failures (2026-12-20). **The duration is 8.54 seconds of user time, taken
+2891 checks, 0 failures (2026-12-20). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65303,3 +65303,29 @@ chords; a button takes nothing; a read-only field takes no letters.
   kept, and have the next key before the quit keys do, one of which may end the
   sequence; a key that continues nothing ends it and does nothing else. Both
   are Qt's rules.
+
+### 8.852 Fourteen more installed programs (2026-12-20)
+
+By `tool/qt-programs`, after 8.845 to 8.849: KeePassXC, Linguist, Assistant,
+Mixxx, qsynth, kcollectd, OpenMW's launcher, icemon, LXQt's settings and its
+appearance page, KDE Connect's settings, qdbusviewer, lximage-qt, qtview and
+our dirigent. Eleven needed nothing. qtview's `+` and `-`, which were dead,
+answer since 8.851.
+
+- **qsynth was a black screen**: it puts a pipe on its own standard output and
+  shows what comes out of it in a window, as a program with a log does, so the
+  whole screen went down the pipe. `setup()` keeps a descriptor of its own to
+  the terminal and the backend draws on that one (`held_terminal.h`). Another
+  terminal put on standard output is somebody's choice and is used. What the
+  program prints goes where the program sent it.
+- **A dash under each letter Alt reaches**, where the label was centred on half
+  a pixel: Qt draws its underline from the whole pixel, half of one outside the
+  band in which a line is the letter's own.
+- **The style's own ink on a program's pale ground** was the terminal's pale one,
+  dirigent's `<Start it>` on a yellow notice: `text_on()` was asked by a label
+  and an item and by nothing the style draws. It is asked of every cell once
+  the window is drawn, blank ones apart.
+
+Seen and left: KDE Connect's device list and other `QQuickWidget`s are a
+labelled box (N1). qsynth's frames stand apart from their headings, its own
+layout sizing them in pixels.

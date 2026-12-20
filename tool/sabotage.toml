@@ -1469,7 +1469,7 @@ check = "a terminal resize reaches a window that is not the one the router was b
 # its reader went away. 8.122.
 name = "a write to a terminal that has gone is not noticed"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tif (ferror(stdout)) terminal_gone();"
+find = "\tif (ferror(out_stream())) terminal_gone();"
 into = "\tif (false) terminal_gone();"
 count = 1
 check = "a frame written to a terminal that has gone tells the"
@@ -1482,8 +1482,8 @@ check = "a frame written to a terminal that has gone tells the"
 # path guarded this way reads as checked and catches nothing. 8.122.
 name = "the write is checked where the failure cannot appear yet"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tfwrite(bytes.constData(), 1, size_t(bytes.size()), stdout);\n\tfflush(stdout);\n\tif (ferror(stdout)) terminal_gone();"
-into = "\tconst size_t put = fwrite(bytes.constData(), 1, size_t(bytes.size()), stdout);\n\tfflush(stdout);\n\tif (put != size_t(bytes.size())) terminal_gone();"
+find = "\tfwrite(bytes.constData(), 1, size_t(bytes.size()), out_stream());\n\tfflush(out_stream());\n\tif (ferror(out_stream())) terminal_gone();"
+into = "\tconst size_t put = fwrite(bytes.constData(), 1, size_t(bytes.size()), out_stream());\n\tfflush(out_stream());\n\tif (put != size_t(bytes.size())) terminal_gone();"
 count = 1
 check = "a frame written to a terminal that has gone tells the"
 
@@ -4642,8 +4642,8 @@ check = "and the key behind it is not lost"
 # defect the wire check was written and immediately found. 8.270.
 name = "the keyboard flags are popped only when a signal arrives"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\tif (g_kbd_wanted) fputs(\"\\033[<u\", stdout);"
-into = "\t\tif (false) fputs(\"\\033[<u\", stdout);"
+find = "\t\tif (g_kbd_wanted) fputs(\"\\033[<u\", out_stream());"
+into = "\t\tif (false) fputs(\"\\033[<u\", out_stream());"
 count = 1
 check = "and pops it again afterwards, in that order"
 
@@ -8969,8 +8969,8 @@ check = "text keys reach focus widget (F4)"
 [[sabotage]]
 name = "a terminal reporting zero rows is believed"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tif (ioctl(1, TIOCGWINSZ, &ws) != 0 || ws.ws_col <= 0 || ws.ws_row <= 0) return;"
-into = "\tif (ioctl(1, TIOCGWINSZ, &ws) != 0 || ws.ws_col <= 0) return;"
+find = "\tif (ioctl(g_out, TIOCGWINSZ, &ws) != 0 || ws.ws_col <= 0 || ws.ws_row <= 0) return;"
+into = "\tif (ioctl(g_out, TIOCGWINSZ, &ws) != 0 || ws.ws_col <= 0) return;"
 count = 1
 check = "a terminal reporting zero rows is refused"
 
@@ -10776,7 +10776,7 @@ check = "modifyOtherKeys' CSI 27;5;105~ is Ctrl+I, not Tab"
 [[sabotage]]
 name = "modifyOtherKeys: left set on the way out"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\tif (g_mok_wanted) fputs(kMokOff, stdout);\n"
+find = "\t\tif (g_mok_wanted) fputs(kMokOff, out_stream());\n"
 into = ""
 count = 1
 check = "a terminal answering XTQMODKEYS and not the kitty query gets modifyOtherKeys 2, and its own value back on the way out"
@@ -11804,8 +11804,8 @@ check = "a dialog run before Qtty::exec() is drawn"
 [[sabotage]]
 name = "a dialog that nothing waits for takes a terminal"
 file = "src/runtime/application.cpp"
-find = "\t\t    || QThread::currentThread()->loopLevel() < 1) return;"
-into = "\t\t    || QThread::currentThread()->loopLevel() < 0) return;"
+find = "\t\t    || QThread::currentThread()->loopLevel() < 1) {"
+into = "\t\t    || QThread::currentThread()->loopLevel() < 0) {"
 count = 1
 check = "and one merely shown takes no terminal"
 
@@ -12050,3 +12050,29 @@ find = "\treturn more || begun;"
 into = "\treturn more;"
 count = 1
 check = "a key that continues no shortcut ends the one begun"
+
+# What qsynth showed, 8.852.
+[[sabotage]]
+name = "an underline half a pixel off its letter is a rule"
+file = "src/render/cell_paint.cpp"
+find = "\tconst QRectF decoration(q.x() - 1, q.y() - 1,"
+into = "\tconst QRectF decoration(q.x(), q.y() - 1,"
+count = 1
+check = "an underline is its letter's, though the letter starts half a pixel in"
+
+[[sabotage]]
+name = "the screen goes where standard output goes"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\treturn isatty(g_held) ? g_held : STDOUT_FILENO;"
+into = "\treturn STDOUT_FILENO;"
+count = 1
+check = "a program that puts a pipe on its own standard output is still drawn on its terminal, and leaves it"
+
+[[sabotage]]
+name = "a button on a program's pale ground keeps the terminal's ink"
+file = "src/render/cell_paint.cpp"
+find = "\tsettle_inks(buf_);\n"
+into = ""
+count = 1
+check = "a button and a frame are dark on a program's pale ground, as text there is"
+

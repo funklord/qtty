@@ -16,6 +16,7 @@
 #include "qtty/runtime.h"
 #include "qtty/theme.h"
 #include "../backend/ansi/ansi_backend.h"
+#include "../backend/ansi/held_terminal.h"
 #include "../cell_geometry.h"
 #include "platform_probe.h"
 #include <QPluginLoader>
@@ -1079,6 +1080,7 @@ void setup(QApplication &app) {
 	// through Channel B (section 5.3, risk R5). Inert in a GUI build by
 	// construction: with no cell device being rendered into, the filter stands
 	// down and the widget paints normally.
+	hold_terminal();
 	install_early_dialogs(app);
 	install_cell_paint_filter(app);
 	fill_empty_clipboard();
@@ -1669,7 +1671,7 @@ int exec(QApplication &app, QWidget &win, ITerminalBackend &backend) {
 static std::unique_ptr<ITerminalBackend> own_terminal() {
 	// A program whose frames are composed for it, a test above all, has not
 	// asked for the terminal it may have been started from.
-	if (s_composed || !isatty(0) || !isatty(1)) return nullptr;
+	if (s_composed || !isatty(0) || !terminal_out_is_tty()) return nullptr;
 	return std::make_unique<AnsiBackend>();
 }
 
@@ -1695,9 +1697,22 @@ private:
 		// Only where a loop is waiting for it. One shown with open() is
 		// waiting for exec(), which will find it.
 		if (!dialog || !dialog->isVisible() || is_tui_active()
-		    || QThread::currentThread()->loopLevel() < 1) return;
+		    || QThread::currentThread()->loopLevel() < 1) {
+			qCDebug(lc_application, "a dialog opened before exec() is not drawn"
+			        " yet: visible %d, a terminal already driven %d, loops"
+			        " running %d", dialog && dialog->isVisible(),
+			        is_tui_active(), QThread::currentThread()->loopLevel());
+			return;
+		}
 		const std::unique_ptr<ITerminalBackend> backend = early_backend();
-		if (!backend) return;
+		if (!backend) {
+			qCDebug(lc_application, "a %s is open outside exec() and has no"
+			        " terminal to be drawn on: frames composed by the program"
+			        " %d, terminal in %d, terminal out %d",
+			        dialog->metaObject()->className(), s_composed,
+			        isatty(0), terminal_out_is_tty());
+			return;
+		}
 		qCDebug(lc_application, "a %s is open and nothing is drawing: it"
 		        " has the terminal until it closes",
 		        dialog->metaObject()->className());

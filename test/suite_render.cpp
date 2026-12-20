@@ -3402,6 +3402,71 @@ int suite_render(bool record) {
 			if (!outlined) ++r;
 		}
 
+		// A button and a frame on a pale ground of the program's own.
+		{
+			QFrame board;
+			board.setAttribute(Qt::WA_DontShowOnScreen);
+			board.setFrameShape(QFrame::Box);
+			QPalette pal = board.palette();
+			pal.setColor(QPalette::Window, QColor(255, 250, 220));
+			board.setPalette(pal);
+			board.setAutoFillBackground(true);
+			auto *button = new QPushButton(QStringLiteral("Go"), &board);
+			button->setGeometry(GridMetrics::cw() * 2, GridMetrics::ch(),
+			                    GridMetrics::cw() * 6, GridMetrics::ch());
+			board.resize(GridMetrics::cells(12, 3));
+			board.show();
+			QCoreApplication::processEvents();
+			Qtty::CellBuffer c(12, 3);
+			Qtty::render_once(board, c);
+			int words = 0, pale = 0;
+			for (int y = 0; y < 3; ++y)
+				for (int x = 0; x < 12; ++x) {
+					const Qtty::Cell &cell = c.at(x, y);
+					if (cell.ch == QStringLiteral(" ")
+					    || cell.bg.kind() != Qtty::Color::Rgb) continue;
+					++words;
+					if (cell.fg != Qtty::Color::rgb(qRgb(0, 0, 0))) ++pale;
+				}
+			const bool ok = words > 6 && pale == 0;
+			printf("%s: a button and a frame are dark on a program's pale"
+			       " ground, as text there is\n", ok ? "PASS" : "FAIL");
+			if (!ok) {
+				++r;
+				printf("info: %d cells, %d of them pale\n%s", words, pale,
+				       qPrintable(c.to_text()));
+			}
+		}
+
+		// An underline belongs to its letter wherever the letter starts, half a
+		// pixel in as centred text does too: qsynth's knobs had a dash in the
+		// row below each letter Alt reaches (8.852).
+		{
+			Qtty::CellBuffer c(12, 4);
+			Qtty::CellPaintDevice dev(c);
+			QPainter p(&dev);
+			const double cw = GridMetrics::cw(), ch = GridMetrics::ch();
+			const QFontMetricsF fm(p.font());
+			for (int row = 0; row < 2; ++row) {
+				const double x = cw * 4 + row * 0.5, base = ch * (row * 2 + 1) - 2.5;
+				QFont f = p.font();
+				f.setUnderline(true);
+				p.setFont(f);
+				p.drawText(QPointF(x, base), QStringLiteral("o"));
+				// Where Qt puts it, from the whole pixel.
+				p.drawLine(QPointF(int(x), base + 2.5), QPointF(int(x) + cw, base + 2.5));
+			}
+			p.end();
+			const QString text = c.to_text();
+			const bool ok = !text.contains(QChar(0x2500)) && text.count(QLatin1Char('o')) == 2;
+			printf("%s: an underline is its letter's, though the letter starts"
+			       " half a pixel in\n", ok ? "PASS" : "FAIL");
+			if (!ok) {
+				++r;
+				printf("info:\n%s", qPrintable(text));
+			}
+		}
+
 		// What is left out above is not lost where it was an area: it is
 		// outlined. And three things drawn on a plot in pixels that were whole
 		// cells: a halo, a line's dash drawn as a fill, a stamped mark (8.850).

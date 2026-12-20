@@ -42,6 +42,7 @@ HEADERS += \
     backend/ansi/shared_pixels.h \
     backend/ansi/term_caps.h \
     backend/ansi/scroll_settle.h \
+    backend/ansi/held_terminal.h \
     graphics/kitty_diacritics.h \
     render/content_hash.h \
     render/root_paint.h \

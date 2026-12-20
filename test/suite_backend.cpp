@@ -12,6 +12,7 @@
 #include "logged.h"
 #include "src/qt_compat.h"
 #include "src/backend/ansi/ansi_backend.h"
+#include "src/backend/ansi/held_terminal.h"
 #include "src/backend/ansi/term_caps.h"
 #include "src/backend/ansi/scroll_settle.h"
 #include "src/render/content_hash.h"
@@ -8887,8 +8888,63 @@ int suite_backend() {
 // qtty owning the terminal exclusively is the design (section 5.1), so the
 // test respects it rather than the product being widened to a configuration
 // it excludes.
+// A program that takes its own standard output, for a window with its messages
+// in it, is drawn on the terminal it was started on all the same (8.852).
+static int output_taken() {
+	int master = -1, slave = -1, taken[2];
+	if (::openpty(&master, &slave, nullptr, nullptr, nullptr) != 0
+	    || ::pipe(taken) != 0) {
+		printf("SKIP: no pseudo-terminal, so a program taking its own output is"
+		       " untested\n");
+		return 0;
+	}
+	winsize ws{};
+	ws.ws_col = 20;
+	ws.ws_row = 4;
+	::ioctl(slave, TIOCSWINSZ, &ws);
+	::fcntl(master, F_SETFL, O_NONBLOCK);
+	::fcntl(taken[0], F_SETFL, O_NONBLOCK);
+	const auto read_all = [](int fd) {
+		QByteArray out;
+		char buf[4096];
+		for (ssize_t n; (n = ::read(fd, buf, sizeof buf)) > 0; )
+			out.append(buf, int(n));
+		return out;
+	};
+	const int keep_in = ::dup(0), keep_out = ::dup(1);
+	fflush(stdout);
+	::dup2(slave, 0);
+	::dup2(slave, 1);
+	hold_terminal();
+	::dup2(taken[1], 1);                        // as the program does
+	QByteArray screen, pipe;
+	QSize cells;
+	{
+		AnsiBackend backend;
+		cells = backend.size();
+		backend.set_title(QStringLiteral("held"));
+		screen = read_all(master);
+		pipe = read_all(taken[0]);
+	}
+	screen += read_all(master);
+	pipe += read_all(taken[0]);
+	let_terminal_go();
+	fflush(stdout);
+	::dup2(keep_in, 0);
+	::dup2(keep_out, 1);
+	for (int fd : {keep_in, keep_out, master, slave, taken[0], taken[1]}) ::close(fd);
+	const bool ok = cells == QSize(20, 4) && screen.contains("\033[?1049h")
+	             && screen.contains("\033[?1049l") && pipe.isEmpty();
+	printf("%s: a program that puts a pipe on its own standard output is still"
+	       " drawn on its terminal, and leaves it\n", ok ? "PASS" : "FAIL");
+	if (!ok) printf("info: %dx%d cells, %d bytes to the terminal and %d to the"
+	                " pipe\n", cells.width(), cells.height(),
+	                int(screen.size()), int(pipe.size()));
+	return ok ? 0 : 1;
+}
+
 int suite_exec() {
-	int fails = 0;
+	int fails = output_taken();
 	int master = -1, slave = -1;
 	if (::openpty(&master, &slave, nullptr, nullptr, nullptr) != 0) {
 		printf("FAIL: could not open a pty for the front door\n");
