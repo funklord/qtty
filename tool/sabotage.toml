@@ -12087,7 +12087,15 @@ check = "a graphics view drawing with OpenGL shows its scene as a picture, under
 [[sabotage]]
 name = "a Qt Quick widget is a box whatever it shows"
 file = "src/render/cell_paint.cpp"
-find = "\t\t\t    || qstrcmp(what, \"QQuickWidget\") == 0) {"
-into = "\t\t\t    || false) {"
+find = "\t\t\t    || qstrcmp(what, \"QQuickWidget\") == 0\n"
+into = "\t\t\t    || false\n"
 count = 1
 check = "a Qt Quick widget with a picture to give is that picture"
+
+[[sabotage]]
+name = "a video widget is a box whatever it plays"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\t    || qstrcmp(what, \"QVideoWidget\") == 0) {"
+into = "\t\t\t    || false) {"
+count = 1
+check = "a video widget with a frame to give is that frame"

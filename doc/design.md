@@ -1107,8 +1107,8 @@ Coverage is declared, not discovered. Each widget is classified:
 | **Native (Channel A)** | `QPushButton`, `QLabel` (plain), `QCheckBox`, `QRadioButton`, `QLineEdit`, `QComboBox`, `QGroupBox`, `QTabWidget`, `QScrollArea`, `QSplitter`, `QProgressBar`, `QSlider`, `QMenu`, `QMenuBar`, `QDialogButtonBox`, `QListView`, `QTreeView`, `QTableView` | Style-drawn, reviewed, snapshot-tested |
 | **Generic (Channel B)** | Custom `paintEvent` widgets, third-party, `QGraphicsView` | Renders legibly, no guarantees |
 | **Replaced** | *(empty -- see below)* | No cell-native substitute was needed, or written |
-| **Unsupported** | `QOpenGLWidget` as a `QGraphicsView`'s viewport under Qt 5, `QGLWidget`, `QWebEngineView`, `QVideoWidget`, `QAxWidget` (Windows only) | Renders a labelled placeholder box |
-| **Where there is a display** | `QOpenGLWidget` | Its own framebuffer, shown as a picture; the box where there is no OpenGL context to draw with, as over ssh (project.md 8.849). As a `QGraphicsView`'s viewport, under Qt 6, the scene drawn by the view, with or without a context (8.853). `QQuickWidget`, its own picture drawn by Qt Quick's software renderer, which needs no context (8.854) |
+| **Unsupported** | `QOpenGLWidget` as a `QGraphicsView`'s viewport under Qt 5, `QGLWidget`, `QWebEngineView`, `QVideoWidget` under Qt 5, `QAxWidget` (Windows only) | Renders a labelled placeholder box |
+| **Where there is a display** | `QOpenGLWidget` | Its own framebuffer, shown as a picture; the box where there is no OpenGL context to draw with, as over ssh (project.md 8.849). As a `QGraphicsView`'s viewport, under Qt 6, the scene drawn by the view, with or without a context (8.853). `QQuickWidget`, its own picture drawn by Qt Quick's software renderer, which needs no context (8.854). `QVideoWidget` under Qt 6, its film from its public sink (8.855) |
 
 Item views work because they paint through `QStyledItemDelegate`; a `CellItemDelegate`
 gives Channel A coverage for the common roles and inherits everything else.

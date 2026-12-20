@@ -12240,6 +12240,28 @@ int suite_widgets() {
 			      && shown.contains(QStringLiteral("HUD")),
 			      "and with one it is a picture, under what is laid over it");
 		}
+		// And a film, which a video widget's sink hands over.
+		{
+			QWidget host;
+			host.setAttribute(Qt::WA_DontShowOnScreen);
+			host.resize(GridMetrics::cells(30, 8));
+			auto *const film = new QVideoWidget(&host);
+			film->setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(30, 6)));
+			host.show();
+			const auto usual = Qtty::gl_picture;
+			Qtty::gl_picture = [](QWidget *w) {
+				QImage seen(w->size(), QImage::Format_RGB32);
+				seen.fill(Qt::darkGreen);
+				return seen;
+			};
+			CellBuffer b(30, 8);
+			QVector<CellImage> images;
+			Qtty::render_once(host, b, &images);
+			Qtty::gl_picture = usual;
+			CHECK(images.size() == 1 && !b.to_text().contains(QStringLiteral("FILMTEXT"))
+			          && !b.to_text().contains(QStringLiteral("QVideoWidget")),
+			      "a video widget with a frame to give is that frame");
+		}
 		// And a Qt Quick widget, whose picture its software renderer draws.
 		{
 			QWidget host;

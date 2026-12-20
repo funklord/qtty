@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2894 checks, 0 failures (2026-12-20). **The duration is 8.54 seconds of user time, taken
+2895 checks, 0 failures (2026-12-20). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65356,3 +65356,20 @@ rule as 8.849: in a driven session only, so a snapshot does not depend on it.
 Seen in kdeconnect-settings, whose device list is one: "No devices found" and
 its icon, where the box was. Where the terminal shows no pictures it is the
 half-block picture, as any is.
+
+### 8.855 A video widget plays its film (2026-12-20)
+
+The last run's report said a `QVideoWidget` stays a box for want of any public
+way to its frames, "measured for neither Qt". That is false for Qt 6: the widget
+has `videoSink()`, public, and the sink gives the current frame and a signal for
+each new one, and a `QVideoFrame` gives an image. Measured on the offscreen
+platform with a player and no audio output: 43 frames in two seconds, at the
+film's size, though nothing showed them.
+
+So the widget is its film, placed as any picture is: Qt Multimedia looked up
+rather than linked, as OpenGL's is, and the widget asked to paint again at every
+frame. In the film's own shape with black either side, unless the program set
+`aspectRatioMode` otherwise. Seen playing in kitty, a test film made with
+ffmpeg in a program of a dozen lines; no installed program here uses the widget.
+
+Qt 5's `QVideoWidget` has no sink and stays the box.

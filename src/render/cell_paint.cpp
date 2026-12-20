@@ -130,7 +130,68 @@ static QImage grab_gl(QWidget *w) {
 	return grab(w);
 }
 
-std::function<QImage(QWidget *)> gl_picture = grab_gl;
+// A QVideoWidget's film, which Qt 6 hands to anybody who asks its sink, a
+// public object; its frames come whether or not anything shows them. Looked
+// up as OpenGL's are, Qt Multimedia being the program's. The widget is asked
+// to paint again at every frame, so it is drawn at the rate the film runs.
+//
+// A QVideoFrame is one shared pointer, and is passed as an object with a
+// destructor of its own, so that it is returned as the library returns it.
+namespace {
+struct VideoFrame {
+	void *d = nullptr;
+	~VideoFrame() {
+		static const auto done = reinterpret_cast<void (*)(VideoFrame *)>(
+		    dlsym(RTLD_DEFAULT, "_ZN11QVideoFrameD1Ev"));
+		if (done) done(this);
+	}
+};
+} // namespace
+
+static QImage grab_video(QWidget *w) {
+	static const auto sink_of = reinterpret_cast<QObject *(*)(const QWidget *)>(
+	    dlsym(RTLD_DEFAULT, "_ZNK12QVideoWidget9videoSinkEv"));
+	static const auto frame_of = reinterpret_cast<VideoFrame (*)(const QObject *)>(
+	    dlsym(RTLD_DEFAULT, "_ZNK10QVideoSink10videoFrameEv"));
+	static const auto image_of = reinterpret_cast<QImage (*)(const VideoFrame *)>(
+	    dlsym(RTLD_DEFAULT, "_ZNK11QVideoFrame7toImageEv"));
+	if (!sink_of || !frame_of || !image_of || !is_tui_active()) return QImage();
+	QObject *const sink = sink_of(w);
+	if (!sink) return QImage();
+	if (!w->property("qtty.film").toBool()) {
+		w->setProperty("qtty.film", true);
+		if (!QObject::connect(sink, SIGNAL(videoFrameChanged(QVideoFrame)), w,
+		                      SLOT(update())))
+			qCWarning(lc_render, "a %s's sink has no frame signal by the name"
+			          " Qt 6 gives it; its film is shown only when the window"
+			          " is drawn for another reason", w->metaObject()->className());
+	}
+	const VideoFrame frame = frame_of(sink);
+	const QImage film = frame.d ? image_of(&frame) : QImage();
+	// In its own shape, with black either side, unless the program asked for
+	// it to be stretched or cropped: QVideoWidget's aspectRatioMode.
+	const auto mode = Qt::AspectRatioMode(w->property("aspectRatioMode").toInt());
+	if (film.isNull() || mode == Qt::IgnoreAspectRatio || w->width() <= 0
+	    || w->height() <= 0)
+		return film;
+	const double k = qMax(double(film.width()) / w->width(),
+	                      double(film.height()) / w->height());
+	QImage framed(QSize(qRound(w->width() * k), qRound(w->height() * k)),
+	              QImage::Format_RGB32);
+	framed.fill(Qt::black);
+	const QSize shown = film.size().scaled(framed.size(), mode);
+	QPainter p(&framed);
+	p.setRenderHint(QPainter::SmoothPixmapTransform);
+	p.drawImage(QRect(QPoint((framed.width() - shown.width()) / 2,
+	                         (framed.height() - shown.height()) / 2), shown), film);
+	return framed;
+}
+
+static QImage grab_picture(QWidget *w) {
+	return w->inherits("QVideoWidget") ? grab_video(w) : grab_gl(w);
+}
+
+std::function<QImage(QWidget *)> gl_picture = grab_picture;
 
 // The box, and the name of what is missing from it. A frame says "something
 // belongs here" and the label says what, which together are the difference
@@ -399,7 +460,8 @@ public:
 				return draw_scene(view, w, dev);
 			}
 			if (qstrcmp(what, "QOpenGLWidget") == 0
-			    || qstrcmp(what, "QQuickWidget") == 0) {
+			    || qstrcmp(what, "QQuickWidget") == 0
+			    || qstrcmp(what, "QVideoWidget") == 0) {
 				const QImage seen = gl_picture(w);
 				if (!seen.isNull()) {
 					gl_shown_.insert(w);
