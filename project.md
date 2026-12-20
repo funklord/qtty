@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2891 checks, 0 failures (2026-12-20). **The duration is 8.54 seconds of user time, taken
+2893 checks, 0 failures (2026-12-20). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65329,3 +65329,17 @@ answer since 8.851.
 Seen and left: KDE Connect's device list and other `QQuickWidget`s are a
 labelled box (N1). qsynth's frames stand apart from their headings, its own
 layout sizing them in pixels.
+
+### 8.853 A graphics view drawing with OpenGL shows its scene (2026-12-20)
+
+A `QGraphicsView` given a `QOpenGLWidget` for its viewport was a labelled box,
+8.849 having left it: the view draws into that widget, not the widget itself.
+The view draws its scene on any painter it is handed as well,
+`QGraphicsView::render()`, public; so it is handed one, an image at the
+terminal's resolution where there are pictures and the cells where there are
+none. No OpenGL is needed for it, so it shows over ssh too, and in a frame
+that is only composed. What lies over the viewport is drawn over it.
+
+Under Qt 6. Qt 5's `QOpenGLWidget` gets no paint event at all, its framebuffer
+being put on the painter in its place, and the view's `render()` came back
+white when tried from the view's own paint; it stays the box there.

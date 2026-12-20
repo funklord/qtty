@@ -111,9 +111,9 @@ static const char *unsupported_class(const QObject *o) {
 // Looked up and not linked: QtOpenGLWidgets is the program's, and one that has
 // such a widget has it loaded.
 //
-// Not a graphics view's viewport, which its view draws into and not itself.
-// And not Qt 5's older QGLWidget, whose own such method answers with memory
-// nobody has drawn in here (meshlab). That one is a box and was nothing.
+// Not a graphics view's viewport, which its view draws into and not itself:
+// draw_scene() has that one. And not Qt 5's older QGLWidget, whose own such
+// method answers with memory nobody has drawn in here (meshlab). That one is a box and was nothing.
 static QImage grab_gl(QWidget *w) {
 	static const auto grab = reinterpret_cast<QImage (*)(QWidget *)>(
 	    dlsym(RTLD_DEFAULT, "_ZN13QOpenGLWidget15grabFramebufferEv"));
@@ -383,6 +383,14 @@ public:
 		// because what it draws is exactly what must not reach Channel B.
 		if (const char *what = unsupported_class(o)) {
 			gl_shown_.remove(w);
+			// A graphics view draws its scene into its viewport, with OpenGL
+			// where that is one, and draws it as well on any painter it is
+			// handed. So it is handed one, and no OpenGL is needed.
+			// Qt 5 sends a real one no paint event, and the box stays there.
+			if (auto *const view = scene_view(w)) {
+				gl_shown_.insert(w);
+				return draw_scene(view, w, dev);
+			}
 			if (qstrcmp(what, "QOpenGLWidget") == 0) {
 				const QImage seen = gl_picture(w);
 				if (!seen.isNull()) {
@@ -604,6 +612,38 @@ public:
 	}
 
 private:
+	static QGraphicsView *scene_view(const QWidget *w) {
+		auto *const view = qobject_cast<QGraphicsView *>(w->parentWidget());
+		return view && view->viewport() == w ? view : nullptr;
+	}
+
+	bool draw_scene(QGraphicsView *view, QWidget *w, CellPaintDevice *dev) {
+		if (w->width() <= 0 || w->height() <= 0) return true;
+		if (s_pixel_surfaces) {
+			const QSize at = terminal_pixels(w->size());
+			QImage img(at, QImage::Format_ARGB32_Premultiplied);
+			img.fill(Qt::transparent);
+			QPainter p(&img);
+			p.setRenderHints(view->renderHints());
+			view->render(&p, QRectF(QPointF(), QSizeF(at)), w->rect(),
+			             Qt::IgnoreAspectRatio);
+			p.end();
+			return harvest(w, dev, 0, img);
+		}
+		// A device of its own on the same cells, the window's painter being at
+		// work on the other, with the viewport's own bounds for its clip.
+		CellPaintDevice cells(dev->buffer());
+		cells.origin = dev->origin + w->mapTo(w->window(), QPoint());
+		QPainter p(&cells);
+		p.setClipRect(visible_rect(w));
+		static_cast<CellPaintEngine *>(cells.paintEngine())->set_fine_fills(true);
+		view->render(&p, w->rect(), w->rect(), Qt::IgnoreAspectRatio);
+		p.end();
+		for (const CellImage &image : std::as_const(cells.placements))
+			dev->place(image);
+		return true;
+	}
+
 	bool harvesting_ = false;
 	QSet<const QWidget *> gl_shown_;            // as a picture, when last drawn
 

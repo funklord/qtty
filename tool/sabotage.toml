@@ -12076,3 +12076,10 @@ into = ""
 count = 1
 check = "a button and a frame are dark on a program's pale ground, as text there is"
 
+[[sabotage]]
+name = "a graphics view's OpenGL viewport is a box"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\tif (auto *const view = scene_view(w)) {"
+into = "\t\t\tif (auto *const view = static_cast<QGraphicsView *>(nullptr)) {"
+count = 1
+check = "a graphics view drawing with OpenGL shows its scene as a picture, under what is laid over it"

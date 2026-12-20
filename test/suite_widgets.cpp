@@ -12240,6 +12240,57 @@ int suite_widgets() {
 			      && shown.contains(QStringLiteral("HUD")),
 			      "and with one it is a picture, under what is laid over it");
 		}
+		// A graphics view given an OpenGL widget to draw its scene in (8.853).
+		// Qt 6's; Qt 5's is a real one, which gets no paint event to answer.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		{
+			QGraphicsScene scene;
+			scene.setSceneRect(0, 0, GridMetrics::cw() * 24, GridMetrics::ch() * 5);
+			scene.addRect(0, GridMetrics::ch() * 3, GridMetrics::cw() * 24,
+			              GridMetrics::ch() * 2, Qt::NoPen, QColor(0, 128, 0));
+			auto *words = scene.addSimpleText(QStringLiteral("scene words"));
+			words->setBrush(QColor(200, 200, 0));
+			QWidget host;
+			host.setAttribute(Qt::WA_DontShowOnScreen);
+			host.resize(GridMetrics::cells(34, 9));
+			auto *const view = new QGraphicsView(&scene, &host);
+			view->setViewport(new QOpenGLWidget);
+			view->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+			view->setGeometry(QRect(QPoint(GridMetrics::cw() * 2, GridMetrics::ch()),
+			                        GridMetrics::cells(30, 8)));
+			auto *const over = new QLabel(QStringLiteral("HUD"), view->viewport());
+			over->setGeometry(QRect(QPoint(0, GridMetrics::ch() * 2),
+			                        GridMetrics::cells(5, 1)));
+			host.show();
+			QCoreApplication::processEvents();
+			CellBuffer b(34, 9);
+			QVector<CellImage> images;
+			Qtty::render_once(host, b, &images);
+			int green = 0;
+			if (!images.isEmpty()) {
+				const QImage seen = images[0].pixmap.toImage();
+				const QRgb low = seen.pixel(seen.width() / 2, seen.height() * 2 / 3);
+				green = qGreen(low) - qRed(low);
+			}
+			CHECK(!images.isEmpty() && green > 100
+			      && !b.to_text().contains(QStringLiteral("QOpenGLWidget"))
+			      && b.to_text().contains(QStringLiteral("HUD")),
+			      "a graphics view drawing with OpenGL shows its scene as a"
+			      " picture, under what is laid over it");
+			Qtty::set_pixel_surfaces(false);
+			CellBuffer c(34, 9);
+			images.clear();
+			Qtty::render_once(host, c, &images);
+			Qtty::set_pixel_surfaces(true);
+			CHECK(images.isEmpty()
+			      && c.to_text().contains(QStringLiteral("scene words"))
+			      && c.at(10, 6).bg == Color::rgb(qRgb(0, 128, 0))
+			      && c.at(32, 6).bg.kind() == Color::Default,
+			      "and in cells where there are no pictures");
+			if (images.isEmpty())
+				printf("info: a scene in cells\n%s", qPrintable(c.to_text()));
+		}
+#endif
 		// okular's sidebar: tabs that are an icon and a tool tip.
 		{
 			QTabBar bar;
