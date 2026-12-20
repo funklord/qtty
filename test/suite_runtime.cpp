@@ -182,10 +182,6 @@ int suite_runtime() {
 		// measures a grid that is NOT the terminal's, which is what a
 		// terminal no font size fits still gets. 8.809's own checks follow
 		// the late-font block below.
-		run(&grid, &window, QSize(18, 36));
-		CHECK(grid == QSize(9, 18) && window == QSize(40 * 9, 12 * 18),
-		      "a cell twice the font's own gives its shape to the grid and not"
-		      " its size, so what a program sizes in pixels holds as much");
 		qputenv("QTTY_GRID", "font");
 		const int rc = exec(*qApp, win, backend);
 		qunsetenv("QTTY_GRID");
@@ -427,6 +423,10 @@ int suite_runtime() {
 		CHECK(grid == QSize(6, 13) && label_spacing == spaced,
 		      "a 6x13 cell, reached with letter spacing, is measured with it,"
 		      " and every widget carries the spacing");
+		run(&grid, &window, QSize(18, 36));
+		CHECK(grid == QSize(9, 18) && window == QSize(40 * 9, 12 * 18),
+		      "a cell twice the font's own gives its shape to the grid and not"
+		      " its size, so what a program sizes in pixels holds as much");
 		qputenv("QTTY_GRID", "font");
 		run(&grid, &window);
 		qunsetenv("QTTY_GRID");
@@ -1029,20 +1029,32 @@ int suite_runtime() {
 		// advance exactly twice it, so it is the one kind of font that
 		// carries wide text on the grid. Refused until 2026-11-24.
 		QFont dual;
+		bool found = false;             // a QFont with no name has the default's
 		for (const char *family : {"TakaoGothic", "Noto Sans Mono CJK JP",
 		                           "Noto Sans Mono CJK SC", "Sarasa Mono SC"}) {
 			QFont f(QString::fromLatin1(family));
 			f.setPixelSize(20);
 			f.setHintingPreference(QFont::PreferFullHinting);
-			if (QFontInfo(f).family() == f.family()) { dual = f; break; }
+			// Asked of the database: QFontInfo answers with the name it was
+			// given where the machine has none by it and a fallback stands in.
+			if (QFontDatabase().families().contains(f.family())) {
+				dual = f;
+				found = true;
+				break;
+			}
 		}
-		if (dual.family().isEmpty()) {
+		if (!found) {
 			printf("SKIP: no dual-width font is installed, so accepting "
 			       "one is untested\n");
 			printf("SKIP: no dual-width font is installed, so its wide "
 			       "advance is unmeasured\n");
 		} else {
 			const QFontMetricsF dm(dual);
+			printf("info: dual-width font %s, advances %.2f and %.2f, fixed"
+			       " pitch %d\n", qPrintable(dual.family()),
+			       dm.horizontalAdvance(QChar(u'M')),
+			       dm.horizontalAdvance(QChar(u'一')),
+			       QFontInfo(dual).fixedPitch());
 			// The premise: the font really is one the old fixed-pitch test
 			// refused, and its wide glyph really is two narrow ones.
 			CHECK(!QFontInfo(dual).fixedPitch()
