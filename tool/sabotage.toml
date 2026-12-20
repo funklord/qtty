@@ -9018,8 +9018,8 @@ check = "menu at the right edge flips left of its anchor (section 8.1)"
 [[sabotage]]
 name = "a chord is matched without its modifiers"
 file = "src/runtime/input_router.cpp"
-find = "\tconst QKeySequence pressed(Qtty::combined_key(mods, Qt::Key(k.qt_key)));"
-into = "\tconst QKeySequence pressed(Qtty::combined_key(Qt::NoModifier, Qt::Key(k.qt_key)));"
+find = "\tconst QKeySequence pressed(Qtty::combined_key(mods, Qt::Key(key)));"
+into = "\tconst QKeySequence pressed(Qtty::combined_key(Qt::NoModifier, Qt::Key(key)));"
 count = 1
 check = "router resolves Ctrl+S to QAction (F3)"
 
@@ -10719,8 +10719,8 @@ check = "and a key with no character has its one place, Up being 111"
 [[sabotage]]
 name = "keyboard: the router drops the place"
 file = "src/runtime/input_router.cpp"
-find = "\tQKeyEvent press(QEvent::KeyPress, k.qt_key, mods, k.native_scan_code, 0, 0,"
-into = "\tQKeyEvent press(QEvent::KeyPress, k.qt_key, mods, 0, 0, 0,"
+find = "\tQKeyEvent press(QEvent::KeyPress, key, mods, k.native_scan_code, 0, 0,"
+into = "\tQKeyEvent press(QEvent::KeyPress, key, mods, 0, 0, 0,"
 count = 1
 check = "a keyboard state on a terminal that reports releases has the key down from its press, at the place the terminal named"
 
@@ -12009,3 +12009,44 @@ find = "\tconst int dense = own > 0 ? qMax(1, qRound(double(cell.height()) / own
 into = "\tconst int dense = 1;"
 count = 1
 check = "a cell twice the font's own gives its shape to the grid and not its size, so what a program sizes in pixels holds as much"
+
+# A character is a key too, 8.851.
+[[sabotage]]
+name = "a character typed has no key"
+file = "src/runtime/input_router.cpp"
+find = "\tif (k.ctrl || k.text.size() != 1) return k.qt_key;"
+into = "\treturn k.qt_key;"
+count = 1
+check = "a character typed on a terminal carries the key a desktop names, and its release the same one"
+
+[[sabotage]]
+name = "a capital has no Shift"
+file = "src/runtime/input_router.cpp"
+find = "\tif (c == upper && c.toLower() != c) *mods |= Qt::ShiftModifier;\n"
+into = ""
+count = 1
+check = "and a capital carries Shift"
+
+[[sabotage]]
+name = "a shortcut does not ask the focused widget"
+file = "src/runtime/input_router.cpp"
+find = "\treturn ask.isAccepted();"
+into = "\treturn false;"
+count = 1
+check = "and is typed in a field, which is asked first"
+
+[[sabotage]]
+name = "a shortcut of two chords is never begun"
+file = "src/runtime/input_router.cpp"
+find = "\tif (more && !popup_owns_input) begun_ = chords;\n"
+into = ""
+count = 1
+check = "a shortcut of two chords answers at the second, though it is a quit key by itself"
+
+[[sabotage]]
+name = "a key that ends a sequence is delivered as well"
+file = "src/runtime/input_router.cpp"
+find = "\treturn more || begun;"
+into = "\treturn more;"
+count = 1
+check = "a key that continues no shortcut ends the one begun"

@@ -1759,6 +1759,7 @@ int suite_router() {
 			{ "`Alt` + letter",                                 5 },
 			{ "`Alt` + a letter that matches nothing",          6 },
 			{ "A `QAction` shortcut, or a `QShortcut`",         7 },
+			{ "A character, in your own `keyPressEvent()`",    16 },
 			{ "`Menu`, `Shift+F10`",                            8 },
 			{ "`Home`, `End`",                                  9 },
 			{ "`PageUp`, `PageDown`",                          10 },
@@ -2137,6 +2138,26 @@ int suite_router() {
 				r.on_key({Qt::Key_Left, QString(), false, false, false});
 				QCoreApplication::processEvents();
 				return opened && !dir->isExpanded();
+			}
+			case 16: {
+				struct Heard : QWidget {
+					using QWidget::QWidget;
+					int key = 0;
+					void keyPressEvent(QKeyEvent *e) override {
+						key = int(e->key()) | int(e->modifiers());
+					}
+				};
+				auto *w = new Heard;
+				w->setFocusPolicy(Qt::StrongFocus);
+				v->addWidget(w);
+				win.show();
+				InputRouter r(&win);
+				Qtty::set_current_window(&win);
+				focus(w);
+				r.on_key({0, QStringLiteral("+"), false, false, false});
+				const bool symbol = w->key == int(Qt::Key_Plus);
+				r.on_key({0, QStringLiteral("W"), false, false, false});
+				return symbol && w->key == (int(Qt::Key_W) | int(Qt::ShiftModifier));
 			}
 			default:
 				return false;
@@ -4091,9 +4112,8 @@ int suite_router() {
 		Qtty::set_current_window(&win);
 		QCoreApplication::processEvents();
 
-		// A TYPED SPACE NEEDS ITS KEY CODE, which is the one place the
-		// "text decides" row is wrong. Asserted as the pair, so it says
-		// what a fixture must send rather than pinning one outcome.
+		// A TYPED SPACE, with its key code and without: the router names the
+		// key a character has, so the two are one keystroke (8.851).
 		btn->setFocus();
 		Qtty::set_focus_widget(win.focusWidget());
 		QCoreApplication::processEvents();
@@ -4102,10 +4122,9 @@ int suite_router() {
 		const int after_text_only = clicked;
 		r.on_key({Qt::Key_Space, QStringLiteral(" "), false, false, false});
 		QCoreApplication::processEvents();
-		CHECK(after_text_only == 0 && clicked == 1,
-		      "a space sent as text alone activates nothing while the one a "
-		      "terminal sends does, which is why the helper table has an "
-		      "exception and test::type() carries the key");
+		CHECK(after_text_only == 1 && clicked == 2,
+		      "a space sent as text alone activates a button as the one a"
+		      " terminal sends does");
 
 		// AND A CHORD'S TEXT IS NOT IGNORED BY QT, though the router's
 		// matching ignores it. Asserted as the RELATIONSHIP -- what the
@@ -11059,13 +11078,14 @@ int suite_router() {
 			// shortcuts.
 			Compositor local(&win, &r);
 			int app_fired = 0, win_fired = 0;
-			// Ctrl+Y and Ctrl+K, chords no other block in this suite
-			// binds. Ctrl+G was used first and is the WidgetShortcut of the
+			// Ctrl+B and Ctrl+K, chords no other block in this suite
+			// binds, and Ctrl+B not one a field has: Ctrl+Y is its redo.
+			// Ctrl+G was used first and is the WidgetShortcut of the
 			// block above: a cross-window search widened by sabotage found
 			// that one instead of this one, which made the sabotage's
 			// verdict a fact about fixture order rather than about context.
 			auto *asc = new QShortcut(
-			    QKeySequence(QStringLiteral("Ctrl+Y")), &win);
+			    QKeySequence(QStringLiteral("Ctrl+B")), &win);
 			asc->setContext(Qt::ApplicationShortcut);
 			QObject::connect(asc, &QShortcut::activated,
 			                 [&] { ++app_fired; });
@@ -11091,7 +11111,7 @@ int suite_router() {
 				local.compose(reg);
 			}
 			Qtty::set_current_window(&elsewhere);
-			r.on_key({Qt::Key_Y, QStringLiteral("y"), true, false, false});
+			r.on_key({Qt::Key_B, QStringLiteral("b"), true, false, false});
 			r.on_key({Qt::Key_K, QStringLiteral("k"), true, false, false});
 			QCoreApplication::processEvents();
 			CHECK(Qtty::current_window() == &elsewhere && app_fired == 1,
@@ -12556,6 +12576,123 @@ int suite_router() {
 		CHECK(tabs->currentIndex() == 1, "and a click on a tab selects it");
 	}
 
+
+	// ---- a character is a key too (8.851) ---------------------------------
+	//
+	// A terminal sends `+` and no key code, so a program switching on key()
+	// heard nothing, and a one-letter shortcut never fired. And the other half:
+	// a letter that is a shortcut is still typed where a field has the focus.
+	{
+		struct Keys : QWidget {
+			using QWidget::QWidget;
+			QVector<int> down, up;
+			Qt::KeyboardModifiers mods;
+			void keyPressEvent(QKeyEvent *e) override {
+				down.append(e->key());
+				mods = e->modifiers();
+			}
+			void keyReleaseEvent(QKeyEvent *e) override { up.append(e->key()); }
+		};
+		QWidget h;
+		h.setAttribute(Qt::WA_DontShowOnScreen);
+		auto *keys = new Keys(&h);
+		keys->setFocusPolicy(Qt::StrongFocus);
+		keys->setGeometry(0, 0, cw * 10, ch);
+		auto *field = new QLineEdit(&h);
+		field->setGeometry(0, ch, cw * 10, ch);
+		auto *tree = new QTreeWidget(&h);
+		tree->setGeometry(0, ch * 2, cw * 20, ch * 6);
+		auto *top = new QTreeWidgetItem(tree, {QStringLiteral("top")});
+		auto *mid = new QTreeWidgetItem(top, {QStringLiteral("mid")});
+		new QTreeWidgetItem(mid, {QStringLiteral("low")});
+		int next = 0, all = 0, alt = 0;
+		auto *a = new QAction(QStringLiteral("Next"), &h);
+		a->setShortcut(QKeySequence(Qt::Key_N));
+		QObject::connect(a, &QAction::triggered, &h, [&next] { ++next; });
+		h.addAction(a);
+		auto *b = new QShortcut(QKeySequence(QStringLiteral("Ctrl+A")), &h);
+		QObject::connect(b, &QShortcut::activated, &h, [&all] { ++all; });
+		auto *c = new QShortcut(QKeySequence(QStringLiteral("Alt+X")), &h);
+		QObject::connect(c, &QShortcut::activated, &h, [&alt] { ++alt; });
+		h.resize(GridMetrics::cells(20, 8));
+		h.show();
+		QCoreApplication::processEvents();
+
+		InputRouter r(&h);
+		const auto focus = [](QWidget *w) {
+			w->setFocus();
+			set_focus_widget(w);
+			QCoreApplication::processEvents();
+		};
+		const auto typed = [&r](const char *text, bool with_alt = false) {
+			r.on_key({0, QString::fromUtf8(text), false, with_alt, false});
+			QCoreApplication::processEvents();
+		};
+		focus(keys);
+		typed("+");
+		typed("w");
+		const bool plain = keys->mods == Qt::NoModifier;
+		typed("W");
+		typed("\xc3\xa9");
+		CHECK(keys->down == QVector<int>({Qt::Key_Plus, Qt::Key_W, Qt::Key_W,
+		                                  Qt::Key_Eacute})
+		          && keys->up == keys->down && plain
+		          && keys->mods == Qt::NoModifier,
+		      "a character typed on a terminal carries the key a desktop names,"
+		      " and its release the same one");
+		typed("W");
+		CHECK(keys->mods == Qt::ShiftModifier, "and a capital carries Shift");
+		typed("ab");
+		CHECK(keys->down.last() == 0, "and several at once, as an input method"
+		      " commits them, carry none");
+		typed("n");
+		CHECK(next == 1, "a shortcut of one letter answers where nothing types");
+		focus(field);
+		typed("n");
+		CHECK(next == 1 && field->text() == QStringLiteral("n"),
+		      "and is typed in a field, which is asked first");
+		r.on_key({Qt::Key_A, QString(), true, false, false});
+		QCoreApplication::processEvents();
+		CHECK(all == 0 && field->selectedText() == QStringLiteral("n"),
+		      "a field's own chord is the field's, though a shortcut has it");
+		focus(keys);
+		r.on_key({Qt::Key_A, QString(), true, false, false});
+		QCoreApplication::processEvents();
+		CHECK(all == 1, "and the shortcut's anywhere else");
+		typed("x", true);
+		CHECK(alt == 1, "a shortcut of Alt and a letter answers");
+		// A shortcut of two chords, the second of them a quit key.
+		int both = 0, first = 0;
+		auto *d = new QShortcut(QKeySequence(QStringLiteral("Ctrl+B, Ctrl+C")), &h);
+		QObject::connect(d, &QShortcut::activated, &h, [&both] { ++both; });
+		auto *e = new QShortcut(QKeySequence(QStringLiteral("Ctrl+G")), &h);
+		QObject::connect(e, &QShortcut::activated, &h, [&first] { ++first; });
+		const auto chord = [&r](int key) {
+			r.on_key({key, QString(), true, false, false});
+			QCoreApplication::processEvents();
+		};
+		chord(Qt::Key_B);
+		const bool held = both == 0;
+		chord(Qt::Key_C);
+		CHECK(held && both == 1 && h.isVisible(),
+		      "a shortcut of two chords answers at the second, though it is"
+		      " a quit key by itself");
+		const int heard = keys->down.size();
+		chord(Qt::Key_B);
+		typed("w");
+		CHECK(both == 1 && keys->down.size() == heard,
+		      "a key that continues no shortcut ends the one begun");
+		typed("w");
+		chord(Qt::Key_G);
+		CHECK(keys->down.size() == heard + 1 && first == 1,
+		      "and the next is its own again");
+		focus(tree);
+		tree->setCurrentItem(top);
+		typed("*");
+		CHECK(top->isExpanded() && mid->isExpanded(),
+		      "`*` opens a tree from the item down");
+		GridGuard::reset();
+	}
 
 	// The horizontal wheel, which was delivered as a vertical one. SGR puts
 	// the axis in bit 1 of the button word -- 64/65 up/down, 66/67 left/right
@@ -16860,20 +16997,10 @@ int suite_router() {
 		set_keyboard_conventions(had_conventions);
 	}
 
-	// A PRINTABLE CANNOT FIRE A SHORTCUT, which is the most load-bearing
-	// rule in the input path and was asserted nowhere outside an open menu.
-	// match_shortcut() refuses on its first line -- `if (!k.qt_key ||
-	// k.qt_key == Qt::Key_unknown) return false;` -- and a terminal sends a
-	// printable as TEXT with no key code, so a bare letter matches nothing
-	// and falls through to the focus widget.
-	//
-	// SECTION 0b ASKS WHETHER EVERY PRINTABLE SHOULD CARRY ITS Qt::Key, and
-	// records that doing so "passes the whole suite". That is the finding
-	// this check answers: not that the change is wrong -- it is the holder's
-	// question and this takes no view on it -- but that nothing was watching
-	// the rule it would change. A decision of that size should be announced
-	// by a red check naming it, not discovered afterwards by a user whose
-	// letter fired a menu item.
+	// A LETTER IS TYPED WHERE SOMETHING TYPES, though an action has it for a
+	// shortcut. It held for want of a key code until 8.851 gave every printable
+	// one, and holds now because the field is asked first, as on a desktop.
+	// With and without the code, since a terminal reporting releases sends it.
 	//
 	// ITS OWN WINDOW AND ROUTER, not the fixture at the top of this suite.
 	// An action carrying a bare-letter shortcut would outlive this block on
@@ -16904,24 +17031,21 @@ int suite_router() {
 		const int after_printable = bare_fired;
 		const QString typed = field->text();
 
-		// THE CONTROL, and it is what makes this capable of failing: the same
-		// chord WITH its key code does fire, so the fixture can reach the
-		// action and the only thing standing between a letter and a shortcut
-		// is the missing code. Without this half the check would pass against
-		// a shortcut table that matches nothing at all.
 		own_router.on_key({Qt::Key_O, QStringLiteral("o"), false, false, false});
 		QCoreApplication::processEvents();
-		const int after_keyed = bare_fired;
-		printf("info: bare printable fired %d, keyed fired %d, field %s\n",
-		       after_printable, after_keyed - after_printable,
-		       qPrintable(typed));
 		CHECK(after_printable == 0 && typed == QStringLiteral("o"),
 		      "a printable carrying no key code cannot fire a shortcut and"
 		      " reaches the focus widget as text, which is what lets a bare"
 		      " letter be typed into a field that has an action for it");
-		CHECK(after_keyed - after_printable == 1,
-		      "while the same letter WITH its key code does fire it, so the"
-		      " rule above is the missing code and not an empty table");
+		CHECK(bare_fired == 0 && field->text() == QStringLiteral("oo"),
+		      "and neither does the same letter with its key code");
+		// THE CONTROL: out of the field the same letter does fire, so the
+		// fixture can reach the action.
+		field->setReadOnly(true);
+		own_router.on_key({0, QStringLiteral("o"), false, false, false});
+		QCoreApplication::processEvents();
+		CHECK(bare_fired == 1, "and a field nobody can type in has no use for"
+		      " it, so the action answers");
 	}
 
 	// -- WHICH focused widgets get the terminal cursor (8.621) ------------

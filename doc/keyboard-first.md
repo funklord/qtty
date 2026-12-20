@@ -90,7 +90,8 @@ reimplements it:
 | `Enter` | **In a dialog**: fires the focused button, or the dialog's **default** button from anywhere else in it. In an ordinary window a focused button answers `Space` and **not** `Enter` -- Qt gives `autoDefault` only to a dialog's buttons | Qt's |
 | `Alt` + letter | Reaches a menu, a toolbar action, a **button**, or the field a **label** is the buddy of | qtty's |
 | `Alt` + a letter that matches nothing | Nothing. It does not type the letter into whatever has focus | qtty's |
-| A `QAction` shortcut, or a `QShortcut` | Fires, and its **context** is honoured either way: a `WidgetShortcut` needs its own widget focused, an `ApplicationShortcut` fires from any window. Neither fires from behind an open menu | qtty's |
+| A `QAction` shortcut, or a `QShortcut` | Fires, and its **context** is honoured either way: a `WidgetShortcut` needs its own widget focused, an `ApplicationShortcut` fires from any window. Neither fires from behind an open menu. One the focused widget takes as input is left to it, as on a desktop: a letter is typed in a field, and fires elsewhere. One of several chords, `Ctrl+K, Ctrl+C`, answers at the last | qtty's |
+| A character, in your own `keyPressEvent()` | `key()` is what a desktop gives, `Qt::Key_Plus` for a `+`, with `Shift` for a capital letter. A symbol comes without `Shift`, since the terminal does not say how it was typed | qtty's |
 | `Menu`, `Shift+F10` | Opens the focused widget's context menu, honouring its `contextMenuPolicy` | qtty's |
 | `Home`, `End` | Jump to the first or last item of a focused list or tree | Qt's |
 | `PageUp`, `PageDown` | Move a screenful within it | Qt's |
@@ -2778,7 +2779,7 @@ decides* is different per keystroke:
 |---|---|---|
 | a named key -- `Tab`, `Escape`, an arrow | the key code | the text |
 | a chord -- `Ctrl+S` | the key code and the modifier | the text |
-| a character you typed | the text | the key code |
+| a character you typed | the text, which gives the key code too | the key code |
 | a mnemonic -- `Alt`+letter | the text and `alt` | the key code |
 
 **Every wrong combination is silent.** Measured on a two-field form:
@@ -2786,17 +2787,8 @@ decides* is different per keystroke:
 QString()}` types nothing, and `{0, "\t"}` moves no focus -- each
 returns as though delivered, and nothing says otherwise.
 
-**Two exceptions to that table, both measured and both worth knowing
-before you write a fixture.**
-
-**`Space` is a character that also needs its key code.** It is the one
-printable a widget acts on by `Qt::Key` rather than by text --
-`QAbstractButton` activates on it and `QCheckBox` toggles on it -- so a
-terminal sends `Qt::Key_Space` *and* `" "`, and a fixture sending text
-alone tests a keystroke no terminal produces. `Qtty::test::type()` does
-this for you; hand-built events have to.
-
-**And a chord's text is ignored by the ROUTER'S MATCHING, not by Qt.**
+**One exception to that table, measured and worth knowing before you write
+a fixture: a chord's text is ignored by the ROUTER'S MATCHING, not by Qt.**
 The row above is about which fields decide whether a chord matches, and
 it is true of that. Once the event is delivered the widget may read the
 text as well: measured on a `QListWidget`, `{Key_Space, " ", ctrl}` and

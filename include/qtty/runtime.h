@@ -571,10 +571,15 @@ private:
 	// and where a made-up one goes when the focus leaves, the terminal
 	// loses focus, or the flags come off, since the real one will not come.
 	bool releases_asked_ = false, releases_on_ = false;
-	QHash<int, QPointer<QWidget>> held_;
+	// With the key code its press was delivered with, which its release must
+	// carry too: the terminal names the key and the widget the character.
+	QHash<int, QPair<QPointer<QWidget>, int>> held_;
 	void release_held();
 	void publish_key_releases();
 	bool match_shortcut(const KeyEvent &);
+	// The chords typed so far of a shortcut that has more than one, as
+	// "Ctrl+K, Ctrl+C" has. Empty at any other time.
+	QVector<int> begun_;
 	bool readline_edit(const KeyEvent &);
 	// Alt-<letter> against the `&` markers in action text (section 17.2). A
 	// separate matcher because a mnemonic is not a shortcut: it carries no

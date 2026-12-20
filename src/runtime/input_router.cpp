@@ -18,11 +18,16 @@
 #include <QTextDocument>
 #include <QTextBlock>
 #include <QShortcut>
+#include <QLoggingCategory>
 #include "../qt_compat.h"
 #include "../cell_geometry.h"
 #include "../core/bidi.h"
 
 namespace Qtty {
+
+namespace {
+Q_LOGGING_CATEGORY(lc_input, "qtty.input", QtInfoMsg)
+}
 
 // Off by default: see runtime.h. Process-wide rather than per-router
 // because an application using exec() never holds the router, which is
@@ -602,12 +607,12 @@ void InputRouter::publish_key_releases() {
 // or the flags came off -- and a game's view with a key it believes held
 // drives its player into a wall until the key is pressed again.
 void InputRouter::release_held() {
-	const QHash<int, QPointer<QWidget>> held = held_;
+	const auto held = held_;
 	held_.clear();
 	for (auto it = held.cbegin(); it != held.cend(); ++it) {
-		if (!it.value()) continue;
-		QKeyEvent up(QEvent::KeyRelease, it.key(), Qt::NoModifier);
-		QApplication::sendEvent(it.value(), &up);
+		if (!it.value().first) continue;
+		QKeyEvent up(QEvent::KeyRelease, it.value().second, Qt::NoModifier);
+		QApplication::sendEvent(it.value().first, &up);
 	}
 }
 
@@ -1166,9 +1171,8 @@ QVector<QPair<QChar, QStringList>> mnemonic_conflicts(QWidget *scope) {
 
 bool InputRouter::match_mnemonic(const KeyEvent &k) {
 	// A mnemonic arrives as Alt with text and no Qt::Key: the terminal sends
-	// ESC then the letter, and there is no key code to be had. That is why
-	// match_shortcut() cannot serve -- it returns false on the first line for
-	// want of a qt_key.
+	// ESC then the letter. match_shortcut() has been asked first, which knows
+	// the chords a program wrote out and not the letters it marked.
 	if (!k.alt || k.text.size() != 1) return false;
 	const QChar want = k.text.at(0).toLower();
 	if (!want.isLetterOrNumber()) return false;
@@ -2385,10 +2389,61 @@ QVector<QWidget *> pointer_only(QWidget *scope) {
 	return out;
 }
 
+// THE KEY A DESKTOP WOULD NAME for what a terminal sent as a character. Qt's
+// code for a printable is the character in upper case, and a desktop gives it
+// with every key press; a terminal sends the character alone, so until this
+// existed a program switching on event->key() -- a viewer's `+`, a player's
+// `n`, a game's WASD -- was deaf on one, and so were its one-letter shortcuts
+// (8.334 gave Space its key and left the rest open).
+//
+// Shift for a capital, which a desktop reports and a terminal folds into the
+// letter. Not for a symbol: whether `+` takes Shift is the keyboard's, and the
+// terminal does not say.
+//
+// Where the terminal names a key as well, with releases on, it is the key's
+// unshifted character, `=` for a `+`; the character typed is what a desktop
+// names there too. Several characters at once are an input method's or a
+// paste's, which have no key on a desktop either.
+static int desktop_key(const KeyEvent &k, Qt::KeyboardModifiers *mods) {
+	*mods = qt_modifiers(k.ctrl, k.alt, k.shift);
+	if (k.ctrl || k.text.size() != 1) return k.qt_key;
+	const QChar c = k.text.at(0);
+	if (c.unicode() < 0x20 || c.unicode() == 0x7f || !c.isPrint()
+	    || c.unicode() >= 0x2e80)
+		return k.qt_key;
+	const QChar upper = c.toUpper();
+	if (c == upper && c.toLower() != c) *mods |= Qt::ShiftModifier;
+	return upper.unicode();
+}
+
+// Whether the focused widget wants this key before any shortcut may have it,
+// asked as a desktop asks: QEvent::ShortcutOverride, sent to the widget and up
+// its parents, which a field accepts for a letter, a space and its own editing
+// chords and a button for nothing.
+static bool overrides_shortcut(QWidget *target, int key,
+                               Qt::KeyboardModifiers mods, const QString &text) {
+	if (!target) return false;
+	QKeyEvent ask(QEvent::ShortcutOverride, key, mods, text);
+	ask.ignore();
+	QApplication::sendEvent(target, &ask);
+	return ask.isAccepted();
+}
+
 bool InputRouter::match_shortcut(const KeyEvent &k) {
-	if (!k.qt_key || k.qt_key == Qt::Key_unknown) return false;
-	const Qt::KeyboardModifiers mods = qt_modifiers(k.ctrl, k.alt, k.shift);
-	const QKeySequence pressed(Qtty::combined_key(mods, Qt::Key(k.qt_key)));
+	Qt::KeyboardModifiers mods;
+	const int key = desktop_key(k, &mods);
+	if (!key || key == Qt::Key_unknown) return false;
+	const QKeySequence pressed(Qtty::combined_key(mods, Qt::Key(key)));
+	// WITH THE CHORDS BEFORE IT, where a shortcut of several has been begun.
+	// "Ctrl+K, Ctrl+C" was compared whole with one chord and never fired.
+	QVector<int> chords = begun_;
+	chords.append(Qtty::combined_of(pressed, 0));
+	const auto starts_with = [&chords](const QKeySequence &seq) {
+		if (int(seq.count()) < chords.size()) return false;
+		for (int i = 0; i < chords.size(); ++i)
+			if (Qtty::combined_of(seq, i) != chords.at(i)) return false;
+		return true;
+	};
 
 	// Collect actions from the input scope, all its children, and menus
 	// (rebuilt per press: correctness first, the table is small; section 5.5).
@@ -2423,10 +2478,12 @@ bool InputRouter::match_shortcut(const KeyEvent &k) {
 	// So passing the chord on would be harmless only for as long as that
 	// holds, and this does not depend on it.
 	//
-	// Only a chord that MATCHES is swallowed. A bare letter matches no
-	// shortcut, falls through, and reaches QMenu::keyPressEvent, which is
-	// where the desktop answers it from.
+	// Only a chord that MATCHES is swallowed, and a key by itself never: it
+	// goes on to QMenu::keyPressEvent, which is where the desktop answers a
+	// letter from.
 	const bool popup_owns_input = !input_popups().isEmpty();
+	const bool begun = !begun_.isEmpty();
+	begun_.clear();
 	// And a key by itself is the popup's whoever claims it: swallowed, Escape
 	// closed no menu in a program that had given its window an Escape of its
 	// own, as pcmanfm does, and the arrows and Return could go the same way.
@@ -2450,14 +2507,30 @@ bool InputRouter::match_shortcut(const KeyEvent &k) {
 	const QVector<ShortcutClaim> claims = shortcut_claims(scope);
 	const ShortcutClaim *best = nullptr;
 	int best_distance = 0;
+	bool more = false;
 	for (const ShortcutClaim &claim : claims) {
-		if (claim.key != pressed) continue;
+		if (!starts_with(claim.key)) continue;
 		if (!claim_applies(claim, scope, focusWidget())) continue;
+		if (int(claim.key.count()) > chords.size()) {
+			more = true;
+			continue;
+		}
 		const int d = claim_distance(claim, focusWidget());
 		if (!best || d < best_distance) {
 			best = &claim;
 			best_distance = d;
 		}
+	}
+	// ONLY WHERE ONE WOULD FIRE, since the answer matters nowhere else. Not
+	// while a popup is up, whose keys the rules above have settled.
+	// Nor once a sequence is begun, which is when a desktop stops asking too.
+	if ((best || more) && !begun && !popup_owns_input
+	    && overrides_shortcut(key_target(), key, mods, k.text)) {
+		// Which key is not said: it may be a letter of a password.
+		qCDebug(lc_input, "a key that is also a shortcut was left to the"
+		        " focused %s, which takes it as input",
+		        key_target()->metaObject()->className());
+		return false;
 	}
 	if (best) {
 		const ShortcutClaim &claim = *best;
@@ -2482,7 +2555,11 @@ bool InputRouter::match_shortcut(const KeyEvent &k) {
 			return fire(sc);
 		}
 	}
-	return false;
+	// The first chord of a longer one is held for the next, whichever that is:
+	// one that continues nothing ends the sequence and does nothing else, which
+	// is Qt's rule, the beginning having been taken already.
+	if (more && !popup_owns_input) begun_ = chords;
+	return more || begun;
 }
 
 // Readline editing, in a widget that takes text and nowhere else.
@@ -2592,7 +2669,8 @@ static bool page_keys_ignore_ctrl(const QWidget *w) {
 }
 
 void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
-	const Qt::KeyboardModifiers mods = qt_modifiers(k.ctrl, k.alt, k.shift);
+	Qt::KeyboardModifiers mods;
+	const int key = desktop_key(k, &mods);
 	// NO TEXT when Alt is held, which is what a desktop delivers and what
 	// this did not. A terminal sends Alt+Z as ESC then 'z', so the decoder
 	// sets alt with the letter still in `text` -- and a QLineEdit reads
@@ -2652,7 +2730,7 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	// they keep. A view, an editor and an application's own widget may mean
 	// something by it, and are asked first as ever.
 	if (page_keys_ignore_ctrl(target) && step_tab()) return;
-	QKeyEvent press(QEvent::KeyPress, k.qt_key, mods, k.native_scan_code, 0, 0,
+	QKeyEvent press(QEvent::KeyPress, key, mods, k.native_scan_code, 0, 0,
 	                text, k.auto_repeat);
 	QApplication::sendEvent(target, &press);
 	if (!alive) return;
@@ -2663,9 +2741,9 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	// that moved the focus may have switched them off again. A key with no
 	// code cannot be matched to its release and is released at once.
 	if (releases_on_ && k.qt_key != 0 && wants_key_releases(target)) {
-		held_.insert(k.qt_key, target);
+		held_.insert(k.qt_key, qMakePair(QPointer<QWidget>(target), key));
 	} else {
-		QKeyEvent release(QEvent::KeyRelease, k.qt_key, mods, k.native_scan_code,
+		QKeyEvent release(QEvent::KeyRelease, key, mods, k.native_scan_code,
 		                  0, 0, text);
 		QApplication::sendEvent(target, &release);
 		if (!alive) return;
@@ -3022,10 +3100,11 @@ void InputRouter::on_key(const KeyEvent &k) {
 	if (k.release) {
 		const auto it = held_.find(k.qt_key);
 		if (it == held_.end()) return;
-		const QPointer<QWidget> to = it.value();
+		const QPointer<QWidget> to = it.value().first;
+		const int key = it.value().second;
 		held_.erase(it);
 		if (to) {
-			QKeyEvent up(QEvent::KeyRelease, k.qt_key,
+			QKeyEvent up(QEvent::KeyRelease, key,
 			             qt_modifiers(k.ctrl, k.alt, k.shift),
 			             k.native_scan_code, 0, 0);
 			QApplication::sendEvent(to, &up);
@@ -3121,6 +3200,14 @@ void InputRouter::on_key(const KeyEvent &k) {
 	// SHIFTED character in `text` and no shift bit, so "Q" and "q" were
 	// already different quit keys and still are.
 	const bool popup_owns_keys = !input_popups().isEmpty();
+	// A SHORTCUT BEGUN IS FINISHED BEFORE ANYTHING ELSE HAS THE KEY, the quit
+	// keys included: "Ctrl+K, Ctrl+C" ends in one.
+	if (!begun_.isEmpty() && match_shortcut(k)) {
+		if (QWidget *scope = input_scope()) set_focus_widget(scope->focusWidget());
+		QCoreApplication::processEvents();
+		if (frame_requested) frame_requested();
+		return;
+	}
 	for (const KeyEvent &q : std::as_const(quit_keys_)) {
 		// NOT FROM BEHIND AN OPEN POPUP. This loop is the first thing in the
 		// function, so it was matched before the popup stack was consulted
