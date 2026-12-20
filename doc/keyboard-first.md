@@ -1891,8 +1891,11 @@ window ops allowed, and others) gets the grid font at the size whose cell
 is the terminal's -- 9x18 for kitty's default -- with letter spacing
 where no size fits, so a picture you scale "keeping its aspect" keeps the
 terminal's. A size you or the user chose is kept, and only the spacing
-moves. `grid_font_for_cell()` is the function, and `QTTY_GRID=font`
-keeps the font's own cell. The grid goes back when the run ends.
+moves. A cell twice the font's own or more, on a dense screen, gives its
+shape and not its size -- 18x36 is a grid of 9x18 -- so what you size in
+pixels holds as many characters as anywhere; pictures are still sent at the
+terminal's own resolution. `grid_font_for_cell()` is the function, and
+`QTTY_GRID=font` keeps the font's own cell. The grid goes back when the run ends.
 
 **And a font need not be installed.** `Qtty::add_font_file(path)`
 registers a file with Qt and returns the family it holds, or an empty

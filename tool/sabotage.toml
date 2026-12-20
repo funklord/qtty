@@ -9901,8 +9901,8 @@ check = "a list stays under its field when the window is re-laid out with it ope
 [[sabotage]]
 name = "an erasing fill must be two cells each way"
 file = "src/render/cell_paint.cpp"
-find = "\t\tif (!thin) {\n\t\t\tdev_->buffer().fill(c, Cell{});"
-into = "\t\tif (!thin && c.width() > 1 && c.height() > 1) {\n\t\t\tdev_->buffer().fill(c, Cell{});"
+find = "\t\tif (!thin && !halo) {\n\t\t\tdev_->buffer().fill(c, Cell{});"
+into = "\t\tif (!thin && !halo && c.width() > 1 && c.height() > 1) {\n\t\t\tdev_->buffer().fill(c, Cell{});"
 count = 1
 check = "and the text it is drawn over does not show through the cells its item leaves blank"
 
@@ -10289,7 +10289,7 @@ check = "and a series moves by a quarter of a row, not by a whole one"
 [[sabotage]]
 name = "a rounded box is drawn in dots"
 file = "src/render/cell_paint.cpp"
-find = "\tconst bool dots = cells - straight > cells / 3;"
+find = "\tconst bool dots = bare_only_ || cells - straight > cells / 3;"
 into = "\tconst bool dots = cells - straight > 0;"
 count = 1
 check = "while a rounded box is still drawn in rules"
@@ -10472,7 +10472,7 @@ check = "a bar under half its row leaves a label in that row, and is drawn besid
 [[sabotage]]
 name = "a mark in a plot is a cell"
 file = "src/render/cell_paint.cpp"
-find = "\t\tif (m.width() * 2 < GridMetrics::cw() && m.height() * 2 < GridMetrics::ch()) {"
+find = "\t\tif (sliver && m.height() <= GridMetrics::ch()) {"
 into = "\t\tif (false) {"
 count = 1
 check = "a mark under half a cell both ways is dots in its colour, not a cell of it"
@@ -11944,3 +11944,68 @@ find = "\t\tstroke_dots(at, at + QPointF(0.5, 0), clip);"
 into = "\t\tfill_rectf(QRectF(points[i], QSizeF(GridMetrics::cw(), GridMetrics::ch())));"
 count = 1
 check = "a point is a dot in its cell and not the cell's ground"
+
+# bbq-predictor's third trial, 8.850.
+[[sabotage]]
+name = "a shape left out for want of a ground leaves nothing"
+file = "src/render/cell_paint.cpp"
+find = "\tif (bare_area) outline_left_out(pts, clip);\n"
+into = ""
+count = 1
+check = "an area left out for want of a ground is drawn as its outline"
+
+[[sabotage]]
+name = "a rectangle left out for want of a ground leaves nothing"
+file = "src/render/cell_paint.cpp"
+find = "\t\tif (bare && c.width() > 1"
+into = "\t\tif (false && bare && c.width() > 1"
+count = 1
+check = "and a rectangle left out is drawn as its outline too"
+
+[[sabotage]]
+name = "an outline is drawn over its own shade as well"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\tif (bare_only_ && can_mix(cell.bg, ground)) continue;\n"
+into = ""
+count = 1
+check = "and is the shade alone where it has one to mix with"
+
+[[sabotage]]
+name = "a band thinner than a cell is outlined"
+file = "src/render/cell_paint.cpp"
+find = "bare_area = bare_area || share >= cw * ch;"
+into = "bare_area = true;"
+count = 1
+check = "and a thin band has no outline"
+
+[[sabotage]]
+name = "a curve's halo clears the row it is in"
+file = "src/render/cell_paint.cpp"
+find = "\t\tif (!thin && !halo) {"
+into = "\t\tif (!thin) {"
+count = 1
+check = "a halo in a plot leaves the ground it is laid on"
+
+[[sabotage]]
+name = "a dash drawn as a fill is a block"
+file = "src/render/cell_paint.cpp"
+find = "\t\tif (sliver && m.height() <= GridMetrics::ch()) {"
+into = "\t\tif (sliver && m.height() * 2 < GridMetrics::ch()) {"
+count = 1
+check = "a dash drawn as a fill is dots and not its whole cell"
+
+[[sabotage]]
+name = "a stamped mark is a picture"
+file = "src/render/cell_paint.cpp"
+find = "\tif (fine_fills_ && at.width() <= 2 * GridMetrics::cw()"
+into = "\tif (false && at.width() <= 2 * GridMetrics::cw()"
+count = 1
+check = "a mark stamped on a plot is dots in its own ink, and an icon there is a picture"
+
+[[sabotage]]
+name = "grid from cell: a dense screen's cell taken whole"
+file = "src/runtime/application.cpp"
+find = "\tconst int dense = own > 0 ? qMax(1, qRound(double(cell.height()) / own)) : 1;"
+into = "\tconst int dense = 1;"
+count = 1
+check = "a cell twice the font's own gives its shape to the grid and not its size, so what a program sizes in pixels holds as much"

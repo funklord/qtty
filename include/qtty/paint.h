@@ -200,6 +200,11 @@ private:
 	QVector<QRectF> *segment_sink_ = nullptr;
 	bool fine_fills_ = false;
 	bool bars_lie_ = false;                     // the last plain one did
+	bool bare_only_ = false;                    // a stroke keeps off mixed grounds
+	void outline_left_out(const QPolygonF &device_px,
+	                      const std::optional<QRect> &clip);
+	bool stamp_dots(const QRectF &device_px, const QImage &image,
+	                const std::optional<QRect> &clip);
 	void fill_bar(const QRectF &device_px, const Cell &body,
 	              const std::optional<QRect> &clip);
 

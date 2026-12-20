@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2867 checks, 0 failures (2026-12-17). **The duration is 8.54 seconds of user time, taken
+2875 checks, 0 failures (2026-12-20). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65239,3 +65239,36 @@ answered with undrawn memory and was an empty space before (meshlab).
 **A point was its whole cell.** `drawPoints()` falls back to rectangles a pixel
 square, whose ground is a cell's: designer's dotted form was a slab with stripes
 in it, and a scatter a patch of blocks. A point is a dot, as a curve's are.
+
+### 8.850 bbq-predictor's third trial, and a grid twice too large (2026-12-20)
+
+Its painted graph in cells was looked at a third time at b72874b, in tmux, and
+had lost the rain, the ribbon of bands and the ends of its labels
+(bbq-predictor's project.md section 4.4). Reproduced here in its tree at
+bf4075a, the graph painted through a `PixelSurface` child.
+
+**Most of it was one fault and not in the drawing.** Since 8.809 the grid takes
+the cell the terminal reports, size and all. tmux answers 16x32 when its client
+has told it nothing, and a dense screen's terminal answers as much in earnest.
+A program's own pixels, a box of 44 for an axis label, then hold half the
+characters they hold on a grid of 10x19. The labels, the ribbon (it shares a
+row with them) and the line at the present, which met a label, all came back
+with the grid. A cell is divided by the whole number of times it is the font's
+own height now, as a desktop's device pixel ratio does it; a surface is still
+rendered at the terminal's resolution, which `terminal_pixels()` asks for
+itself. Every program with a fixed size in it gains by this, not only plots.
+
+The rest was:
+
+- **A shade left out for want of a ground is drawn as its outline**, where it is
+  an area: a polygon that covers some cell whole, a rectangle two cells or more
+  both ways. 8.800 left it out because a guess would be worse, and then the
+  rain was nowhere. The alternative, mixing with the colour the program cleared
+  the plot to, was rejected: a program with a light palette on a black terminal
+  that has not said so would get pale blocks under pale text.
+- **A dash drawn as a fill**, two pixels by ten, was a block; it is dots.
+- **A sample's mark stamped as a small pixmap** was two half blocks over its
+  curve. It is dots in its strongest ink. Only in a plot, and only where its
+  ink is within a cell; anything else is a picture as before.
+- **A curve's halo**, the ground laid either side of it, tore holes in a shade
+  under it. Less than most of a cell of the plot's own ground clears nothing.

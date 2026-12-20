@@ -1864,6 +1864,15 @@ void CellPaintEngine::drawPixmap(const QRectF &r, const QPixmap &whole,
 				if (qAlpha(img.pixel(x, y)) >= 40) { any = true; break; }
 		if (!any) return;
 	}
+	// A MARK STAMPED ON A PLOT, its ink within a cell both ways: a sample's dot
+	// drawn once and laid at every reading. As a picture it was a pair of half
+	// blocks over the curve it marks; it is dots, as the same mark drawn as a
+	// fill is. A picture that small elsewhere is an icon, and stays one.
+	const QRectF at = xf_.mapRect(r).translated(dev_->origin);
+	if (fine_fills_ && at.width() <= 2 * GridMetrics::cw()
+	    && at.height() <= GridMetrics::ch()
+	    && stamp_dots(at, pm.toImage(), clip))
+		return;
 	CellImage tiled;                            // field by field: see 8.588
 	tiled.key = quint64(pm.cacheKey());
 	tiled.cell_rect = c;
@@ -1878,6 +1887,47 @@ void CellPaintEngine::drawPixmap(const QRectF &r, const QPixmap &whole,
 		        c.height(), clip->x(), clip->y(), clip->width(), clip->height());
 	}
 	dev_->place(tiled);
+}
+
+// The colour of a stamp is that of its strongest ink and not its average: one
+// that rings its dot in the plot's ground would come out dark. Ink matching
+// a surface is that ring. False, with nothing drawn, for what is no mark: no
+// ink but a surface's, or more of it than a cell holds.
+bool CellPaintEngine::stamp_dots(const QRectF &at, const QImage &image,
+                                 const std::optional<QRect> &clip) {
+	const QImage img = image.convertToFormat(QImage::Format_ARGB32);
+	QHash<QRgb, int> seen;
+	QRgb ink = 0;
+	int most = 0;
+	int left = img.width(), right = -1, top = img.height(), bottom = -1;
+	for (int y = 0; y < img.height(); ++y)
+		for (int x = 0; x < img.width(); ++x) {
+			const QRgb c = img.pixel(x, y);
+			if (qAlpha(c) < 200) continue;
+			if (role_of(c | 0xff000000u,
+			            {QPalette::Window, QPalette::Base, QPalette::Button,
+			             QPalette::AlternateBase}) != QPalette::NoRole) continue;
+			left = qMin(left, x);
+			right = qMax(right, x);
+			top = qMin(top, y);
+			bottom = qMax(bottom, y);
+			const int n = ++seen[c];
+			if (n <= most) continue;
+			most = n;
+			ink = c;
+		}
+	if (!most) return false;
+	const double sx = at.width() / img.width(), sy = at.height() / img.height();
+	const double wide = (right + 1 - left) * sx, tall = (bottom + 1 - top) * sy;
+	if (wide > GridMetrics::cw()) return false;
+	const double mid = at.top() + top * sy + tall / 2;
+	const QPen had = pen_;
+	pen_ = QPen(QColor(ink), qMax(1.0, tall));
+	dash_begin(0);
+	stroke_dots(QPointF(at.left() + left * sx, mid),
+	            QPointF(at.left() + left * sx + wide, mid), clip);
+	pen_ = had;
+	return true;
 }
 
 // TILED, as ONE placement rather than one per tile. QPaintEngine's own
@@ -2076,12 +2126,39 @@ static bool can_mix(const Color &under, const std::optional<QRgb> &terminal_grou
 // 60 of 255 came out a solid block over the rain bars it shades, and the
 // spread behind the temperature solid blocks along the curve.
 //
+// A shape so left out is not nothing: where it was an area it is outlined,
+// outline_left_out(), since in a plot an area is data too.
+//
 // Only in a plot, where what a shade lies over is data and the shade is
 // the lesser thing. A widget's overlay -- beerssh's drop zone at 0.35, its
 // strip at 0.22 -- is the signal itself, and keeps the visible fallback.
 static bool left_out(bool in_plot, int alpha, const Color &under,
                      const std::optional<QRgb> &terminal_ground) {
 	return in_plot && alpha * 2 < 255 && !can_mix(under, terminal_ground);
+}
+
+// An area whose shade had to be left out, as its edge: in the shade's own
+// colour, in the cells where there was nothing to mix it with. The whole
+// shape vanished before, and in bbq-predictor's graph it was the rain.
+// An area, and so one that covers some cell whole. A band thinner than that,
+// as the spread behind a curve is, would be a second curve.
+void CellPaintEngine::outline_left_out(const QPolygonF &device_px,
+                                       const std::optional<QRect> &clip) {
+	qCDebug(lc_render_trace, "a shade of %d in 255 over a ground the terminal"
+	        " has not reported is drawn as its outline, %.0fx%.0f px",
+	        brush_colour(brush_).alpha(), device_px.boundingRect().width(),
+	        device_px.boundingRect().height());
+	const QPen had = pen_;
+	const qreal strength = opacity_;
+	QColor ink = brush_colour(brush_);
+	ink.setAlpha(255);
+	pen_ = QPen(ink, 1);
+	opacity_ = 1;
+	bare_only_ = true;
+	stroke_polyline(device_px, true, clip);
+	bare_only_ = false;
+	opacity_ = strength;
+	pen_ = had;
 }
 
 // The terminal's own background where it has said, for wash().
@@ -2375,7 +2452,14 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 		// Measured in situ's editor as `|abroadcast (5) |`, the `a` being
 		// the table cell beneath, and in suite_widgets over a row of x.
 		// Settled in 8.787.
-		if (!thin) {
+		// IN A PLOT, AND LESS THAN MOST OF A CELL, IT IS A HALO: a curve's
+		// ground laid either side of it, which dots have no use for and which
+		// tore holes the height of a row in a shaded window (bbq-predictor).
+		// The plate under a label is as tall as the label, and still clears.
+		const QRectF m = xf_.mapRect(rn);
+		const bool halo = fine_fills_ && (m.width() < 0.7 * GridMetrics::cw()
+		                                  || m.height() < 0.7 * GridMetrics::ch());
+		if (!thin && !halo) {
 			dev_->buffer().fill(c, Cell{});
 			dev_->cleared(c);
 		}
@@ -2404,15 +2488,30 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 	if (!thin && alpha < 255) {
 		const QColor src = brush_colour(brush_);
 		const std::optional<QRgb> ground = terminal_ground();
+		bool bare = false;
 		for (int y = c.top(); y <= c.bottom(); ++y)
 			for (int x = c.left(); x <= c.right(); ++x) {
 				Cell &cell = dev_->buffer().at(x, y);
-				if (left_out(fine_fills_, alpha, cell.bg, ground)) continue;
+				if (left_out(fine_fills_, alpha, cell.bg, ground)) {
+					bare = true;
+					continue;
+				}
 				Cell after = cell;
 				wash(after, src, alpha, f.cell.bg, ground);
 				if (alpha * 2 < 255) dev_->shaded(x, y, after.bg);
 				cell = after;
 			}
+		// Not one across the whole widget, whose edge says nothing.
+		const QRectF m = xf_.mapRect(rn).translated(dev_->origin);
+		if (bare && c.width() > 1 && c.height() > 1 && !spans_widget(m)) {
+			// The middle of its outermost cells: a rectangle's far edge is
+			// the near edge of the cell after it.
+			const double cw = GridMetrics::cw(), ch = GridMetrics::ch();
+			outline_left_out(QPolygonF(QRectF((c.left() + 0.5) * cw,
+			                                  (c.top() + 0.5) * ch,
+			                                  (c.width() - 1) * cw,
+			                                  (c.height() - 1) * ch)), clip);
+		}
 		return;
 	}
 	// A plot's own bar, opaque and of a colour that is not a surface's.
@@ -2424,12 +2523,21 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 		// bbq-predictor's observed readings read as a row of red blocks over
 		// their own braille (8.800). It is drawn as the curve is, in dots, its
 		// own size of them, along a line through its middle.
-		if (m.width() * 2 < GridMetrics::cw() && m.height() * 2 < GridMetrics::ch()) {
+		//
+		// And so is a sliver standing up, no taller than a cell: one dash of a
+		// line somebody drew as fills, which a bar's whole cell made a block.
+		const bool sliver = m.width() * 2 < GridMetrics::cw();
+		if (sliver && m.height() <= GridMetrics::ch()) {
+			const bool mark = m.height() * 2 < GridMetrics::ch();
+			const QPointF in = m.center();
 			const QPen had = pen_;
-			pen_ = QPen(brush_colour(brush_), qMax(1.0, m.height()));
+			pen_ = QPen(brush_colour(brush_),
+			            qMax(1.0, mark ? m.height() : m.width()));
 			dash_begin(0);
-			stroke_dots(QPointF(m.left(), m.center().y()),
-			            QPointF(m.right(), m.center().y()), clip);
+			if (mark) stroke_dots(QPointF(m.left(), in.y()),
+			                      QPointF(m.right(), in.y()), clip);
+			else      stroke_dots(QPointF(in.x(), m.top()),
+			                      QPointF(in.x(), m.bottom()), clip);
 			pen_ = had;
 			return;
 		}
@@ -3425,6 +3533,7 @@ void CellPaintEngine::stroke_dots(const QPointF &a, const QPointF &b,
 	const Color ink = line_for(qRgb(pen.red(), pen.green(), pen.blue()));
 	CellBuffer &buf = dev_->buffer();
 	const double dw = GridMetrics::cw() / 2.0, dh = GridMetrics::ch() / 4.0;
+	const std::optional<QRgb> ground = bare_only_ ? terminal_ground() : std::nullopt;
 	QPointF from = a, to = b;
 	if (!clip_segment(from, to, QRectF(0, 0, buf.cols() * 2 * dw,
 	                                   buf.rows() * 4 * dh))) return;
@@ -3464,6 +3573,7 @@ void CellPaintEngine::stroke_dots(const QPointF &a, const QPointF &b,
 			if (x >= buf.cols() || y >= buf.rows()) continue;
 			if (clip && !clip->contains(x, y)) continue;
 			Cell &cell = buf.at(x, y);
+			if (bare_only_ && can_mix(cell.bg, ground)) continue;
 			const bool dots = is_dots(cell.ch);
 			settle_edge(cell);
 			if (!dots && cell.ch != QStringLiteral(" ")
@@ -3647,7 +3757,8 @@ void CellPaintEngine::stroke_polyline(const QPolygonF &pts, bool close,
 	for (int i = 0; i + 1 < pts.size(); ++i) rule(pts[i], pts[i + 1]);
 	if (close && pts.size() > 2 && pts.first() != pts.last())
 		rule(pts.last(), pts.first());
-	const bool dots = cells - straight > cells / 3;
+	// A left out area's edge is one whatever its slope: it stands for data.
+	const bool dots = bare_only_ || cells - straight > cells / 3;
 	const auto draw = [&](const QPointF &a, const QPointF &b) {
 		if (dots) stroke_dots(a, b, clip);
 		else      stroke_segment(a, b, clip);
@@ -3723,6 +3834,7 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 	// made bbq-predictor's range-behind-the-mean a dark-red smear over its
 	// own curve, and an area's edge is a lighter cell rather than a step.
 	const QColor src = brush_colour(brush_);
+	bool bare_area = false;                     // left out of a whole cell
 	const int alpha = qBound(0, int(src.alpha() * opacity_ + 0.5), 255);
 	if (alpha <= 0) return;                     // a shape Qt draws nothing of
 	const bool washing = !erasing && alpha < 255;
@@ -4041,10 +4153,14 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 				// cell: a band grazing it would otherwise be a solid cell.
 				const Color &under = buf.at(x, y).bg;
 				if (!can_mix(under, ground) && share * 2 < cw * ch) continue;
-				if (left_out(fine_fills_, a, under, ground)) continue;
+				if (left_out(fine_fills_, a, under, ground)) {
+					bare_area = bare_area || share >= cw * ch;
+					continue;
+				}
 				wash(buf.at(x, y), src, a, written.bg, ground);
 			}
 	}
+	if (bare_area) outline_left_out(pts, clip);
 	for (const Graze &g : grazes)
 		if (!drew || (!body && g.share * 20 >= cw * ch))
 			fill_quarters(buf, g.x, g.y, g.mask, written);

@@ -3394,6 +3394,89 @@ int suite_render(bool record) {
 				++r;
 				printf("info: %d %d %d\n", faint_out, over_bar, strong);
 			}
+			const uint edge = c.at(10, 1).ch.at(0).unicode();
+			const bool outlined = edge > 0x2800 && edge <= 0x28ff
+			    && c.at(10, 1).fg == Qtty::Color::rgb(qRgb(255, 0, 0));
+			printf("%s: and a rectangle left out is drawn as its outline too\n",
+			       outlined ? "PASS" : "FAIL");
+			if (!outlined) ++r;
+		}
+
+		// What is left out above is not lost where it was an area: it is
+		// outlined. And three things drawn on a plot in pixels that were whole
+		// cells: a halo, a line's dash drawn as a fill, a stamped mark (8.850).
+		{
+			struct Marks : Qtty::PixelSurface {
+				using Qtty::PixelSurface::PixelSurface;
+				void paintEvent(QPaintEvent *) override {
+					const double cw = GridMetrics::cw(), ch = GridMetrics::ch();
+					QPainter p(this);
+					p.setPen(Qt::NoPen);
+					// Faint, the left half over a ground to mix with.
+					p.fillRect(QRectF(0, 0, cw * 4, ch * 5), QColor(90, 40, 20));
+					p.setBrush(QColor(0, 200, 255, 60));
+					p.drawPolygon(QPolygonF({QPointF(0, ch * 4.5), QPointF(cw * 4, ch * 0.5),
+					                         QPointF(cw * 10, ch * 0.5), QPointF(cw * 10, ch * 4.5)}));
+					// A band of a few pixels is a curve's own, and stays out.
+					p.drawPolygon(QPolygonF({QPointF(cw * 12, ch), QPointF(cw * 18, ch * 1.1),
+					                         QPointF(cw * 18, ch * 1.6), QPointF(cw * 12, ch * 1.5)}));
+					// The halo: the plot's own ground, over half a row of it.
+					p.fillRect(QRectF(0, ch * 2 + 1, cw * 3, ch * 0.6),
+					           palette().color(QPalette::Window));
+					// A dash, and a stamp with a ring of the ground.
+					p.fillRect(QRectF(cw * 12.4, ch * 3.1, 2, ch * 0.7), QColor(255, 140, 50));
+					QPixmap stamp(8, 8);
+					stamp.fill(Qt::transparent);
+					{
+						QPainter into(&stamp);
+						into.fillRect(1, 1, 6, 6, palette().color(QPalette::Window));
+						into.fillRect(3, 3, 2, 2, QColor(255, 0, 0));
+					}
+					p.drawPixmap(QPointF(cw * 15 + 1, ch * 3 + 4), stamp);
+					QPixmap icon(16, 16);
+					icon.fill(QColor(0, 0, 255));
+					p.drawPixmap(QPointF(cw * 17, ch * 3), icon);
+				}
+			};
+			QWidget board;
+			board.setAttribute(Qt::WA_DontShowOnScreen);
+			auto *marks = new Marks(&board);
+			marks->setGeometry(0, 0, GridMetrics::cw() * 20, GridMetrics::ch() * 6);
+			board.resize(GridMetrics::cells(20, 6));
+			board.show();
+			QCoreApplication::processEvents();
+			Qtty::set_pixel_surfaces(false);
+			Qtty::CellBuffer c(20, 6);
+			QVector<Qtty::CellImage> placed;
+			Qtty::render_once(board, c, &placed);
+			Qtty::set_pixel_surfaces(true);
+			printf("info: marks in cells:\n%s", qPrintable(c.to_text()));
+			const auto dots = [&c](int x, int y) {
+				const uint g = c.at(x, y).ch.at(0).unicode();
+				return g > 0x2800 && g <= 0x28ff;
+			};
+			const auto check = [&r](bool ok, const char *what) {
+				printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
+				if (!ok) ++r;
+			};
+			check(dots(6, 0) && dots(10, 2) && dots(6, 4) && !dots(6, 2)
+			      && c.at(6, 0).fg == Qtty::Color::rgb(qRgb(0, 200, 255))
+			      && c.at(6, 2).bg.kind() == Qtty::Color::Default,
+			      "an area left out for want of a ground is drawn as its outline");
+			check(!dots(2, 1) && !dots(2, 2) && !dots(1, 4)
+			      && c.at(3, 3).bg.kind() == Qtty::Color::Rgb
+			      && c.at(3, 3).bg != Qtty::Color::rgb(qRgb(90, 40, 20)),
+			      "and is the shade alone where it has one to mix with");
+			check(!dots(14, 1) && !dots(16, 1), "and a thin band has no outline");
+			check(c.at(1, 2).bg.kind() == Qtty::Color::Rgb,
+			      "a halo in a plot leaves the ground it is laid on");
+			check(dots(12, 3) && c.at(12, 3).bg.kind() == Qtty::Color::Default
+			      && c.at(12, 3).fg == Qtty::Color::rgb(qRgb(255, 140, 50)),
+			      "a dash drawn as a fill is dots and not its whole cell");
+			check(dots(15, 3) && c.at(15, 3).fg == Qtty::Color::rgb(qRgb(255, 0, 0))
+			      && placed.size() == 1 && placed[0].cell_rect.x() == 17,
+			      "a mark stamped on a plot is dots in its own ink, and an icon"
+			      " there is a picture");
 		}
 
 		// A plot's labels, which it clips to their own size in pixels and

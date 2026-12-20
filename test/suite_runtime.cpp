@@ -182,6 +182,10 @@ int suite_runtime() {
 		// measures a grid that is NOT the terminal's, which is what a
 		// terminal no font size fits still gets. 8.809's own checks follow
 		// the late-font block below.
+		run(&grid, &window, QSize(18, 36));
+		CHECK(grid == QSize(9, 18) && window == QSize(40 * 9, 12 * 18),
+		      "a cell twice the font's own gives its shape to the grid and not"
+		      " its size, so what a program sizes in pixels holds as much");
 		qputenv("QTTY_GRID", "font");
 		const int rc = exec(*qApp, win, backend);
 		qunsetenv("QTTY_GRID");

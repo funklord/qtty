@@ -1240,8 +1240,24 @@ bool fit_grid_to_cell(QSize cell) {
 		return false;
 	s_fitted_cell = cell;
 	if (qgetenv("QTTY_GRID") == "font") return false;
-	const QFont f = grid_font_for_cell(grid_font_request(), cell,
-	                                   grid_font_size_chosen());
+	// ITS SHAPE, AND NOT ITS SIZE ON A DENSE SCREEN. A program's own pixels --
+	// a box of 44 for a label, a margin of 50 -- hold half the characters on
+	// a grid of 16x32, so labels lose their ends: bbq-predictor's `29 C` was
+	// `9 C` under tmux, which says 16x32 when its client has said nothing. So
+	// a cell twice the font's own is two of the grid's pixels to one, which is
+	// what a desktop's device pixel ratio is, and a picture is still rendered
+	// in the terminal's own pixels.
+	const QFont base = grid_font_request();
+	const int own = QFontMetrics(base).height();
+	const int dense = own > 0 ? qMax(1, qRound(double(cell.height()) / own)) : 1;
+	const QSize grid(qRound(double(cell.width()) / dense),
+	                 qRound(double(cell.height()) / dense));
+	if (dense > 1)
+		qCDebug(lc_application, "the terminal's cell of %dx%d is %d times the"
+		        " font's own height of %d, so the grid is fitted to %dx%d",
+		        cell.width(), cell.height(), dense, own, grid.width(),
+		        grid.height());
+	const QFont f = grid_font_for_cell(base, grid, grid_font_size_chosen());
 	const QFontMetrics fm(f);
 	if (fm.horizontalAdvance(QStringLiteral("M")) == GridMetrics::cw()
 	    && fm.height() == GridMetrics::ch()
