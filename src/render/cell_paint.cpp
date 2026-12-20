@@ -114,10 +114,17 @@ static const char *unsupported_class(const QObject *o) {
 // Not a graphics view's viewport, which its view draws into and not itself:
 // draw_scene() has that one. And not Qt 5's older QGLWidget, whose own such
 // method answers with memory nobody has drawn in here (meshlab). That one is a box and was nothing.
+//
+// A QQuickWidget gives its picture by the same name, and draws it without
+// OpenGL: setup() asks Qt Quick for its software renderer.
 static QImage grab_gl(QWidget *w) {
 	static const auto grab = reinterpret_cast<QImage (*)(QWidget *)>(
 	    dlsym(RTLD_DEFAULT, "_ZN13QOpenGLWidget15grabFramebufferEv"));
-	if (!grab || !is_tui_active()) return QImage();
+	static const auto quick = reinterpret_cast<QImage (*)(const QWidget *)>(
+	    dlsym(RTLD_DEFAULT, "_ZNK12QQuickWidget15grabFramebufferEv"));
+	if (!is_tui_active()) return QImage();
+	if (w->inherits("QQuickWidget")) return quick ? quick(w) : QImage();
+	if (!grab) return QImage();
 	const auto *const view = qobject_cast<const QGraphicsView *>(w->parentWidget());
 	if (view && view->viewport() == w) return QImage();
 	return grab(w);
@@ -391,7 +398,8 @@ public:
 				gl_shown_.insert(w);
 				return draw_scene(view, w, dev);
 			}
-			if (qstrcmp(what, "QOpenGLWidget") == 0) {
+			if (qstrcmp(what, "QOpenGLWidget") == 0
+			    || qstrcmp(what, "QQuickWidget") == 0) {
 				const QImage seen = gl_picture(w);
 				if (!seen.isNull()) {
 					gl_shown_.insert(w);

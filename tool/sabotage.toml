@@ -12083,3 +12083,11 @@ find = "\t\t\tif (auto *const view = scene_view(w)) {"
 into = "\t\t\tif (auto *const view = static_cast<QGraphicsView *>(nullptr)) {"
 count = 1
 check = "a graphics view drawing with OpenGL shows its scene as a picture, under what is laid over it"
+
+[[sabotage]]
+name = "a Qt Quick widget is a box whatever it shows"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\t    || qstrcmp(what, \"QQuickWidget\") == 0) {"
+into = "\t\t\t    || false) {"
+count = 1
+check = "a Qt Quick widget with a picture to give is that picture"

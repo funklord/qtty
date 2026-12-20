@@ -361,6 +361,12 @@ void prepare_environment() {
 	const QByteArray theme = qgetenv("QTTY_QPA_PLATFORMTHEME");
 	qputenv("QT_QPA_PLATFORMTHEME", theme);
 
+	// QT QUICK DRAWN BY ITS SOFTWARE RENDERER, which needs no OpenGL, so that a
+	// QQuickWidget has a picture to give wherever the program runs (cell_paint's
+	// grab_gl()). Unless whoever runs it chose a renderer.
+	if (qEnvironmentVariableIsEmpty("QT_QUICK_BACKEND"))
+		qputenv("QT_QUICK_BACKEND", "software");
+
 	// Scaling is the third ambient lever, and disabling high-DPI scaling was
 	// not enough on its own: QT_SCALE_FACTOR and QT_SCREEN_SCALE_FACTORS
 	// override it, and a HiDPI desktop commonly sets one. With either at 2 the

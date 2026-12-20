@@ -12240,6 +12240,27 @@ int suite_widgets() {
 			      && shown.contains(QStringLiteral("HUD")),
 			      "and with one it is a picture, under what is laid over it");
 		}
+		// And a Qt Quick widget, whose picture its software renderer draws.
+		{
+			QWidget host;
+			host.setAttribute(Qt::WA_DontShowOnScreen);
+			host.resize(GridMetrics::cells(30, 8));
+			auto *const quick = new QQuickWidget(&host);
+			quick->setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(30, 6)));
+			host.show();
+			const auto usual = Qtty::gl_picture;
+			Qtty::gl_picture = [](QWidget *w) {
+				QImage seen(w->size(), QImage::Format_RGB32);
+				seen.fill(Qt::darkGreen);
+				return seen;
+			};
+			CellBuffer b(30, 8);
+			QVector<CellImage> images;
+			Qtty::render_once(host, b, &images);
+			Qtty::gl_picture = usual;
+			CHECK(images.size() == 1 && !b.to_text().contains(QStringLiteral("QQuickWidget")),
+			      "a Qt Quick widget with a picture to give is that picture");
+		}
 		// A graphics view given an OpenGL widget to draw its scene in (8.853).
 		// Qt 6's; Qt 5's is a real one, which gets no paint event to answer.
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
