@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2895 checks, 0 failures (2026-12-20). **The duration is 8.54 seconds of user time, taken
+2920 checks, 0 failures (2026-12-21). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -1230,14 +1230,14 @@ Owned by the copyright holder:
 | **Which mark should a drop indicator carry?** A view draws `PE_IndicatorItemViewItemDrop` while something is dragged into it, and `Qtty::exec_drag()` makes that reachable -- its contract is to deliver the enter, move, leave and drop events. Measured: the between-rows form draws a ten-cell rule on BLANK cells and **nothing at all** over the items, and the on-item form touches nothing even on a clean buffer. The mechanism is not a bug -- `clear_run` in `cell_paint.cpp` refuses a horizontal rule into any run holding a non-blank cell, which exists because a rule landing on a label put a box-drawing glyph in place of every space. That rule is right for frames and rules, and a drop indicator is neither: it is feedback, and the cells it wants are the ones an item's name is in. **The remedy needs a MARK and the vocabulary has none free** -- reverse is selected, underline is current -- so which one a provisional drop carries is a visual convention. Related to the four-row mark cluster above and not the same question: that one asks what a drawn mark BECOMES, this asks which mark a state should be GIVEN. Asserted as it stands, so a producer added later reddens a check | 8.343 |
 | **~~Should every printable carry its `Qt::Key`, and should the router ask the focus widget for a `ShortcutOverride`?~~ TAKEN 2026-12-20, both, as a desktop does it: 8.851.** G1 decides it, since a program that reads `key()` was deaf on a terminal. Original row: The two are one question. A terminal sends a printable as text with no key code, so `Qt::Key_Space` was dead until 8.334 fixed it for Space alone -- and `*` and `+` in a tree are dead by the same mechanism, measured. Giving every printable its key passes the whole suite and breaks an assumption `match_shortcut()` states outright: a bare letter cannot match a shortcut, which is why it falls through to `QMenu::keyPressEvent`. Qt arbitrates with `QEvent::ShortcutOverride` -- measured, a focused `QLineEdit` CLAIMS a plain letter and a plain Space, lets `Ctrl+N` through and CLAIMS `Ctrl+A` -- and this router never asks, so a plain-letter shortcut would fire where a desktop types the letter. Asking it would also subsume the hand-written `Ctrl+A` and `Ctrl+C` exemptions, which are that arbitration written out for two chords. The cost is a change to the most load-bearing rule in the input path | 8.334 |
 | **Should `pointer_only()` widen from a control no key reaches to an ACTION no key reaches?** Measured 2026-09-22 on a `QListWidget` set to `InternalMove`: **0 of 10 plausible chords** moved an item (`Ctrl`/`Alt`/`Shift` with `Up`, `Down`, `PageDown`, and `Ctrl+]`, `Alt+-`), and the function names nothing, because the view IS a tab stop and the present predicate is *reached by no key at all*. The four kinds it returns are all controls; a reorder is an action belonging to no widget, the way a sort belongs to a section -- and the sorting header was admitted on exactly that argument, so the boundary is already blurred. The cost of widening is that under qtty a plain Qt drag does not reorder either: it falls back to rubber-band selection (practice 13), so the action is unreachable by pointer too unless the application calls `Qtty::exec_drag()` -- which makes it a *nothing-reaches-this* finding rather than a pointer-only one, and the function would be answering a question its name does not ask. The guide already tells an implementer to give the reorder a keyboard route; whether the audit should say so too is a scope change to a public function | 8.310, practice 13 |
-| A message box's severity icon: whether a warning triangle should become a glyph. The mechanism has no open question, the mosaic it would replace is **faithful and still unreadable**, and the picture costs the dialog exactly **one row**. **Cheaper now than when this row was written**: the picture rule has moved to the backend (8.383), so a glyph chosen in `GridStyle` no longer has to be weighed against the real icon a graphics terminal would have drawn -- it is a decision about text-only terminals alone | *Qt's standard iconography* |
+| **~~A message box's severity icon: whether a warning triangle should become a glyph.~~ SETTLED 2026-12-21 by the holder: a character where there are no pictures (8.856).** The mechanism has no open question, the mosaic it would replace is **faithful and still unreadable**, and the picture costs the dialog exactly **one row**. **Cheaper now than when this row was written**: the picture rule has moved to the backend (8.383), so a glyph chosen in `GridStyle` no longer has to be weighed against the real icon a graphics terminal would have drawn -- it is a decision about text-only terminals alone | *Qt's standard iconography* |
 | **A rule drawn as a thin RECTANGLE becomes a coloured background; the same rule drawn as a LINE becomes a box-drawing glyph.** Measured through an HTML table: its borders arrive as `drawRects` of `11x1` and `1x19` and come out as grey blocks, while `drawLines` of the same shape draws `-` and `\|`. The horizontal case could be told from a caret by shape; **the vertical case cannot -- a caret and a one-cell vertical rule are the same `1x19` rectangle**, which is what stops this being a small fix. **The unambiguous part is TAKEN 2026-12-17 (8.848): two cells long or more is no caret, and is a rule.** What is left is the edge one cell long, a table cell's | 8.65 |
-| **An HTML bullet list loses its bullets.** Measured through a `QTextBrowser`: `<ul><li>one</li></ul>` renders the text indented with a one-cell BACKGROUND block and no glyph -- ~~where the bullet belongs~~ **one row BELOW its own item until 8.305**, which also put the last list's block on an empty row underneath the list; the block is beside its item now, and what it should BECOME is still the choice below -- `bg=#000000` on the default dark ground. Qt draws the bullet as `drawPath` with a 6x6 bounding rect, and `is_thin` (`width*2 < cw \|\| height*2 < ch`) is true of it, so a bullet takes the hairline road meant for carets and rules. **The discriminator is clean and is the finding**: a shape smaller than one cell in BOTH dimensions is a mark, not a hairline -- a caret is 1x19 and a rule 50x1, and neither is. What a mark should BECOME is the choice, and it is the holder's | 8.64 |
+| **~~An HTML bullet list loses its bullets.~~ SETTLED 2026-12-21 by the holder: a dot, or the nearest character the terminal has (8.856).** Measured through a `QTextBrowser`: `<ul><li>one</li></ul>` renders the text indented with a one-cell BACKGROUND block and no glyph -- ~~where the bullet belongs~~ **one row BELOW its own item until 8.305**, which also put the last list's block on an empty row underneath the list; the block is beside its item now, and what it should BECOME is still the choice below -- `bg=#000000` on the default dark ground. Qt draws the bullet as `drawPath` with a 6x6 bounding rect, and `is_thin` (`width*2 < cw \|\| height*2 < ch`) is true of it, so a bullet takes the hairline road meant for carets and rules. **The discriminator is clean and is the finding**: a shape smaller than one cell in BOTH dimensions is a mark, not a hairline -- a caret is 1x19 and a rule 50x1, and neither is. What a mark should BECOME is the choice, and it is the holder's | 8.64 |
 | **~~Whether the "too small to be a picture" rule moves to the backend.~~ It has, and the row was right that it was one condition -- and wrong that nothing was left unmeasured.** The tier below read ONE PIXEL per half cell, so a 16x16 tick lost its left cell outright and a status light its right one; the substitution's area sampling moved with the rule, and the sampling change on its own reddened not one check of 2064. 8.383 | §7.2 |
 | **~~Right-to-left: does qtty support it at all?~~ It does, and the row's own list is how the last gap was found.** 8.284 mirrored the progress bar, the scroll bar's thumb, the spin box's arrows and a tool button's menu arrow; 8.304 mirrored the combo box's, which this row still named; 8.420 mirrored the ITEM VIEW, which no version of this list had ever named -- its check box, its label's alignment, the rectangle a click is tested against and the one a rename field opens at, in the style and in CellItemDelegate alike. **A list is evidence about what it names and silent about the rest**, which is the half 8.304's lens did not say: re-reading the row finds a stale entry, and only enumerating the controls finds a missing one. Re-measured 2026-09-22 against plain Qt: **a label's alignment and a line edit's text are NOT gaps** -- Qt does not mirror either, ink left in both directions, so drawing them the same is correct. 8.422 then mirrored `CE_HeaderLabel`, which this row had deferred as unmeasured -- and the measurement found 8.420 had BROKEN it, a heading being positioned to line up with the data it names. So the row's own deferral was the gap, and the commit that wrote it caused the fault it put off. What remains undesigned is bidirectional TEXT, which is a different question and is its own row. `doc/keyboard-first.md` has the section, with the numbers | 8.284, 8.304, 8.420, 8.422 |
 | **~~Should qtty carry bidirectional TEXT, and what order should it send?~~ TAKEN on the holder's instruction 2026-11-24: follow the bidi standard as well as we can. qtty sends VISUAL order and asks the terminal not to reorder** -- the terminal-bidi recommendation VTE implements: a full-screen program that orders its own text sets BDSM explicit (`CSI 8 l`, in kEnter) and kLeave puts back implicit, the default. Qt's layout runs UAX #9; `drawTextItem()` now places each right-to-left run reversed by cluster with its brackets mirrored (L4), and pulls a run that would spill past its clip back inside it. A Hebrew word is whole and in order, left- or right-aligned, and an overridden `(abc)` draws `(cba)`. **CLOSED 2026-12-10: a line's runs are laid out together, Arabic is joined, and what the style writes is ordered too -- section 0a.** As it stood on 2026-11-24: a line mixing scripts lost a cell. Qt shapes Hebrew from a proportional fallback (Linux Libertine here, 31 px for four cells) and hands a line's runs over out of visual order -- traced: `abc` at 129, the Hebrew at 169, then the space at 159 -- so the space claims the cell the Hebrew begins in. Per-run placement cannot settle it; collecting a line's runs and laying them out in cells together can. The row before that: The right-to-left row above ends *"what remains undesigned is bidirectional TEXT, which is a different question and is its own row"* -- **and no such row was ever written**, so for **42 days** -- the pointer went in on 2026-09-22 in `86f73b7` -- the index has pointed at a record that does not exist. Measured and pinned in `doc/keyboard-first.md`: a `QLabel` holding four Hebrew letters, a space and `abc` -- eight code points -- reaches the cells as **seven**, the runs reordered and the last letter gone. That is content loss rather than a style question, so an application whose TEXT is bidirectional is not one qtty can carry today; a mirrored LAYOUT with left-to-right text is fine and is the row above. Two things make the answer the holder's rather than mine: qtty would have to take a position on which order to SEND, and a terminal decides for itself whether to reorder what it is sent -- so it needs measurements against real terminals, which §0c's probe matrix is for and which this tree cannot take alone | 8.669, `doc/keyboard-first.md` |
-| **Tooltips: should a terminal pop one?** The machinery is built and the event is not sent: `InputRouter` tracks `Qt::ToolTip` layers so the compositor stacks them, `theme()` defines ToolTipBase and ToolTipText as black on bright yellow, and a widget with a tooltip hovered for 1.5 s receives no `QEvent::ToolTip`. It needs a hover timer and a decision, not a mechanism. **Asserted since 8.75**, so an accidental tooltip is a red check rather than a surprise. 8.248 adds a second obstacle on the ink half alone: ToolTipText is the same black as WindowText here, and `role_of()` keys on the colour, so a hover timer would light the tooltip's ground and leave its text at body text's index. **And a third, found by 8.515's gate: ToolTipText is in NO list `role_of()` searches**, so the role is not merely out-ranked by WindowText, it is not looked for -- which means the two obstacles are one fix rather than two, and neither can be taken without the other. Measured: ToolTipText and WindowText are both `#000000`, so listing it after WindowText does nothing and listing it before sends every body-text colour to black | §7.2 |
-| **Hover: should a control light up under the pointer?** The state is now reachable -- `InputRouter` sends Enter and Leave, so `underMouse()` answers and `State_MouseOver` will arrive on options for the first time -- and nothing renders it. Qt itself marks widgets as wanting it: `WA_Hover` was already set on a push button while the hover could never come. Whether a terminal control should respond to a pointer merely passing over is a question about what a TUI is, not a defect. **Both halves are asserted since 8.75** -- the hover arrives, and the render is byte-identical with the pointer on the control and off it | §7.2 |
+| **~~Tooltips: should a terminal pop one?~~ YES, the holder, 2026-12-21 (8.857).** The machinery is built and the event is not sent: `InputRouter` tracks `Qt::ToolTip` layers so the compositor stacks them, `theme()` defines ToolTipBase and ToolTipText as black on bright yellow, and a widget with a tooltip hovered for 1.5 s receives no `QEvent::ToolTip`. It needs a hover timer and a decision, not a mechanism. **Asserted since 8.75**, so an accidental tooltip is a red check rather than a surprise. 8.248 adds a second obstacle on the ink half alone: ToolTipText is the same black as WindowText here, and `role_of()` keys on the colour, so a hover timer would light the tooltip's ground and leave its text at body text's index. **And a third, found by 8.515's gate: ToolTipText is in NO list `role_of()` searches**, so the role is not merely out-ranked by WindowText, it is not looked for -- which means the two obstacles are one fix rather than two, and neither can be taken without the other. Measured: ToolTipText and WindowText are both `#000000`, so listing it after WindowText does nothing and listing it before sends every body-text colour to black | §7.2 |
+| **~~Hover: should a control light up under the pointer?~~ YES, the holder, 2026-12-21, so long as it gives way when it costs anybody anything (8.857).** The state is now reachable -- `InputRouter` sends Enter and Leave, so `underMouse()` answers and `State_MouseOver` will arrive on options for the first time -- and nothing renders it. Qt itself marks widgets as wanting it: `WA_Hover` was already set on a push button while the hover could never come. Whether a terminal control should respond to a pointer merely passing over is a question about what a TUI is, not a defect. **Both halves are asserted since 8.75** -- the hover arrives, and the render is byte-identical with the pointer on the control and off it | §7.2 |
 | **~~Which direction is safe on a grid -- drawing a little more than allowed, or a little less?~~ CLOSED 2026-11-02: it is not a question about direction.** Both comments serve one rule -- **never lose what the application drew, and never invent what it did not** -- and "more" and "less" are its answers on opposite sides. A clip erring outward admits a cell the clip only partly covers, keeping cells the application DREW IN; a fill erring outward colours cells it drew NOTHING in. Both comments now say which rule they are an instance of. §8.656 | §8.656 |
 | **~~Should Channel A's fill walk whichever axis a shape is long in?~~ CLOSED 2026-11-02, and the question answered itself: NO.** The fill did not need to walk the other axis, it needed to stop asking one sample line per row what the whole row contains. It asks for coverage at every PIXEL row now, and a thickness-by-slope sweep that was short in nine of twelve cases against an independent raster render is exact in all twelve. The row's own estimate -- "a rasteriser rather than a guard, a cost nobody has asked for" -- was right that it is per-pixel work and wrong that the cost is prohibitive: measured, 0.66 ms for a 60x20 chart of 60 points, 4 per cent of a 16 ms frame. §8.654 | §8.654 |
 | **~~design.md 8.4 lists `QGraphicsView` as Unsupported, and it is drawn since 8.836.~~ SETTLED 2026-12-17 by the holder: it is in the Generic row**, with an OpenGL viewport left under Unsupported. | 8.836 |
@@ -65373,3 +65373,103 @@ frame. In the film's own shape with black either side, unless the program set
 ffmpeg in a program of a dozen lines; no installed program here uses the widget.
 
 Qt 5's `QVideoWidget` has no sink and stays the box.
+
+### 8.856 A mark smaller than a cell is a character (2026-12-21)
+
+The holder's answer to two rows of 0b: "bullets become a dot, or any better
+similar character available on that terminal, if it supports graphics we can even
+use that".
+
+A round shape that fits in a cell both ways is `•`, or `●` from three quarters
+of a cell's width; one drawn with a pen alone is `◦` or `○`; a square one `▪` or
+`■`. In the colour it was drawn in, on whatever ground the cell has. So an HTML
+list has its bullets, and a status lamp somebody draws as an ellipse is one. Qt
+leaves half a cell between a bullet and its words, which is none here, so a mark
+that touches a word moves a cell away from it. The Linux console's fonts lack
+the ring and the small square, which are `o` and `*` there. In a plot a mark
+stays dots (8.800).
+
+**The character also where there are pictures.** The terminal's own font draws
+it, at the size and in the ink of the text beside it, and it is copied with that
+text; a picture of six pixels is none of these and costs an upload.
+
+A message box's severity icon stays a picture where there are any, and is `[!]`,
+`[x]`, `[i]` or `[?]` in the icon's colour where there are none: four pixels by
+four of half blocks said the same for all of them. ASCII rather than U+26A0,
+which some fonts lack and others draw two cells wide.
+
+### 8.857 Highlights and tool tips, and no feature that holds up the keys (2026-12-21)
+
+The holder: "tool tips yes, yes hover highlight but detect high traffic and
+congestion and eliminate the features that cause it dynamically, so no feature
+can make the UI unresponsive".
+
+**The pointer.** The terminal is asked for bare motion (1003) on top of 1002.
+What it rests on lights up, a button, a tab, a header, a list's row, on a ground
+18% nearer the ink; bold instead where the ground is unknown or there are
+sixteen colours, reverse and underline having meanings already. A selected or
+focused control is loud enough. The highlight is laid on the finished frame, so
+no control's drawing knows of it. `QEvent::ToolTip` is sent by the router, since
+QApplication sends it only over an active window and none here is; a press goes
+through Qt's tip to what is under it.
+
+**Congestion, in three places.**
+
+- *Moves that arrive together are one move.* Only the last of those waiting to
+  be read is delivered, so a slow handler cannot fall behind the pointer.
+- *The pointer stands down* when following it cost 150 ms once, or 50 ms three
+  times running: the program's own time over a move and the frame it caused, or
+  how far behind the terminal is. 1003 goes off, so the traffic stops at its
+  source. Tried again after ten seconds, twice as long after each failure, five
+  minutes at most, and from ten again after a minute without trouble.
+- *No frame is sent to a terminal that is behind*, whatever made it: a film, an
+  animated picture and a scroll as much as a highlight. What goes out when it
+  has caught up is the newest state.
+
+**How behind is known.** A frame ends in DSR, `CSI 5 n`, at most ten a second
+and one unanswered at a time, only where the terminal answered the startup
+query. Its answer's usual time is the distance of the link and is taken off,
+learned from the startup query, a few bytes sent before any frame: 200 ms to another continent is not congestion, 100 ms more than usual is. An
+answer lost is given up after two seconds, and a terminal is not waited for
+until it has answered once, nor asked again after three it did not answer. One still out when the terminal is handed over is waited for,
+300 ms at most, or it would be typed at the shell. tmux answers for itself, so
+behind it only the part up to tmux is seen.
+
+Measured with a terminal reading at a fixed rate, a list of forty rows changing
+sixteen times a second, and the pointer moving all the while. At 20 kB a second
+nothing stands down and a key is on the screen in 20 ms. At 4 kB the pointer
+stands down 0.8 s after it began to move, and a key typed is on the screen after
+0.66 s, where it took 3.33 s before any of this.
+
+Three faults that measurement found, none of which a check had. The usual time
+was learned from the first frame, so it held that frame's own way down the link.
+Input waiting to be read was taken to be the answer, which a moving pointer
+always provides. And a terminal that never answers was waited for.
+
+Rejected: a fixed limit on frames or on moves a second, which is wrong on every
+link but the one it was chosen for.
+
+`Qtty::set_hover(false)` and `QTTY_HOVER=off` turn it off.
+
+### 8.858 Escape leaves the program, and asks (2026-12-21)
+
+The holder: there was no easy way out of a qtty program; Escape is rarely used
+in a Qt GUI; it might leave at once or ask, and asking is the default. The
+dialog has Exit and Cancel, gone between by the arrows and taken by Enter, and
+is removable in Qt's own style for objects it makes by itself.
+
+Asked only when nothing took the key: a menu, a dialog, a begun shortcut, an
+open editor and the program's own handler all come first. **A second Escape
+cancels**, so that pressing it twice by habit closes nothing. Leaving is the
+window's `close()`, as for a quit key, so unsaved changes are still asked about.
+
+The shape of the API is `QMdiSubWindow::systemMenu()`'s: `exit_dialog()` makes
+it when first asked, `set_exit_dialog()` replaces it and nullptr removes it, as
+deleting it does. `set_escape_exits_at_once()` is the other behaviour, and
+`QTTY_ESCAPE` is whoever runs the program's.
+
+**Found by running it, with every check green:** the compositor re-read the BASE
+window's focus at each frame even under a modal dialog, so a dialog that was
+shown and not exec()ed had the focus taken off its buttons between any two keys:
+nothing was marked, and Qt's default button moved. It reads the focus of the
+window the keys go to now, and the check composes a frame between keys.

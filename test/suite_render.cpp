@@ -535,24 +535,47 @@ int suite_render(bool record) {
 		QCoreApplication::processEvents();
 		Qtty::CellBuffer lb(24, 5);
 		Qtty::render_once(br, lb);
-		int marked_rows = 0, stray = 0;
-		for (int y = 0; y < 5; ++y) {
-			bool bg = false, text = false;
-			for (int x = 0; x < 24; ++x) {
-				if (lb.at(x, y).bg.kind() != Qtty::Color::Default) bg = true;
-				if (!lb.at(x, y).ch.trimmed().isEmpty()) text = true;
+		const auto line_of = [&](int y) {
+			QString line;
+			for (int x = 0; x < 24; ++x) line += lb.at(x, y).ch;
+			return line.simplified();
+		};
+		const auto check = [&](bool ok, const char *what) {
+			printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
+			if (!ok) {
+				printf("info: |%s|%s|%s|\n", qPrintable(line_of(0)),
+				       qPrintable(line_of(1)), qPrintable(line_of(2)));
+				++r;
 			}
-			if (bg && text) ++marked_rows;
-			if (bg && !text) ++stray;
-		}
-		if (marked_rows == 2 && stray == 0)
-			printf("PASS: and a bullet list marks the row of each item with "
-			       "nothing left under the list\n");
-		else {
-			printf("FAIL: and a bullet list marks the row of each item with "
-			       "nothing left under the list\n      %d marked, %d stray\n",
-			       marked_rows, stray);
-			++r;
+		};
+		check(line_of(0) == QStringLiteral("• one")
+		      && line_of(1) == QStringLiteral("• two") && line_of(2).isEmpty(),
+		      "an HTML list has a bullet beside each item and nothing left"
+		      " under the list");
+		br.setHtml(QStringLiteral(
+		    "<ul type=circle><li>one</li></ul><ul type=square><li>two</li></ul>"));
+		QCoreApplication::processEvents();
+		Qtty::render_once(br, lb);
+		const QString all = lb.to_text();
+		check(all.contains(QStringLiteral("◦")) && all.contains(QStringLiteral("▪")),
+		      "and a ring or a square where the list asks for those");
+		{
+			Qtty::CellBuffer b(6, 2);
+			Qtty::CellPaintDevice dev(b);
+			QPainter p(&dev);
+			p.setPen(Qt::NoPen);
+			p.setBrush(QColor(200, 0, 0));
+			p.drawEllipse(QRectF(1, 1, GridMetrics::cw() - 2,
+			                     GridMetrics::cw() - 2));
+			p.fillRect(QRectF(3 * GridMetrics::cw(), 0, 1, GridMetrics::ch()),
+			           Qt::red);
+			p.end();
+			check(b.at(0, 0).ch == QStringLiteral("●")
+			      && b.at(0, 0).fg.value() == qRgb(200, 0, 0)
+			      && b.at(0, 0).bg.kind() == Qtty::Color::Default
+			      && b.at(3, 0).ch == QStringLiteral(" "),
+			      "a status lamp is a dot in its own colour, and a caret is not"
+			      " one");
 		}
 	}
 

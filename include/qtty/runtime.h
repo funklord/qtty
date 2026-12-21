@@ -13,6 +13,7 @@
 #include <functional>
 #include <QTimer>
 #include <memory>
+#include <utility>
 #include "cell.h"
 #include "backend.h"
 
@@ -395,9 +396,8 @@ QVector<QPair<QWidget *, QWidget *>> tab_order_anomalies(QWidget *scope);
 // The widgets whose words only a hover reveals: a tool tip, no status tip.
 //
 // Practice 7 of `doc/keyboard-first.md` is "do not depend on hover or
-// tooltips", and the reason is measured rather than assumed -- no
-// `QEvent::ToolTip` is ever raised here, even after its timer, so whatever a
-// tool tip says cannot be got at by any means a keyboard offers. A status
+// tooltips": a tool tip pops only where a pointer rests, so whatever it says
+// cannot be got at by any means a keyboard offers. A status
 // tip can: with the conventions on it follows FOCUS, and a `QMainWindow`
 // shows it with no code at all.
 //
@@ -479,6 +479,7 @@ QVector<QWidget *> sheet_styled(QWidget *scope);
 // the shortcut table (synthetic keys never reach QShortcutMap), focus
 // (no window ever activates), popup/modal routing, and popup attribute
 // stamping via a global event filter.
+class StandDown;                                     // src/runtime/stand_down.h
 class InputRouter : public QObject, public ITerminalEventSink {
 public:
 	explicit InputRouter(QWidget *window);
@@ -543,6 +544,14 @@ public:
 	// router existed.
 	void sync_key_releases();
 
+	// Set by exec() to the backend's set_pointer_motion() and to what tells
+	// how far behind things are: the terminal, or the last frame's own time.
+	// start_hover() then asks for the pointer's moves, unless QTTY_HOVER or
+	// Qtty::set_hover() says not to.
+	std::function<bool(bool)> pointer_motion;
+	std::function<int()> lag_ms;
+	void start_hover();
+
 	// Where the Compositor has scrolled the ROOT layer, in cells. Set by
 	// compose(); a click carries a screen position and the root may not be
 	// drawn at the screen's origin, so the two have to agree about the offset
@@ -587,6 +596,11 @@ private:
 	// a menu where a shortcut triggers an action.
 	bool match_mnemonic(const KeyEvent &);
 	void deliver_key(QWidget *target, const KeyEvent &);
+	// Whether the last key deliver_key() sent was taken by anything.
+	bool key_taken_ = false;
+	// An Escape nothing had a use for: exit_dialog() in application.h.
+	void unused_escape();
+	void leave_program();
 	// The widget tree input is allowed to reach: the active modal if there is
 	// one, else the window (section 8.3).
 	QWidget *input_scope() const;
@@ -652,6 +666,7 @@ private:
 	QPointer<QWidget> grab_;
 	void forget_mouse_state();
 	friend void forget_mouse_state();
+	friend class Compositor;                    // input_scope(), for the focus
 	// The widget the pointer is over, so that Enter and Leave can be sent
 	// when it changes. The platform layer normally does this -- the same
 	// reason the right-press context menu is synthesised here -- and without
@@ -660,6 +675,16 @@ private:
 	QPointer<QWidget> hovered_;
 	QPoint root_scroll_;
 	void update_hover(QWidget *now, const QPoint &window_pos);
+	// The highlight and the tool tip of the pointer resting somewhere, which
+	// end with a key, a press, the terminal losing focus, and standing down.
+	void rest_on(QWidget *target, const QPoint &pos, const QPoint &screen);
+	void end_rest();
+	bool motion_on_ = false;
+	std::unique_ptr<StandDown> hover_cost_;
+	QTimer tip_wait_, hover_again_;
+	QElapsedTimer hover_clock_;
+	QPointer<QWidget> tip_for_;
+	QPoint tip_pos_, tip_screen_, rest_cell_ = QPoint(-1, -1);
 	// The last press, for recognising a double click. The platform layer
 	// does this too, from QApplication::doubleClickInterval(); with no
 	// platform, QWidget::mouseDoubleClickEvent() never ran anywhere.
@@ -846,6 +871,8 @@ public:
 	                            const QVector<QRect> &now);
 
 	void request_frame();                                   // coalesced
+	// How long the last frame took to compose and send, told once.
+	int take_frame_ms() { return std::exchange(last_frame_ms_, 0); }
 	void render_now();                                      // immediate (initial frame)
 	// Forget what the terminal is showing and draw the next frame whole.
 	// `Qtty::redraw()` is the spelling an application reaches; this is the
@@ -916,6 +943,9 @@ private:
 	bool ticked_ = false;          // the frame being asked for is a tick's
 	bool rendering_ = false;       // events seen now are the frame's own
 	QElapsedTimer since_last_;
+	int last_frame_ms_ = 0;
+	static constexpr int kHeldMs = 20;
+	bool holding_ = false;         // for a terminal that is behind
 	std::unique_ptr<CellBuffer> prev_;
 	// Where the overlays were last frame, in cells. Kept because nothing
 	// else remembers it and pixel_damage() cannot be computed without it.

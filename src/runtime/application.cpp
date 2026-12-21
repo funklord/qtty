@@ -1637,6 +1637,13 @@ static int drive(QWidget &win, ITerminalBackend &backend,
 		return backend.set_key_releases(on);
 	};
 	router.sync_key_releases();
+	router.pointer_motion = [&backend](bool on) {
+		return backend.set_pointer_motion(on);
+	};
+	router.lag_ms = [&backend, &scheduler] {
+		return qMax(backend.behind_ms(), scheduler.take_frame_ms());
+	};
+	router.start_hover();
 
 	// The window's title becomes the terminal's, now and whenever it
 	// changes. An unmodified Qt application already calls
@@ -1647,6 +1654,7 @@ static int drive(QWidget &win, ITerminalBackend &backend,
 
 	scheduler.render_now();                      // initial frame
 	const int rc = loop();
+	backend.set_pointer_motion(false);
 	s_tuiActive = false;
 	g_session = nullptr;
 	set_terminal_focused(true);

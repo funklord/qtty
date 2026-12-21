@@ -1061,17 +1061,27 @@ on a desktop. That was not true until the library was measured against
 this very practice -- the mouse route had been supplied and the keyboard
 one had not. A hover reveal and a drag still need a route you provide.
 
-**Esc to exit, with a confirmation, needs nothing this page has not
-already given you.** It is the desktop idiom and the same code:
+**`Esc` leaves your program, and asks first.** Where nothing has a use for
+the key -- no menu or dialog is open, no shortcut has it, and neither the
+focused widget nor anything it is in took it -- a small dialog asks, with
+**Exit** and **Cancel**. Exit has the focus, so `Enter` leaves; the arrows
+go between them; and a second `Esc` goes back, so that pressing it twice by
+habit closes nothing. It works from a text field, where `Ctrl+C` is copy.
+
+Exit closes your window, so a `closeEvent()` that asks about unsaved changes
+still asks. The dialog is an object qtty makes for you, and is changed or
+removed as Qt's own such objects are:
 
 ```cpp
-Qtty::set_quit_keys({{Qt::Key_Escape, {}, false, false, false}});
+Qtty::exit_dialog()->setWindowTitle(tr("Leaving"));  // change it
+Qtty::set_exit_dialog(new MyExitDialog);             // or your own: accept() exits
+Qtty::set_exit_dialog(nullptr);                      // or none: Esc does nothing
+Qtty::set_escape_exits_at_once(true);                // or leave without asking
 ```
 
-and an ordinary `closeEvent()` that asks and calls `ignore()` when the
-answer is no. A quit key closes the window rather than ending the loop, so
-your handler runs and your refusal is honoured -- exactly as a desktop
-close box behaves. Nothing about the terminal changes either half.
+Whoever runs the program has the last word: `QTTY_ESCAPE=ask`, `quit` or
+`off`. And an `Esc` named in `Qtty::set_quit_keys()` is a quit key, tried
+before any widget sees it.
 
 **And `Esc` keeps the meanings it already had.** With a menu open it
 dismisses the menu and your window is not asked; in a modal dialog it
@@ -1193,19 +1203,16 @@ existed, two icon-only actions **occupied four cells between them and
 drew nothing**. So do not depend on a tool tip appearing **by itself**,
 and do write one, or your toolbar is a row of blank cells.
 
-**A tool tip never pops on its own**, because no hover event is
-delivered -- that is what the practice above is about, and a check
-asserts the silence. **`QToolTip::showText()` called outright is a
-different thing and it does draw**, composed like any other layer: the
-words appear at the cell you name, over the window. So where you want a
-transient hint on the screen -- a validation message, a "copied"
-confirmation -- that call is a way to put one there, and it is the one
-tool tip route a terminal user will ever see. Measured, and pinned.
+**A tool tip pops where the pointer rests**, as on a desktop, since 8.857 --
+for somebody with a pointer, on a terminal that reports it. A keyboard user
+never sees one. `QToolTip::showText()` called outright draws too, composed
+like any other layer, and needs no pointer: it is the way to put a transient
+hint on the screen, a validation message or a "copied".
 
 **The same goes for a status tip, and it is read more literally.** With
 the conventions on, `setStatusTip()` follows FOCUS rather than the pointer
 -- see *The terminal's own keys* -- so the sentence you wrote for a mouse
-that will never hover is shown to a user who tabs onto the control. A
+that may never come is shown to a user who tabs onto the control. A
 `QMainWindow` puts it in its status bar with no code at all.
 
 **And `setWhatsThis()` has a key: `Shift+F1`.** Qt's What's This mode
@@ -1217,7 +1224,7 @@ cannot be reached at all, a `whatsThis()` on the same control can be, and
 it is the right home for the sentence that does not fit on the screen:
 
 ```cpp
-field->setToolTip(tr("host name"));          // read, never shown
+field->setToolTip(tr("host name"));          // for a pointer only
 field->setWhatsThis(tr("the host to connect to, with an "
                        "optional :port"));   // Shift+F1 shows this
 ```
@@ -1228,20 +1235,14 @@ reach as its tool tip. `Qtty::hover_only()` follows exactly that line: it
 spares a focusable control that carries both, and still names one nothing
 can focus.
 
-The reason is not that a terminal has no pointer -- this guide said that
-and it was wrong. qtty sends `QEvent::MouseMove`, so Qt sets `WA_Hover`,
-delivers `Enter` and `HoverEnter`, and `underMouse()` answers true: a
-custom widget consulting it in `paintEvent` **will** see the pointer.
-What is absent is the two things anyone would build on. No
-`QEvent::ToolTip` is raised, even after its timer, so whatever only a
-tooltip says cannot be got at. And the cell style never reads
-`State_MouseOver`, so every widget Qt ships draws the same hovered or
-not.
-
-Hover is therefore available and invisible -- the worst pair to depend
-on, since it works in the widget you wrote and nowhere else. A keyboard
-user never produces it at all. Whether either should change is an open
-question in `project.md`, not a gap.
+**What the pointer rests on lights up**: a button, a tab, the row of a list,
+on a ground a little nearer the ink, or in bold where the terminal has not
+said what its ground is. `Enter`, `HoverEnter` and `underMouse()` answer too,
+for a widget of your own. None of it is there for a keyboard user, and none
+of it is certain even with a mouse: it costs a message for each cell the
+pointer crosses, so qtty stops asking for them, for ten seconds and longer
+each time, when the terminal or the program falls behind.
+`Qtty::set_hover(false)` or `QTTY_HOVER=off` turns it off.
 
 **So find the sentences that live only in a tool tip.**
 `Qtty::hover_only()` returns the widgets that have one and no status tip:
@@ -1953,6 +1954,12 @@ operation paints and put it back afterwards. `0` means *as soon as the
 event loop comes back*; a negative interval is refused rather than
 treated as 0, because that would paint as fast as your loop allows and
 on a slow link that is the thing the budget exists to prevent.
+
+**A frame is not sent to a terminal that is behind.** qtty asks the terminal
+now and then whether it has got to the end of what it was sent, and holds the
+next frame while the answer is more than a tenth of a second later than usual.
+What goes out when it has caught up is the newest state, so an animation on a
+slow link loses frames and not the keyboard.
 
 **Call `update()` when what a widget draws has changed**, as on a
 desktop, and it is on the screen with the next frame. One that changes its

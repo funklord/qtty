@@ -22,6 +22,9 @@
 #include "../qt_compat.h"
 #include "../cell_geometry.h"
 #include "../core/bidi.h"
+#include "hover.h"
+#include "stand_down.h"
+#include <algorithm>
 
 namespace Qtty {
 
@@ -163,6 +166,7 @@ static QVector<KeyEvent> s_quit_default = {
 	KeyEvent{Qt::Key_D, QString(), true, false, false},
 };
 static QVector<InputRouter *> s_live_routers;
+static QPointer<QDialog> s_exit_dialog;
 
 void set_quit_keys(const QVector<KeyEvent> &keys) {
 	s_quit_default = keys;
@@ -232,14 +236,31 @@ void forget_mouse_state() {
 	if (drag_active()) drag_cancel();
 }
 
-InputRouter::InputRouter(QWidget *window) : win_(window) {
+InputRouter::InputRouter(QWidget *window)
+    : win_(window), hover_cost_(std::make_unique<StandDown>()) {
 	quit_keys_ = s_quit_default;
+	hover_clock_.start();
+	tip_wait_.setSingleShot(true);
+	QObject::connect(&tip_wait_, &QTimer::timeout, this, [this] {
+		if (!tip_for_ || !tip_for_->isVisible()) return;
+		QHelpEvent help(QEvent::ToolTip, tip_pos_, tip_screen_);
+		QApplication::sendEvent(tip_for_, &help);
+		if (frame_requested) frame_requested();
+	});
+	hover_again_.setSingleShot(true);
+	QObject::connect(&hover_again_, &QTimer::timeout, this, [this] {
+		hover_cost_->retry(hover_clock_.elapsed());
+		start_hover();
+	});
 	s_live_routers.append(this);
 	qApp->installEventFilter(this);
 }
 
 InputRouter::~InputRouter() {
 	s_live_routers.removeAll(this);
+	// Modal, so left up it would hold whatever the program shows next.
+	if (s_live_routers.isEmpty() && s_exit_dialog && s_exit_dialog->isVisible())
+		s_exit_dialog->hide();
 	if (qApp) qApp->removeEventFilter(this);
 }
 
@@ -2733,7 +2754,8 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	QKeyEvent press(QEvent::KeyPress, key, mods, k.native_scan_code, 0, 0,
 	                text, k.auto_repeat);
 	QApplication::sendEvent(target, &press);
-	if (!alive) return;
+	key_taken_ = press.isAccepted();
+	if (!alive) { key_taken_ = true; return; }
 	// Terminals have no key-release; fabricate one immediately (section 5.5)
 	// -- unless this one does, because the target asked for releases and
 	// the backend switched them on. Then the press is held until its real
@@ -3113,6 +3135,7 @@ void InputRouter::on_key(const KeyEvent &k) {
 		return;
 	}
 	sync_key_releases();
+	end_rest();
 	// The record before the match, not only after it. An application that
 	// moved focus in a slot left this stale, and a widget-context shortcut is
 	// decided against it -- measured: after `b->setFocus()`, B's own
@@ -3323,8 +3346,7 @@ void InputRouter::on_key(const KeyEvent &k) {
 			// handler is where it keeps that decision. An application
 			// that wants the old behaviour has an empty quit-key list
 			// and its own binding.
-			if (win_ && !win_->close()) return;
-			qApp->quit();
+			leave_program();
 			return;
 		}
 	}
@@ -3399,6 +3421,9 @@ void InputRouter::on_key(const KeyEvent &k) {
 		// The same predicate key_target() uses, deliberately: whatever owns
 		// keys owns shortcuts, so the two cannot disagree about who is on top.
 		const bool popup_owns_input = !input_popups().isEmpty();
+		const bool bare_escape = k.qt_key == Qt::Key_Escape && !k.ctrl
+		                      && !k.alt && !k.shift && !k.auto_repeat;
+		key_taken_ = true;                  // until a widget has refused it
 		// After match_shortcut() and before deliver_key(). An application's
 		// own Ctrl+K must win over qtty's readline binding -- a shortcut is
 		// something the program asked for by name, and the binding is a
@@ -3414,9 +3439,122 @@ void InputRouter::on_key(const KeyEvent &k) {
 		           && (popup_owns_input || !match_mnemonic(k)))
 			deliver_key(key_target(), k);
 		set_focus_widget(input_scope()->focusWidget());
+		if (bare_escape && !key_taken_ && !popup_owns_input
+		    && !QApplication::activeModalWidget())
+			unused_escape();
 	}
 	QCoreApplication::processEvents();
 	if (frame_requested) frame_requested();
+}
+
+// THROUGH THE WINDOW, as a desktop's close box: one that refuses the close,
+// having asked about unsaved changes, keeps the program.
+void InputRouter::leave_program() {
+	if (win_ && !win_->close()) return;
+	qApp->quit();
+}
+
+static bool s_hover = true;
+static bool s_exits_at_once = false;
+static QPointer<QPushButton> s_exit_opens_on;
+// Made, set or removed: from then on a null pointer means there is none.
+static bool s_exit_dialog_settled = false;
+
+void set_escape_exits_at_once(bool on) { s_exits_at_once = on; }
+
+void set_exit_dialog(QDialog *dialog) {
+	static bool registered = false;
+	if (!registered) {
+		registered = true;
+		// A widget must not outlive the application.
+		qAddPostRoutine([] {
+			delete s_exit_dialog.data();
+			s_exit_dialog_settled = false;
+		});
+	}
+	s_exit_dialog_settled = true;
+	if (dialog == s_exit_dialog) return;
+	delete s_exit_dialog.data();
+	s_exit_dialog = dialog;
+}
+
+QDialog *exit_dialog() {
+	if (s_exit_dialog_settled || !qApp) return s_exit_dialog;
+	const auto tr = [](const char *text) {
+		return QCoreApplication::translate("Qtty", text);
+	};
+	const QString name = QGuiApplication::applicationDisplayName();
+	auto *dialog = new QDialog;
+	dialog->setObjectName(QStringLiteral("qtty_exit_dialog"));
+	dialog->setWindowTitle(name);
+	auto *text = new QLabel(name.isEmpty() ? tr("Exit the program?")
+	                                       : tr("Exit %1?").arg(name));
+	text->setAlignment(Qt::AlignCenter);
+	auto *buttons = new QDialogButtonBox;
+	buttons->setCenterButtons(true);
+	QPushButton *const yes =
+	    buttons->addButton(tr("Exit"), QDialogButtonBox::AcceptRole);
+	buttons->addButton(tr("Cancel"), QDialogButtonBox::RejectRole);
+	yes->setDefault(true);
+	auto *column = new QVBoxLayout(dialog);
+	column->addWidget(text);
+	column->addWidget(buttons);
+	QObject::connect(buttons, &QDialogButtonBox::accepted, dialog,
+	                 &QDialog::accept);
+	QObject::connect(buttons, &QDialogButtonBox::rejected, dialog,
+	                 &QDialog::reject);
+	set_exit_dialog(dialog);
+	return dialog;
+}
+
+// Whether a dialog that has closed said yes. A message box ends with the
+// button it was closed by rather than as accepted or not.
+static bool said_yes(QDialog *dialog, int result) {
+	auto *box = qobject_cast<QMessageBox *>(dialog);
+	if (!box) return result == QDialog::Accepted;
+	QAbstractButton *const by = box->clickedButton();
+	if (!by) return false;
+	const QMessageBox::ButtonRole role = box->buttonRole(by);
+	return role == QMessageBox::AcceptRole || role == QMessageBox::YesRole
+	    || role == QMessageBox::DestructiveRole;
+}
+
+void InputRouter::unused_escape() {
+	bool at_once = s_exits_at_once;
+	const QByteArray asked = qgetenv("QTTY_ESCAPE").toLower();
+	if (asked == "off") return;
+	if (asked == "ask" || asked == "quit") at_once = asked == "quit";
+	else if (!asked.isEmpty())
+		qCWarning(lc_input, "QTTY_ESCAPE is \"%s\", which is none of ask,"
+		          " quit and off, and is ignored", asked.constData());
+	if (at_once) {
+		qCDebug(lc_input, "an Escape nothing took leaves the program");
+		leave_program();
+		return;
+	}
+	QDialog *const dialog = exit_dialog();
+	if (!dialog || dialog->isVisible()) return;
+	QObject::connect(dialog, &QDialog::finished, this,
+	                 [this, dialog](int result) {
+		QObject::disconnect(dialog, &QDialog::finished, this, nullptr);
+		// Once it is gone, so that a window asking about unsaved changes
+		// asks over itself.
+		if (said_yes(dialog, result))
+			QTimer::singleShot(0, this, [this] { leave_program(); });
+	});
+	if (!s_exit_opens_on) {
+		const auto all = dialog->findChildren<QPushButton *>();
+		for (QPushButton *b : all)
+			if (b->isDefault()) s_exit_opens_on = b;
+	}
+	dialog->setModal(true);
+	dialog->show();
+	// Kept between uses, so it would open on the button it was left by: Qt
+	// makes the one with the focus the default, and that is remembered from
+	// before it had one.
+	if (s_exit_opens_on) s_exit_opens_on->setFocus();
+	set_focus_widget(dialog->focusWidget());        // which is what draws it
+	qCDebug(lc_input, "an Escape nothing took asks whether to leave the program");
 }
 
 // SGR 1006 reports the button in the low two bits and the backend hands it on
@@ -3660,7 +3798,16 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 	// (section 5.5 routing order).
 	const Qt::KeyboardModifiers mods = qt_modifiers(m.ctrl, m.alt, m.shift);
 	QWidget *top = nullptr;
-	const auto ps = popups();
+	// Nothing held and nothing pressed: the pointer passing over.
+	const bool bare = m.motion && !m.button && !m.press && !m.release
+	               && !m.wheel && !m.wheel_x && grab_.isNull() && !drag_active();
+	if (!bare) end_rest();
+	// Not Qt's own tool tip, which the pointer reaches through: it is a label
+	// about what is under it, and would else take the pointer from that.
+	auto ps = popups();
+	ps.erase(std::remove_if(ps.begin(), ps.end(), [](const QWidget *w) {
+		return w->inherits("QTipLabel");
+	}), ps.end());
 	for (auto it = ps.rbegin(); it != ps.rend(); ++it)
 		if ((*it)->geometry().contains(px)) { top = *it; break; }
 	if (!top && !ps.isEmpty() && grab_.isNull()) {
@@ -3701,6 +3848,8 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 				if (QWidget *w = it->data()) w->close();
 			QCoreApplication::processEvents();
 			if (frame_requested) frame_requested();
+		} else if (bare) {
+			rest_on(nullptr, QPoint(), px);
 		}
 		return;
 	}
@@ -3732,7 +3881,10 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 			// modal that was there to block it. Dropped, not redirected: a
 			// click on the blocked window means nothing, and delivering it to
 			// the dialog instead would invent a press the user never made.
-			if (!modal->geometry().contains(px)) return;
+			if (!modal->geometry().contains(px)) {
+				if (bare) rest_on(nullptr, QPoint(), px);
+				return;
+			}
 			top = modal;
 		} else {
 			top = win_.data();
@@ -3856,6 +4008,37 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 	// centre, so nothing moves -- which the fixture asserts rather than
 	// assumes.
 	pos.setX(text_x_for_cell(target, pos));
+
+	if (bare) {
+		// Within one cell nothing has moved.
+		if (m.cell == rest_cell_) return;
+		rest_cell_ = m.cell;
+		QElapsedTimer took;
+		took.start();
+		QPointer<QWidget> alive(target);
+		update_hover(target, pos);
+		if (alive) {
+			QMouseEvent ev(QEvent::MouseMove, QPointF(pos), QPointF(screen),
+			               Qt::NoButton, Qt::NoButton, mods);
+			QApplication::sendEvent(target, &ev);
+		}
+		rest_on(alive.data(), pos, screen);
+		QCoreApplication::processEvents();
+		// What it held up: this program's own time over it, or whatever is
+		// behind already, which more of the same would add to.
+		const int here = int(took.elapsed());
+		const int cost = qMax(here, lag_ms ? lag_ms() : 0);
+		if (motion_on_ && hover_cost_->cost(cost, hover_clock_.elapsed())) {
+			qCInfo(lc_input, "following the pointer held the program up by %d"
+			       " ms (%d of them its own), so highlights and tool tips are"
+			       " off for %d s", cost, here, hover_cost_->wait_ms() / 1000);
+			motion_on_ = pointer_motion && pointer_motion(false);
+			update_hover(nullptr, QPoint());
+			rest_on(nullptr, QPoint(), px);
+			hover_again_.start(hover_cost_->wait_ms());
+		}
+		return;
+	}
 
 	if (m.wheel || m.wheel_x) {
 		// Up the parent chain until something takes it. Qt propagates an
@@ -4146,6 +4329,108 @@ void InputRouter::update_hover(QWidget *now, const QPoint &window_pos) {
 	hovered_ = arriving;
 }
 
+static HoverMark s_hover_mark;
+const HoverMark &hover_mark() { return s_hover_mark; }
+
+HoverMark hover_mark_at(QWidget *w, const QPoint &local) {
+	QPoint at = local;
+	for (; w; at = w->mapToParent(at), w = w->parentWidget()) {
+		if (qobject_cast<QMenu *>(w) || qobject_cast<QMenuBar *>(w)) return {};
+		if (auto *bar = qobject_cast<QTabBar *>(w)) {
+			const int i = bar->tabAt(at);
+			return i < 0 || !bar->isTabEnabled(i) ? HoverMark()
+			                                      : HoverMark{bar, bar->tabRect(i)};
+		}
+		auto *view = qobject_cast<QAbstractItemView *>(w->parentWidget());
+		if (auto *head = qobject_cast<QHeaderView *>(view)) {
+			const bool across = head->orientation() == Qt::Horizontal;
+			const int i = head->logicalIndexAt(at);
+			if (i < 0 || !head->sectionsClickable()) return {};
+			const int from = head->sectionViewportPosition(i),
+			          size = head->sectionSize(i);
+			return {w, across ? QRect(from, 0, size, w->height())
+			                  : QRect(0, from, w->width(), size)};
+		}
+		if (view && view->viewport() == w) {
+			const QModelIndex i = view->indexAt(at);
+			if (!i.isValid() || !(i.flags() & Qt::ItemIsEnabled)
+			    || view->selectionMode() == QAbstractItemView::NoSelection)
+				return {};
+			QRect r = view->visualRect(i);
+			if (view->selectionBehavior() == QAbstractItemView::SelectRows) {
+				r.setLeft(0);
+				r.setRight(w->width() - 1);
+			}
+			return {w, r & w->rect()};
+		}
+		if (qobject_cast<QAbstractButton *>(w) || qobject_cast<QComboBox *>(w)
+		    || qobject_cast<QAbstractSlider *>(w)
+		    || qobject_cast<QSplitterHandle *>(w))
+			return {w, w->rect()};
+		if (w->isWindow()) return {};
+	}
+	return {};
+}
+
+void InputRouter::rest_on(QWidget *target, const QPoint &pos,
+                          const QPoint &screen) {
+	if (!target) {
+		update_hover(nullptr, QPoint());
+		rest_cell_ = QPoint(-1, -1);
+	}
+	const HoverMark now = hover_mark_at(target, pos);
+	if (!(now == s_hover_mark)) {
+		s_hover_mark = now;
+		if (frame_requested) frame_requested();
+	}
+	// QApplication raises the event for a tool tip itself, over an ACTIVE
+	// window, and no window here ever is one.
+	tip_for_ = target;
+	tip_pos_ = pos;
+	tip_screen_ = screen;
+	if (target)
+		tip_wait_.start(target->style()->styleHint(
+		    QStyle::SH_ToolTip_WakeUpDelay, nullptr, target));
+	else
+		tip_wait_.stop();
+}
+
+void InputRouter::end_rest() {
+	tip_wait_.stop();
+	if (tip_for_ && QToolTip::isVisible()) {
+		QToolTip::hideText();
+		// Which only starts a timer, and what is under it is wanted now.
+		const auto up = popups();
+		for (QWidget *w : up)
+			if (w->inherits("QTipLabel")) w->hide();
+	}
+	tip_for_ = nullptr;
+	rest_cell_ = QPoint(-1, -1);
+	if (s_hover_mark.widget) {
+		s_hover_mark = {};
+		if (frame_requested) frame_requested();
+	}
+}
+
+void InputRouter::start_hover() {
+	const QByteArray asked = qgetenv("QTTY_HOVER").toLower();
+	const bool want = s_hover && asked != "off" && asked != "0";
+	if (want == motion_on_ || !pointer_motion || !hover_cost_->up()) return;
+	motion_on_ = pointer_motion(want) && want;
+	qCDebug(lc_input, "%s", motion_on_
+	        ? "the terminal reports the pointer's moves, for highlights and"
+	          " tool tips" : "the pointer's moves are not followed");
+	if (!motion_on_) {
+		update_hover(nullptr, QPoint());
+		end_rest();
+	}
+}
+
+void set_hover(bool on) {
+	s_hover = on;
+	for (InputRouter *r : std::as_const(s_live_routers)) r->start_hover();
+}
+
 void InputRouter::on_paste(const QString &text) {
 	QWidget *target = key_target();
 	if (!target) return;                        // see on_key(), above
@@ -4255,7 +4540,11 @@ void InputRouter::on_focus_change(bool focused) {
 	if (frame_requested) frame_requested();
 	// A key held while the user switches terminal window is released
 	// there, out of this terminal's sight.
-	if (!focused) release_held();
+	if (!focused) {
+		release_held();
+		update_hover(nullptr, QPoint());
+		end_rest();
+	}
 }
 
 // The terminal has gone. Not routed, not matched against the quit keys and

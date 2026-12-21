@@ -327,6 +327,16 @@ public:
 	//
 	// Not pure, and false by default, for the reason bell() is not pure.
 	virtual bool set_key_releases(bool) { return false; }
+
+	// Ask the terminal to report the pointer moving with no button held, or to
+	// stop, and answer whether it will. Not pure, by bell()'s argument.
+	virtual bool set_pointer_motion(bool) { return false; }
+
+	// How far the terminal is behind what it has been sent, in milliseconds
+	// over what its answers usually take; 0 while it keeps up, and for a
+	// backend that cannot tell. A frame sent now would only wait behind the
+	// others, so the scheduler holds it. Not pure, by the same argument.
+	virtual int behind_ms() const { return 0; }
 };
 
 // The MIME type a mirrored terminal paste carries, and it exists so that a

@@ -1434,8 +1434,8 @@ check = "and the strip does not name a window the terminal cannot draw"
 # focusChanged and no FocusIn in a window that never activates. 8.119.
 name = "who has focus is waited for rather than re-read"
 file = "src/runtime/compositor.cpp"
-find = "\tif (base->focusWidget() != focusWidget()) set_focus_widget(base->focusWidget());"
-into = "\tif (false) set_focus_widget(base->focusWidget());"
+find = "\t} else if (base->focusWidget() != focusWidget()) {"
+into = "\t} else if (false) {"
 count = 1
 check = "composing a frame re-reads who has focus"
 
@@ -2983,8 +2983,8 @@ check = "the same event script leaves the same model state in both builds"
 # closeEvent that refuses is never asked and unsaved work goes. 8.227.
 name = "a quit key does not ask the window"
 file = "src/runtime/input_router.cpp"
-find = "\t\t\tif (win_ && !win_->close()) return;"
-into = "\t\t\tif (false) return;"
+find = "\tif (win_ && !win_->close()) return;"
+into = "\tif (false) return;"
 count = 1
 check = "a quit key asks the window to close, takes no for an answer"
 
@@ -8270,8 +8270,8 @@ check = "while a handover ends the grab, the release that would have cleared it 
 # widget has not changed, so only a motion onto a DIFFERENT one would. 8.524.
 name = "a handover leaves the hover set"
 file = "src/runtime/input_router.cpp"
-find = "\tupdate_hover(nullptr, QPoint());\n"
-into = ""
+find = "\tupdate_hover(nullptr, QPoint());\n\t// And the double-click window"
+into = "\t// And the double-click window"
 count = 1
 check = "and it ends the hover, the widget being owed a Leave that no later motion would send"
 
@@ -10578,8 +10578,8 @@ check = "focusing a widget that asks for releases asks the backend for them, onc
 [[sabotage]]
 name = "key releases: a terminal focus loss leaves keys held"
 file = "src/runtime/input_router.cpp"
-find = "\tif (!focused) release_held();"
-into = "\tif (false) release_held();"
+find = "\tif (!focused) {\n\t\trelease_held();\n"
+into = "\tif (!focused) {\n"
 count = 1
 check = "a key held while the terminal loses focus is released, the real release being out of the terminal's sight"
 
@@ -12099,3 +12099,140 @@ find = "\t\t\t    || qstrcmp(what, \"QVideoWidget\") == 0) {"
 into = "\t\t\t    || false) {"
 count = 1
 check = "a video widget with a frame to give is that frame"
+
+# Marks, the pointer and Escape: 8.856 to 8.858.
+[[sabotage]]
+name = "a small round shape is a block of ground"
+file = "src/render/cell_paint.cpp"
+find = "\tif (round && (full ||"
+into = "\tif (false && (full ||"
+count = 1
+check = "a status lamp is a dot in its own colour, and a caret is not one"
+
+[[sabotage]]
+name = "a bullet touches its words"
+file = "src/render/cell_paint.cpp"
+find = "\t\tif (to < 0) continue;\n"
+into = "\t\tcontinue;\n"
+count = 1
+check = "an HTML list has a bullet beside each item and nothing left under the list"
+
+[[sabotage]]
+name = "a square bullet is a block"
+file = "src/render/cell_paint.cpp"
+find = "\tif (mark_glyph(rn, Mark::Square, clip)) return;\n"
+into = ""
+count = 1
+check = "and a ring or a square where the list asks for those"
+
+[[sabotage]]
+name = "a warning is four blurred pixels"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\tif (mode_ < Capabilities::Sixel && severity_mark(composed, ci))"
+into = "\t\t\tif (false && severity_mark(composed, ci))"
+count = 1
+check = "a warning's icon is a character where there are no pictures"
+
+[[sabotage]]
+name = "nothing lights up under the pointer"
+file = "src/runtime/compositor.cpp"
+find = "\t\tapply_hover(*w, out, at);\n"
+into = ""
+count = 1
+check = "a button under the pointer lights up, and its text stays"
+
+[[sabotage]]
+name = "a disabled button lights up"
+file = "src/runtime/compositor.cpp"
+find = "!w->isVisible() || !w->isEnabled()) return;"
+into = "!w->isVisible()) return;"
+count = 1
+check = "one that is disabled does not, and the last one goes out"
+
+[[sabotage]]
+name = "a tool tip takes the pointer from what is under it"
+file = "src/runtime/input_router.cpp"
+find = "\t\treturn w->inherits(\"QTipLabel\");\n\t}), ps.end());"
+into = "\t\treturn false;\n\t}), ps.end());"
+count = 1
+check = "the pointer goes through a tool tip to what is under it, and with a press the tip is gone"
+
+[[sabotage]]
+name = "no tool tip is asked for"
+file = "src/runtime/input_router.cpp"
+find = "\t\tQApplication::sendEvent(tip_for_, &help);\n"
+into = ""
+count = 1
+check = "and resting there raises its tool tip, which is a layer on the screen"
+
+[[sabotage]]
+name = "the pointer is followed however far behind things are"
+file = "src/runtime/input_router.cpp"
+find = "\t\tconst int cost = qMax(here, lag_ms ? lag_ms() : 0);"
+into = "\t\tconst int cost = here * 0;"
+count = 1
+check = "with the terminal behind, the pointer's moves are no longer asked for and the highlight goes"
+
+[[sabotage]]
+name = "a frame is sent to a terminal that is behind"
+file = "src/runtime/compositor.cpp"
+find = "behind > 0) {"
+into = "behind > 99999) {"
+count = 1
+check = "no frame is sent to a terminal that is behind, and they go on when it has caught up"
+
+[[sabotage]]
+name = "every move of the pointer is delivered"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\tif (m.motion && !m.button) moved_to_ = m;\n\t\telse                       sink_->on_mouse(m);"
+into = "\t\tsink_->on_mouse(m);"
+count = 1
+check = "of moves that arrive together the last is delivered, and before the press that follows it"
+
+[[sabotage]]
+name = "a terminal is never behind"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\treturn int(over);"
+into = "\treturn 0;"
+count = 1
+check = "a terminal that has not answered long after it usually does is behind, until it answers, and the answer is no key"
+
+[[sabotage]]
+name = "the pointer's moves are left on at the end"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\"\\033[?1003l\\033[?1002l\\033[?1006l"
+into = "\"\\033[?1002l\\033[?1006l"
+count = 1
+check = "the pointer's moves are asked for and given up again, with presses still reported, and not left on"
+
+[[sabotage]]
+name = "Escape asks though something took it"
+file = "src/runtime/input_router.cpp"
+find = "\t\tif (bare_escape && !key_taken_ && !popup"
+into = "\t\tif (bare_escape && !popup"
+count = 1
+check = "an Escape something took asks nothing"
+
+[[sabotage]]
+name = "the exit dialog opens on the button it was left by"
+file = "src/runtime/input_router.cpp"
+find = "\tif (s_exit_opens_on) s_exit_opens_on->setFocus();\n"
+into = ""
+count = 1
+check = "the arrows go between Exit and Cancel, Enter takes the one they are on, and it opens on Exit each time"
+
+[[sabotage]]
+name = "a frame takes the focus off a shown dialog"
+file = "src/runtime/compositor.cpp"
+find = "\tif (keys && keys != base && keys->isModal()) {"
+into = "\tif (false) {"
+count = 1
+check = "Escape in a text field brings it up, and Enter closes the window"
+
+[[sabotage]]
+name = "a deleted exit dialog is made again"
+file = "src/runtime/input_router.cpp"
+find = "\tif (s_exit_dialog_settled || !qApp) return s_exit_dialog;"
+into = "\tif (s_exit_dialog || !qApp) return s_exit_dialog;"
+count = 1
+check = "and deleting it removes it, as it does for Qt's own"

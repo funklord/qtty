@@ -181,6 +181,10 @@ int main(int argc, char **argv) {
 	Qtty::setup(app);
 	// The suites put pipes on standard output and read what is written there.
 	Qtty::let_terminal_go();
+	// Escapes nothing takes are pressed throughout, about other things than
+	// leaving; the exit dialog would then hold the keys of the checks after.
+	// Its own block in suite_router takes this off.
+	qputenv("QTTY_ESCAPE", "off");
 
 	// THE KEYBOARD CONVENTIONS ARE OFF, OBSERVED WHERE AN APPLICATION SEES
 	// THEM: after setup() and before any fixture has run. suite_router

@@ -256,9 +256,8 @@ Color CellTheme::background(QPalette::ColorRole r) const {
 		// Writing the collision test here anyway would be a condition that
 		// cannot be false, which is worse than none.
 		//
-		// Nothing sends a QEvent::ToolTip (section 7), so what reaches this
-		// today is a fill in the tooltip colour, matched by role_of() the
-		// same way the alternate ground is.
+		// What reaches this is a fill in the tooltip colour, matched by
+		// role_of() the same way the alternate ground is.
 		c = named_ground(tool_tip_base, window);
 		break;
 

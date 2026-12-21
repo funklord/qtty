@@ -178,6 +178,7 @@ public:
 	void set_event_sink(ITerminalEventSink *s) override {
 		sink_ = s;
 		while (!pending_.isEmpty()) { if (!decode_one()) break; }
+		deliver_move();
 		// Type-ahead can be a bare Escape too, and until the sink existed
 		// there was nobody to deliver it to. Without this the one key a user
 		// presses to back out of a program that is still starting is the one
@@ -203,6 +204,8 @@ public:
 	// which mirrors present()'s own tier guards rather than restating them.
 	int deferred_ms() const override;
 	bool set_key_releases(bool on) override;
+	bool set_pointer_motion(bool on) override;
+	int behind_ms() const override;
 
 	// IGraphicsOutput (section 5.7): pixel tiers for capable terminals.
 	void present_pixels(const QImage &frame, const QRegion &cell_region) override;
@@ -260,6 +263,27 @@ public:
 	int cached_images() const { return image_bytes_.size(); }
 
 private:
+	// HOW FAR BEHIND THE TERMINAL IS, by asking: a frame ends in DSR (CSI 5 n),
+	// which every terminal answers once it has got that far. One question at a
+	// time, at most ten a second, and only of a terminal that answered the
+	// startup query. What an answer usually takes is the link's own distance
+	// and not a queue, so it is taken off: usual_ms_ is the quickest seen,
+	// drifting up slowly in case the route itself has changed.
+	void ask_if_there(QByteArray &out);
+	void take_there_answer();
+	void learn_usual();
+	qint64 read_at_ = 0;                  // when input was last read
+	qint64 caps_asked_ = -1;              // when the startup query went out
+	void drain_there_answer();
+	static constexpr int kAskEveryMs = 100, kBehindMs = 100, kLostMs = 2000;
+	bool there_asked_ = false, there_answers_ = false;
+	int there_unanswered_ = 0;            // in a row, past kLostMs
+	qint64 there_since_ = -kAskEveryMs;
+	int usual_ms_ = -1;                   // nothing has been answered yet
+	// The pointer's last move, held while more input is waiting: only where it
+	// has come to is worth anybody's time.
+	std::optional<MouseEvent> moved_to_;
+	void deliver_move();
 	void read_input();
 	// The pending-Escape window (section 5.1). arm_ starts it only when
 	// pending_ holds exactly one ESC and nothing else; flush_ delivers the

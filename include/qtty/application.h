@@ -14,6 +14,7 @@
 #include "backend.h"
 
 class QApplication;
+class QDialog;
 
 namespace Qtty {
 
@@ -394,6 +395,37 @@ void set_font(const QString &family, int pixel_size);
 // its own seam, on_terminal_lost(), which nothing routes and no quit key
 // can take away.
 void set_quit_keys(const QVector<KeyEvent> &keys);
+
+// The dialog Escape brings up when nothing has a use for the key: no menu or
+// dialog is open, and neither a shortcut nor the focused widget nor anything
+// it is in took it. A Qt program has no way out of its own that a terminal
+// shows, its window's close box not being there, and Ctrl+C is copy where a
+// caret is. It has two buttons, Exit and Cancel, Exit focused: Enter leaves,
+// the arrows go between them, and Escape again, or Cancel, goes back.
+//
+// Made when first asked for, and used as Qt's own such objects are
+// (QMdiSubWindow::systemMenu()): change the one returned, whose object name is
+// "qtty_exit_dialog"; or set another, which qtty then owns and which exits by
+// being accepted; or remove it, by setting nullptr or by deleting it, and
+// Escape does nothing. exit_dialog() is null once it is removed.
+//
+// What leaves is the window's own close(), so a program that asks about
+// unsaved changes still asks. An Escape listed in set_quit_keys() is a quit
+// key, and is matched before any widget sees it.
+QDialog *exit_dialog();
+void set_exit_dialog(QDialog *dialog);
+
+// That Escape closes the window straight away, asking nothing. Off by default.
+//
+// QTTY_ESCAPE is the user's choice, and wins over the program's: `quit` is
+// this, `ask` is the dialog where the program has one, and `off` is neither.
+void set_escape_exits_at_once(bool on);
+
+// Whether controls light up under the pointer and tool tips pop, which needs
+// the terminal to report the pointer's every move. On by default, and it
+// stands down by itself, for a while, whenever the link or the program cannot
+// keep up. QTTY_HOVER=off is the user's no and wins over this.
+void set_hover(bool on);
 
 // How long a burst of damage is coalesced before a frame goes out, in
 // milliseconds, for an application that uses exec() and never sees a

@@ -1,5 +1,6 @@
 // src/render/cell_paint.cpp -- CellPaintDevice / CellPaintEngine (section 5.4).
 #include "qtty/paint.h"
+#include <QtMath>
 #include <QLoggingCategory>
 #include "qtty/application.h"
 #include "qtty/raster_widget.h"
@@ -1090,6 +1091,26 @@ static void settle_inks(CellBuffer &buf) {
 
 void CellPaintDevice::settle_placements() {
 	settle_rules();
+	// Qt leaves half a cell between a list's bullet and its words, which is
+	// none here: the two touch. It stands in the blank cell on its other side.
+	for (const QPoint &m : std::as_const(marks_)) {
+		const auto letter = [&](int x) {
+			return x >= 0 && x < buf_.cols() && !buf_.at(x, m.y()).ch.isEmpty()
+			    && buf_.at(x, m.y()).ch.at(0).isLetterOrNumber();
+		};
+		const auto blank = [&](int x) {
+			return x >= 0 && x < buf_.cols() && buf_.writable(x, m.y())
+			    && buf_.at(x, m.y()).ch == QLatin1String(" ");
+		};
+		const int to = letter(m.x() + 1) && blank(m.x() - 1) ? m.x() - 1
+		             : letter(m.x() - 1) && blank(m.x() + 1) ? m.x() + 1 : -1;
+		if (to < 0) continue;
+		Cell &from = buf_.at(m.x(), m.y()), &there = buf_.at(to, m.y());
+		std::swap(from.ch, there.ch);
+		std::swap(from.fg, there.fg);
+		std::swap(from.attrs, there.attrs);
+	}
+	marks_.clear();
 	settle_inks(buf_);
 	const QString blank = QStringLiteral(" ");
 	// From the last, so that a picture cut into several moves only those
@@ -1896,6 +1917,15 @@ void CellPaintEngine::drawPath(const QPainterPath &path) {
 	const std::optional<QRect> clip = clip_cells();
 	if (clip && clip->isEmpty()) return;
 	const QPointF origin(dev_->origin);
+	// ROUND AND SMALLER THAN A CELL is a dot: a list's bullet, a status lamp.
+	// The brush says whether it is full or a ring.
+	bool round = false;
+	for (int i = 0; i < path.elementCount() && !round; ++i)
+		round = path.elementAt(i).type == QPainterPath::CurveToElement;
+	const bool full = brush_.style() != Qt::NoBrush;
+	if (round && (full || pen_.style() != Qt::NoPen)
+	    && mark_glyph(path.boundingRect(), full ? Mark::Dot : Mark::Ring, clip))
+		return;
 	if (brush_.style() != Qt::NoBrush) {
 		// A path too thin to cover a cell centre is what fill_rectf()'s thin
 		// branch exists for -- a caret, a rule, a hairline -- and the scanline
@@ -2299,6 +2329,53 @@ static std::optional<QRgb> terminal_ground() {
 	return can.background.rgb();
 }
 
+// A shape that fits inside a cell both ways, drawn as the character that looks
+// like it (project.md 8.856). Its ground is a whole cell, so filled as one an
+// HTML list's bullet was a block, or on a dark ground nothing. The character
+// and not a picture where the terminal has those too: it is in the terminal's
+// own font beside the text it belongs to, and is copied with it.
+//
+// False, with nothing drawn, for what is no such mark, for a cell that has
+// something in it already, and in a plot, whose marks are dots.
+bool CellPaintEngine::mark_glyph(const QRectF &r, Mark kind,
+                                 const std::optional<QRect> &clip) {
+	if (fine_fills_ || comp_ == QPainter::CompositionMode_Clear) return false;
+	const QRectF m = xf_.mapRect(r.normalized()).translated(dev_->origin);
+	const double cw = GridMetrics::cw(), ch = GridMetrics::ch();
+	const double least = qMin(m.width(), m.height()),
+	             most = qMax(m.width(), m.height());
+	// Three pixels at least, a colour dialog's swatches being two; and as wide
+	// as it is tall, or nearly, since a dash is not a dot.
+	if (least < 3 || most > 1.5 * least || m.width() > cw || m.height() >= ch)
+		return false;
+	const QColor drawn = kind == Mark::Ring ? pen_.color() : brush_colour(brush_);
+	const int alpha = qBound(0, int(drawn.alpha() * opacity_ + 0.5), 255);
+	if (alpha == 0) return false;
+	const QPoint at(qFloor(m.center().x() / cw), qFloor(m.center().y() / ch));
+	CellBuffer &b = dev_->buffer();
+	if (at.x() < 0 || at.y() < 0 || at.x() >= b.cols() || at.y() >= b.rows())
+		return true;
+	if (clip && !clip->contains(at)) return true;
+	Cell &cell = b.at(at.x(), at.y());
+	if (cell.ch != QLatin1String(" ")) return false;
+	// A surface's colour is a hole punched in something, not a mark.
+	if (role_of(drawn.rgba(), {QPalette::Window, QPalette::Base,
+	                           QPalette::Button, QPalette::AlternateBase})
+	    != QPalette::NoRole)
+		return false;
+	const bool large = m.width() >= 0.75 * cw;
+	const QString glyph =
+	    kind == Mark::Square ? (large ? QStringLiteral("■") : QStringLiteral("▪"))
+	    : kind == Mark::Ring ? (large ? QStringLiteral("○") : QStringLiteral("◦"))
+	                         : (large ? QStringLiteral("●") : QStringLiteral("•"));
+	const TextStyle style = text_style_for(drawn.rgba());
+	const Color bg = cell.bg;
+	b.set_glyph(at.x(), at.y(), glyph);
+	b.at(at.x(), at.y()).fg = ink_over(style.color, alpha, bg);
+	dev_->marked(at);
+	return true;
+}
+
 // A rect covering less than half a cell in either direction: a caret, a rule,
 // a hairline. to_cells() cannot represent it, since it rounds every extent up
 // to at least one whole cell.
@@ -2676,6 +2753,7 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 		return;
 	}
 	if (!thin) { dev_->buffer().fill(c, f.cell); return; }
+	if (mark_glyph(rn, Mark::Square, clip)) return;
 	for (int y = c.top(); y <= c.bottom(); ++y)
 		for (int x = c.left(); x <= c.right(); ++x) {
 			Cell &cell = dev_->buffer().at(x, y);

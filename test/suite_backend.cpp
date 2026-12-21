@@ -8135,6 +8135,123 @@ int suite_backend() {
 		}
 	}
 
+	// How far behind the terminal is (8.857): a frame ends in a status request
+	// where the terminal answers at all, and one still unanswered long after
+	// the usual says so. The same pty tells of the pointer's moves.
+	{
+		int pm = -1, ps = -1;
+		if (::openpty(&pm, &ps, nullptr, nullptr, nullptr) != 0) {
+			printf("FAIL: no pty for the congestion check\n");
+			++fails;
+		} else {
+			::fcntl(pm, F_SETFL, O_NONBLOCK);
+			const int p_in = ::dup(0), p_out = ::dup(1);
+			const auto say = [&](const char *bytes) {
+				const ssize_t n = ::write(pm, bytes, strlen(bytes));
+				(void)n;
+			};
+			const auto turn = [] {
+				for (int i = 0; i < 10; ++i)
+					QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+			};
+			const auto hear = [&] {
+				QByteArray got;
+				char buf[8192];
+				for (ssize_t n; (n = ::read(pm, buf, sizeof buf)) > 0; )
+					got.append(buf, int(n));
+				return got;
+			};
+			bool first = false, at_once = false, late = false, caught_up = false,
+			     keyless = false, severe = false;
+			int moves = -1, order = -1;
+			QByteArray on, off, left;
+			{
+				say("\033[?62;22c");
+				fflush(stdout);
+				::dup2(ps, 0);
+				::dup2(ps, 1);
+				AnsiBackend pb;
+				Recorder rec;
+				pb.set_event_sink(&rec);
+				CellBuffer f(20, 6);
+				const auto draw = [&](const char *text) {
+					f.text(0, 0, QString::fromLatin1(text));
+					hear();
+					pb.present(f, QRegion());
+					return hear();
+				};
+				first = draw("one").endsWith("\033[5n");
+				QThread::msleep(200);
+				first = first && pb.behind_ms() == 0;    // it may never answer
+				say("\033[0n");
+				turn();
+				QThread::msleep(120);
+				draw("two");
+				at_once = pb.behind_ms() == 0;
+				QThread::msleep(300);
+				late = pb.behind_ms() > 0;
+				// Moves waiting to be read are not the answer.
+				say("\033[<35;7;1M");
+				turn();
+				say("\033[<35;8;1M");
+				late = late && pb.behind_ms() > 0;
+				turn();
+				say("\033[0n");
+				turn();
+				caught_up = pb.behind_ms() == 0;
+				keyless = rec.keys.isEmpty();
+				pb.set_pointer_motion(true);
+				on = hear();
+				rec.mice.clear();
+				say("\033[<35;2;1M\033[<35;3;1M\033[<35;4;1M");
+				turn();
+				moves = int(rec.mice.size());
+				rec.mice.clear();
+				say("\033[<35;5;1M\033[<0;5;1M\033[<0;5;1m");
+				turn();
+				order = rec.mice.size() == 3 && rec.mice[0].motion
+				     && rec.mice[1].press && rec.mice[2].release;
+				pb.set_pointer_motion(false);
+				off = hear();
+				QMessageBox mb(QMessageBox::Warning, QString(),
+				               QStringLiteral("text"));
+				CellImage ci;
+				ci.cell_rect = QRect(0, 2, 4, 2);
+				ci.pixmap = mb.style()->standardIcon(
+				    QStyle::SP_MessageBoxWarning, nullptr, &mb).pixmap(38, 38);
+				ci.key = quint64(ci.pixmap.cacheKey());
+				f.images = {ci};
+				const QByteArray shown = draw("");
+				severe = shown.contains("[!]") && !shown.contains("\xe2\x96\x80");
+				pb.set_pointer_motion(true);
+				hear();
+				pb.suspend();
+				left = hear();
+				pb.set_pointer_motion(false);
+			}
+			hear();
+			fflush(stdout);
+			::dup2(p_out, 1);
+			::dup2(p_in, 0);
+			::close(p_in);
+			::close(p_out);
+			::close(pm);
+			::close(ps);
+			CHECK(first && at_once && late && caught_up && keyless,
+			      "a terminal that has not answered long after it usually does"
+			      " is behind, until it answers, and the answer is no key");
+			CHECK(on == "\033[?1003h" && off == "\033[?1003l\033[?1002h"
+			      && left.contains("\033[?1003l"),
+			      "the pointer's moves are asked for and given up again, with"
+			      " presses still reported, and not left on");
+			CHECK(moves == 1 && order == 1,
+			      "of moves that arrive together the last is delivered, and"
+			      " before the press that follows it");
+			CHECK(severe, "a warning's icon is a character where there are no"
+			      " pictures");
+		}
+	}
+
 	// Pacing by the answers (8.813): a terminal that answered the graphics
 	// query answers each picture once it has it, so pictures go out without
 	// q=2, and while two are unanswered a new one is held -- the last one at
@@ -9845,6 +9962,8 @@ int suite_exec() {
 					const int rc = ::ftruncate(sink, 0);
 					(void)rc;
 					::lseek(sink, 0, SEEK_SET);
+					// Asked by the clock and not by the frame (8.857).
+					got.replace("\033[5n", "");
 					return got;
 				};
 				// Every DCS payload in a frame, so that two placements in ONE
@@ -10241,6 +10360,8 @@ int suite_exec() {
 					const int rc = ::ftruncate(sink, 0);
 					(void)rc;
 					::lseek(sink, 0, SEEK_SET);
+					// Asked by the clock and not by the frame (8.857).
+					got.replace("\033[5n", "");
 					return got;
 				};
 				// The CONTROL DATA of every APC graphics command in a

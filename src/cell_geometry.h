@@ -152,9 +152,8 @@ inline QPalette::ColorRole role_of(QRgb c,
 // sat it would be shadowed by them or shadow them, and the second is the
 // expensive direction: every body glyph in the program would take the
 // tooltip's authored 0, black ink on a terminal whose ground is black.
-// Section 7 records separately that no QEvent::ToolTip is ever sent, so
-// nothing paints in the role today either; that is a second reason, and the
-// exclusion would stand if tooltips started popping tomorrow.
+// Tool tips pop since 8.857, and their text is dark on their ground all the
+// same: settle_inks() sees to ink on any coloured one.
 //
 // ACCENT IS HERE AND IN NEITHER SURFACE LIST. The table authors 12 for it,
 // an ink index chosen so an accented widget inside a selection stays

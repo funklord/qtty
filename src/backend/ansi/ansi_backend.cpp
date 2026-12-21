@@ -25,6 +25,9 @@
 #include <csignal>
 #include "qtty/application.h"
 #include <fcntl.h>
+#include <poll.h>
+#include <QStyle>
+#include "../../standard_icons.h"
 #include <cstdio>
 #include <cstring>
 #include <cerrno>
@@ -200,6 +203,12 @@ static bool g_kbd_wanted = false;
 // from an unshifted one. Set on qtty's own entry of the terminal's stack
 // with CSI = <flags> ; 1 u, so the pop on the way out takes it with it.
 static volatile sig_atomic_t g_kbd_releases = 0;
+
+// Every move of the pointer, asked for on top of 1002. The two are one setting
+// in xterm, so that turning 1003 off turns the mouse off: 1002 goes on again.
+static volatile sig_atomic_t g_motion_wanted = 0;
+static const char kMotionOn[] = "\033[?1003h";
+static const char kMotionOff[] = "\033[?1003l\033[?1002h";
 static const char kKbdReleasesOn[] = "\033[=31;1u";
 static const char kKbdReleasesOff[] = "\033[=1;1u";
 
@@ -312,7 +321,9 @@ AnsiBackend::AnsiBackend() {
 			const int v = ::atoi(env);
 			if (v > 0 && v <= 60000) wait_ms = v;
 		}
+		caps_asked_ = clock_.elapsed();
 		caps_ = collect_caps(0, g_out, wait_ms, nullptr, &pending_);
+		learn_usual();
 		// Inside a multiplexer, ask again when the first attempt was met
 		// with silence. Measured in kitty: three probes in one process
 		// inside tmux answer 0, 1, 1 -- the first gets nothing at all and
@@ -828,7 +839,7 @@ const char kEnter[] = "\033[?1049h\033[?25l\033[?1006h\033[?1002h"
 // the three reporting modes beside it: a terminal without the mode consumes
 // the reset, which is the argument `0 q` and the title pop already make.
 const char kLeave[] = "\033[?2026l\033[8h\033[23;2t\033[?1004l\033[?2004l"
-                      "\033[?1002l\033[?1006l\033[0m\033[?1049l"
+                      "\033[?1003l\033[?1002l\033[?1006l\033[0m\033[?1049l"
                       "\033[?25h\033[0 q";
 
 struct Restore {
@@ -916,6 +927,10 @@ void enter_terminal() {
 	if (g_restore.tty) {
 		const ssize_t n = ::write(g_out, kEnter, sizeof(kEnter) - 1);
 		(void)n;
+		if (g_motion_wanted) {
+			const ssize_t m = ::write(g_out, kMotionOn, sizeof(kMotionOn) - 1);
+			(void)m;
+		}
 		// And the keyboard flags again, because a pop happened on the way
 		// out and a stop-and-continue goes through both. Without this a
 		// Ctrl+Z and an fg would silently take Ctrl+Shift+letter away for
@@ -1061,8 +1076,8 @@ void AnsiBackend::resume() {
 	//
 	//   1006  SGR mouse reporting -- coordinates as decimal parameters rather
 	//         than as bytes, so columns past 223 are expressible at all.
-	//   1002  report presses, releases and drags (not bare motion, which is a
-	//         packet per cell moved over an ssh link nobody is reading).
+	//   1002  report presses, releases and drags. Bare motion, 1003, is a
+	//         packet per cell moved, and is set_pointer_motion()'s.
 	//   2004  bracketed paste, so a paste arrives as text rather than as a
 	//         burst of keystrokes that autorepeat handling cannot tell from
 	//         typing.
@@ -1070,6 +1085,7 @@ void AnsiBackend::resume() {
 	//         terminal window or tab. Qtty::terminal_focused() is where it
 	//         ends up, and the focus mark is what it decides.
 	if (tty_out_) write_out(kEnter);
+	if (tty_out_ && g_motion_wanted) write_out(kMotionOn);
 	// AND THE KITTY KEYBOARD PROTOCOL, pushed rather than set: CSI > <flags> u
 	// puts qtty's flags on the terminal's own stack and CSI < u pops them on
 	// the way out, so a program qtty shells out to -- an editor, a pager --
@@ -1317,6 +1333,7 @@ void AnsiBackend::resume() {
 
 void AnsiBackend::suspend() {
 	if (!active_) return;
+	drain_there_answer();
 	// The reporting modes go off before the alternate screen does, and they
 	// matter more than the screen restore: a terminal left in mouse mode
 	// writes an escape burst into the user's shell on every click, for the
@@ -1544,6 +1561,48 @@ static char plain_dot(char16_t braille) {
 	return top ? '\'' : bottom ? '.' : ' ';
 }
 
+// And for the round and square marks its fonts lack: the bullet, the full
+// block and the ring of code page 437 are in every one of them.
+static const char *plain_mark(char16_t u) {
+	switch (u) {
+	case 0x25e6: return "o";                            // a small ring
+	case 0x25aa: case 0x25ab: return "*";               // small squares
+	case 0x25cf: return "\xe2\x80\xa2";                 // a large dot: a bullet
+	default:     return nullptr;
+	}
+}
+
+// A MESSAGE BOX'S SEVERITY ICON WHERE NOTHING CAN SHOW A PICTURE (project.md
+// 8.856). Two rows of half blocks are four pixels by four, and a warning and
+// an error were the same smudge. The character each is known by, in brackets,
+// on the row the message begins on, in the colour the icon has. ASCII, so that
+// it is there in every font; and False for any other picture, which stays one.
+static bool severity_mark(CellBuffer &frame, const CellImage &ci) {
+	const char *mark = nullptr;
+	int ink = 7;
+	switch (standard_icon_of(ci.key)) {
+	case QStyle::SP_MessageBoxWarning:     mark = "[!]"; ink = 11; break;
+	case QStyle::SP_MessageBoxCritical:    mark = "[x]"; ink = 9;  break;
+	case QStyle::SP_MessageBoxInformation: mark = "[i]"; ink = 12; break;
+	case QStyle::SP_MessageBoxQuestion:    mark = "[?]"; ink = 12; break;
+	default: return false;
+	}
+	const QRect &r = ci.cell_rect;
+	if (r.width() < 3) return false;
+	const int x0 = r.left() + (r.width() - 3) / 2;
+	for (int i = 0; i < 3; ++i) {
+		const QPoint at(x0 + i, r.top());
+		if (at.x() < 0 || at.y() < 0 || at.x() >= frame.cols()
+		    || at.y() >= frame.rows() || (ci.has_clip && !ci.clip.contains(at)))
+			continue;
+		frame.set_glyph(at.x(), at.y(), QString(QLatin1Char(mark[i])));
+		Cell &c = frame.at(at.x(), at.y());
+		c.fg = Color::indexed(ink);
+		c.attrs |= Attr::Bold;
+	}
+	return true;
+}
+
 // A rectangle of `img`, in the pixels of the picture for_terminal() made of
 // it. kitty's placement selects its source out of the STORED picture, so
 // the two have to be converted by one ratio or the crop selects the wrong
@@ -1640,9 +1699,13 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 		// than of caps_ directly, so this reads the same record an
 		// application does. section 8.250.
 		const TerminalGround ground = TerminalGround::from(capabilities());
-		for (const CellImage &ci : frame.images)     // half-blocks (section 17.3)
+		for (const CellImage &ci : frame.images) {   // half-blocks (section 17.3)
+			// A picture that is only waiting to settle comes back as itself.
+			if (mode_ < Capabilities::Sixel && severity_mark(composed, ci))
+				continue;
 			compose_halfblocks(composed, ci.pixmap.toImage(), ci.cell_rect,
 			                   ground, ci.has_clip, ci.clip);
+		}
 	}
 
 	// The transmission goes out ahead of the frame: the virtual placement has
@@ -1703,6 +1766,8 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				out += safe_glyph(c.ch).toUtf8();
 			else if (plain_dots_ && u >= 0x2800 && u <= 0x28ff)
 				out += plain_dot(u);
+			else if (const char *plain = plain_dots_ ? plain_mark(u) : nullptr)
+				out += plain;
 			else
 				out += c.ch.toUtf8();
 			// REP (CSI n b, ECMA-48) for a run of cells identical to this
@@ -2212,6 +2277,7 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 		audio_at_stream_ = 0;
 	}
 	if (sync) out += "\033[?2026l";
+	ask_if_there(out);
 	write_out(out);
 	// Remembered only where nothing but the cells can change them. A sixel
 	// or iTerm2 picture is painted INTO the cells, so after one the next
@@ -2900,6 +2966,7 @@ void AnsiBackend::present_pixels(const QImage &frame, const QRegion &damage) {
 	default:
 		return;                                      // no pixel path
 	}
+	ask_if_there(out);
 	write_out(out);
 }
 
@@ -3120,6 +3187,7 @@ void AnsiBackend::read_input() {
 	if (escape_timer_) escape_timer_->stop();
 	char buf[256];
 	ssize_t n = ::read(0, buf, sizeof buf);
+	read_at_ = clock_.elapsed();
 	if (n <= 0) {                                     // EOF: say so, once
 		// Once, and the notifier is why. A pipe or a pty at EOF stays
 		// READABLE for ever, so this fires again on every turn of the event
@@ -3140,6 +3208,11 @@ void AnsiBackend::read_input() {
 	}
 	pending_.append(buf, n);
 	while (!pending_.isEmpty()) { if (!decode_one()) break; }
+	// More of the same waiting is read first, and only the last one counts.
+	int waiting = 0;
+	if (n < ssize_t(sizeof buf) || ::ioctl(0, FIONREAD, &waiting) != 0
+	    || waiting == 0)
+		deliver_move();
 	// And re-armed only if what is left is an ESC on its own.
 	arm_escape_timer();
 }
@@ -3447,6 +3520,92 @@ bool AnsiBackend::set_key_releases(bool on) {
 	return on;
 }
 
+bool AnsiBackend::set_pointer_motion(bool on) {
+	if (!tty_out_) return false;
+	if (bool(g_motion_wanted) != on) {
+		g_motion_wanted = on;
+		if (active_) write_out(on ? kMotionOn : kMotionOff);
+	}
+	return on;
+}
+
+int AnsiBackend::behind_ms() const {
+	// One that has never answered may be one that never will, and is not
+	// waited for: the screen would stand still for every question.
+	if (!there_asked_ || !there_answers_ || usual_ms_ < 0) return 0;
+	// The program may be what is slow, with the answer here and unread: with
+	// input waiting, what is known is that it had not come at the last read.
+	// Not "none", since a pointer that keeps moving always has input waiting,
+	// and is what this is most for.
+	struct pollfd in = {0, POLLIN, 0};
+	const qint64 as_of = ::poll(&in, 1, 0) > 0 ? read_at_ : clock_.elapsed();
+	const qint64 over = as_of - there_since_ - usual_ms_;
+	if (over < kBehindMs || over > kLostMs) return 0;
+	return int(over);
+}
+
+void AnsiBackend::ask_if_there(QByteArray &out) {
+	if (!tty_out_ || !caps_.answered || there_unanswered_ >= 3) return;
+	const qint64 now = clock_.elapsed();
+	if (there_asked_) {
+		if (now - there_since_ < kLostMs + qMax(0, usual_ms_)) return;
+		if (++there_unanswered_ == 3)
+			qCInfo(lc_terminal, "the terminal answers no status request, so"
+			       " how far behind it is cannot be told");
+	} else if (now - there_since_ < kAskEveryMs) {
+		return;
+	}
+	there_asked_ = true;
+	there_since_ = now;
+	out += "\033[5n";
+}
+
+// What an answer usually takes, from the query at startup: a few bytes sent
+// before any frame. Learned from the first frame it was how long that frame
+// took to arrive, and on a link of 4 kB a second the program then sat in a
+// write for 3.7 s before it was more behind than "usual".
+void AnsiBackend::learn_usual() {
+	if (usual_ms_ < 0 && caps_.answered && caps_asked_ >= 0)
+		usual_ms_ = int(clock_.elapsed() - caps_asked_);
+}
+
+void AnsiBackend::take_there_answer() {
+	if (!there_asked_) return;
+	there_asked_ = false;
+	there_unanswered_ = 0;
+	there_answers_ = true;
+	const int took = int(clock_.elapsed() - there_since_);
+	if (usual_ms_ < 0 || took < usual_ms_) usual_ms_ = took;
+	else usual_ms_ += (took - usual_ms_) / 32;
+}
+
+// Handing the terminal over with a question unanswered would type the answer
+// at whatever reads it next, a shell's prompt.
+void AnsiBackend::drain_there_answer() {
+	if (!there_asked_) return;
+	there_asked_ = false;
+	QElapsedTimer waited;
+	waited.start();
+	const int limit = qBound(50, usual_ms_ + 100, 300);
+	QByteArray got;
+	while (!got.contains("\033[0n")) {
+		struct pollfd in = {0, POLLIN, 0};
+		const int left = limit - int(waited.elapsed());
+		if (left <= 0 || ::poll(&in, 1, left) <= 0) return;
+		char buf[256];
+		const ssize_t n = ::read(0, buf, sizeof buf);
+		if (n <= 0) return;
+		got.append(buf, int(n));
+	}
+}
+
+void AnsiBackend::deliver_move() {
+	if (!moved_to_) return;
+	const MouseEvent m = *moved_to_;
+	moved_to_.reset();
+	if (sink_) sink_->on_mouse(m);
+}
+
 int AnsiBackend::csi_field(int n, int sub, int fallback) const {
 	if (n >= csi_fields_.size() || sub >= csi_fields_[n].size()) return fallback;
 	return csi_fields_[n][sub];
@@ -3466,6 +3625,13 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 	// commonest key a game reads. Before this a release was delivered as a
 	// second press, its sub-parameter dropped by the parser.
 	const int event_type = csi_field(1, 1, 1);
+	if (final == 'n' && prefix.isEmpty() && param(0, -1) == 0) {
+		take_there_answer();
+		return true;
+	}
+	if (!(prefix == "<" && final == 'M' && (param(0, 0) & 35) == 35
+	      && !(param(0, 0) & (64 | 128))))
+		deliver_move();
 	const auto send_key = [&](KeyEvent k) {
 		k.release = event_type == 3;
 		k.auto_repeat = event_type == 2;
@@ -3537,7 +3703,8 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 			m.press = (final == 'M') && !m.motion;
 			m.release = (final == 'm');
 		}
-		sink_->on_mouse(m);
+		if (m.motion && !m.button) moved_to_ = m;
+		else                       sink_->on_mouse(m);
 		return true;
 	}
 
@@ -3759,6 +3926,7 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 	if (final == 'c') {
 		scan_caps(QByteArrayLiteral("\033[") + prefix + params_to_bytes(params)
 		              + QByteArrayLiteral("c"), caps_);
+		learn_usual();
 		// DA1 names sixel, and some terminals send it unasked at startup --
 		// which is to say after the constructor has already negotiated. The
 		// string branch carries the argument.

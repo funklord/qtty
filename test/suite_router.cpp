@@ -7,6 +7,7 @@
 #include <qtty/windows.h>
 #include <QtWidgets>
 #include "src/runtime/handover.h"
+#include "src/runtime/stand_down.h"
 #include "src/runtime/terminal_owner.h"
 #include "logged.h"
 #include <QTemporaryDir>
@@ -51,6 +52,13 @@ struct Handing : Qtty::ITerminalBackend {
 	void suspend() override {}
 	void resume() override {}
 	int handovers() const override { return handed; }
+};
+
+// One whose terminal a check can put behind, counting the frames it is sent.
+struct Behind : Handing {
+	int behind = 0, frames = 0;
+	void present(const Qtty::CellBuffer &, const QRegion &) override { ++frames; }
+	int behind_ms() const override { return behind; }
 };
 } // namespace
 
@@ -10360,7 +10368,7 @@ int suite_router() {
 		// worse half to get wrong: a custom widget that consults
 		// underMouse() in paintEvent WILL see the pointer, and would
 		// have been talked out of it. What is actually absent is a
-		// TOOLTIP, and a GridStyle that never reads State_MouseOver --
+		// TOOLTIP (sent since 8.857), and a GridStyle that never reads State_MouseOver --
 		// so a standard widget draws the same hovered or not, which is
 		// what makes the advice true for everything Qt ships.
 		{
@@ -10408,9 +10416,26 @@ int suite_router() {
 			      && hb->testAttribute(Qt::WA_Hover),
 			      "a mouse move over a widget delivers Enter and hover, "
 			      "so a custom widget CAN know the pointer is on it");
-			CHECK(w.tip == 0,
-			      "but no tooltip is raised even after its timer, so "
-			      "anything only a tooltip says is unreachable");
+			QPointer<QWidget> label;            // Qt deletes one it has hidden
+			for (QWidget *up : r.popups())
+				if (up->inherits("QTipLabel")) label = up;
+			CHECK(w.tip == 1 && label,
+			      "and resting there raises its tool tip, which is a layer "
+			      "on the screen");
+			// Over the button, where a tip lies on what it is about.
+			if (label) label->move(hb->mapTo(&win, QPoint(0, 0)));
+			r.on_mouse({c + QPoint(1, 0), 0, false, false, true, 0});
+			const bool reached = hb->underMouse();
+			int through = 0;
+			const auto on = QObject::connect(hb, &QPushButton::clicked, &w,
+			                                 [&] { ++through; });
+			r.on_mouse({c, 1, true, false, false, 0});
+			r.on_mouse({c, 1, false, true, false, 0});
+			QObject::disconnect(on);
+			CHECK(reached && through == 1 && !(label && label->isVisible()),
+			      "the pointer goes through a tool tip to what is under it, "
+			      "and with a press the tip is gone");
+			r.on_mouse({c, 0, false, false, true, 0});
 
 			// And the reason the advice holds for everything Qt ships:
 			// the cell style never asks. Rendered rather than grepped --
@@ -17376,6 +17401,221 @@ int suite_router() {
 		      && qAbs(item->pos().y() - 3 * ch) <= 1,
 		      "and an item in it is dragged by the mouse, cell for cell");
 		Qtty::set_pixel_surfaces(pictures);
+	}
+
+	// ---- the highlight under the pointer, and what makes it give way (8.857)
+	{
+		// Another window left up would put the strip of them on row 0.
+		for (QWidget *w : QApplication::topLevelWidgets()) w->hide();
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(GridMetrics::cells(24, 8));
+		auto *b = new QPushButton(QStringLiteral("Go"), &win);
+		b->setGeometry(0, 0, 8 * cw, ch);
+		auto *off = new QPushButton(QStringLiteral("No"), &win);
+		off->setGeometry(10 * cw, 0, 8 * cw, ch);
+		off->setEnabled(false);
+		auto *list = new QListWidget(&win);
+		list->setFocus();                   // a focused button is loud already
+		list->addItems({QStringLiteral("one"), QStringLiteral("two")});
+		list->setGeometry(0, 2 * ch, 12 * cw, 5 * ch);
+		win.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&win);
+		Qtty::Compositor comp(&win, &r);
+		const auto frame = [&] {
+			Qtty::CellBuffer f(24, 8);
+			comp.compose(f);
+			return f;
+		};
+		const auto rest = [&](int x, int y) {
+			r.on_mouse({QPoint(x, y), 0, false, false, true, 0});
+		};
+		const auto differ = [](const Qtty::CellBuffer &a, const Qtty::CellBuffer &c) {
+			return a.diff(c).boundingRect();
+		};
+		const Qtty::CellBuffer cold = frame();
+		rest(2, 0);
+		const QRect on_button = differ(frame(), cold);
+		CHECK(!on_button.isEmpty() && QRect(0, 0, 8, 1).contains(on_button)
+		      && frame().to_text() == cold.to_text(),
+		      "a button under the pointer lights up, and its text stays");
+		rest(12, 0);
+		CHECK(differ(frame(), cold).isEmpty(),
+		      "one that is disabled does not, and the last one goes out");
+		rest(3, 4);
+		const QRect on_row = differ(frame(), cold);
+		CHECK(on_row.height() == 1 && on_row.top() == 4,
+		      "in a list it is the row the pointer is on");
+		r.on_key(KeyEvent{Qt::Key_F9, QString(), false, false, false});
+		CHECK(differ(frame(), cold).isEmpty(), "and a key puts it out");
+
+		QVector<bool> asked;
+		int behind = 0;
+		r.pointer_motion = [&](bool on) { asked.append(on); return on; };
+		r.lag_ms = [&] { return behind; };
+		r.start_hover();
+		rest(2, 0);
+		const bool kept = asked == QVector<bool>{true};
+		behind = 200;
+		rest(3, 0);
+		CHECK(kept && asked == QVector<bool>({true, false})
+		      && differ(frame(), cold).isEmpty(),
+		      "with the terminal behind, the pointer's moves are no longer asked"
+		      " for and the highlight goes");
+		Qtty::set_hover(true);
+		CHECK(asked.size() == 2, "and asking for it again does not hurry it back");
+		Qtty::set_hover(false);
+		InputRouter none(&win);
+		int calls = 0;
+		none.pointer_motion = [&](bool) { ++calls; return true; };
+		none.start_hover();
+		CHECK(calls == 0, "a program that wants no hover has none asked for");
+		Qtty::set_hover(true);
+
+		Qtty::StandDown cost;
+		const bool slow = !cost.cost(60, 0) && !cost.cost(60, 1)
+		               && !cost.cost(10, 2) && !cost.cost(60, 3)
+		               && !cost.cost(60, 4) && cost.cost(60, 5);
+		const int first = cost.wait_ms();
+		cost.retry(10000);
+		const bool again = cost.cost(400, 10001) && cost.wait_ms() == 2 * first;
+		cost.retry(40000);
+		cost.cost(1, 40000 + Qtty::StandDown::kWellMs);
+		CHECK(slow && again && cost.cost(400, 200000) && cost.wait_ms() == first,
+		      "a feature gives way at the third slow use in a row or the first"
+		      " that shows, for longer each time, until it has done well");
+	}
+
+	// ---- no frame for a terminal that is behind (8.857) ------------------
+	{
+		for (QWidget *w : QApplication::topLevelWidgets()) w->hide();
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(GridMetrics::cells(20, 6));
+		auto *said = new QLabel(QStringLiteral("0"), &win);
+		said->setGeometry(0, 0, GridMetrics::cells(8, 1).width(), ch);
+		win.show();
+		Behind term;
+		InputRouter r(&win);
+		Qtty::Compositor comp(&win, &r);
+		Qtty::FrameScheduler sched(&term, &comp, &win);
+		sched.set_frame_interval(0);
+		sched.render_now();
+		const auto change_for = [&](int ms) {
+			QElapsedTimer t;
+			t.start();
+			for (int n = 1; t.elapsed() < ms; ++n) {
+				said->setText(QString::number(n));
+				sched.request_frame();
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+			}
+		};
+		const int first = term.frames;
+		term.behind = 200;
+		change_for(150);
+		const int held = term.frames - first;
+		term.behind = 0;
+		change_for(150);
+		CHECK(first == 1 && held == 0 && term.frames > first,
+		      "no frame is sent to a terminal that is behind, and they go on when"
+		      " it has caught up");
+	}
+
+	// ---- Escape, where nothing has a use for it (8.858) ------------------
+	{
+		struct Asked : QWidget {
+			int closes = 0;
+			void closeEvent(QCloseEvent *e) override { ++closes; e->ignore(); }
+		} win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(GridMetrics::cells(40, 12));
+		auto *edit = new QLineEdit(&win);
+		edit->resize(GridMetrics::cells(10, 1));
+		edit->setFocus();
+		win.show();
+		QCoreApplication::processEvents();
+		const QByteArray was = qgetenv("QTTY_ESCAPE");
+		qunsetenv("QTTY_ESCAPE");
+		InputRouter r(&win);
+		Qtty::Compositor comp(&win, &r);
+		QString marked;                         // what is in reverse
+		const auto press = [&](int key) {
+			r.on_key(KeyEvent{key, QString(), false, false, false});
+			for (int i = 0; i < 3; ++i) QCoreApplication::processEvents();
+			Qtty::CellBuffer f(40, 12);         // as a session does between keys
+			comp.compose(f);
+			marked.clear();
+			for (int y = 0; y < 12; ++y)
+				for (int x = 0; x < 40; ++x)
+					if (f.at(x, y).attrs.testFlag(Attr::Reverse))
+						marked += f.at(x, y).ch;
+		};
+		QDialog *const box = Qtty::exit_dialog();
+		CHECK(box && box->objectName() == QStringLiteral("qtty_exit_dialog")
+		      && !box->isVisible(), "there is an exit dialog to be had");
+		press(Qt::Key_Escape);
+		const bool up = box->isVisible()
+		             && marked == QStringLiteral("<Exit>");
+		press(Qt::Key_Return);
+		CHECK(up && !box->isVisible() && win.closes == 1,
+		      "Escape in a text field brings it up, and Enter closes the window");
+		press(Qt::Key_Escape);
+		press(Qt::Key_Escape);
+		CHECK(!box->isVisible() && win.closes == 1,
+		      "a second Escape is a change of mind");
+		press(Qt::Key_Escape);
+		press(Qt::Key_Right);
+		const bool on_cancel = marked == QStringLiteral("<Cancel>");
+		press(Qt::Key_Return);
+		const bool cancelled = on_cancel && !box->isVisible() && win.closes == 1;
+		press(Qt::Key_Escape);
+		press(Qt::Key_Right);
+		press(Qt::Key_Left);
+		press(Qt::Key_Return);
+		CHECK(cancelled && win.closes == 2,
+		      "the arrows go between Exit and Cancel, Enter takes the one they"
+		      " are on, and it opens on Exit each time");
+		{
+			struct Takes : QObject {
+				bool eventFilter(QObject *, QEvent *e) override {
+					return e->type() == QEvent::KeyPress
+					    && static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape;
+				}
+			} takes;
+			edit->installEventFilter(&takes);
+			press(Qt::Key_Escape);
+			CHECK(!box->isVisible(), "an Escape something took asks nothing");
+			edit->removeEventFilter(&takes);
+		}
+		Qtty::set_escape_exits_at_once(true);
+		press(Qt::Key_Escape);
+		CHECK(!box->isVisible() && win.closes == 3,
+		      "or it closes the window at once, where the program says so");
+		qputenv("QTTY_ESCAPE", "off");
+		press(Qt::Key_Escape);
+		CHECK(!box->isVisible() && win.closes == 3, "and the user may say neither");
+		qunsetenv("QTTY_ESCAPE");
+		Qtty::set_escape_exits_at_once(false);
+		auto *own = new QMessageBox;
+		QPushButton *const yes = own->addButton(QStringLiteral("Leave"),
+		                                        QMessageBox::AcceptRole);
+		own->addButton(QMessageBox::Cancel);
+		own->setDefaultButton(yes);
+		const QPointer<QDialog> first(box);
+		Qtty::set_exit_dialog(own);
+		press(Qt::Key_Escape);
+		const bool theirs = own->isVisible();
+		press(Qt::Key_Return);
+		CHECK(!first && theirs && win.closes == 4,
+		      "a program's own dialog takes its place, and exits by its button");
+		delete Qtty::exit_dialog();
+		press(Qt::Key_Escape);
+		CHECK(!Qtty::exit_dialog() && !QApplication::activeModalWidget()
+		      && win.closes == 4,
+		      "and deleting it removes it, as it does for Qt's own");
+		if (!was.isNull()) qputenv("QTTY_ESCAPE", was);
 	}
 
 	return fails;

@@ -127,6 +127,9 @@ public:
 	// appended to `placements` directly is never cut.
 	void place(const CellImage &image) const;
 	void settle_placements();
+	// A mark drawn as a character (CellPaintEngine::mark_glyph()), which
+	// settle_placements() stands a cell off a word it touches.
+	void marked(const QPoint &cell) const { marks_.append(cell); }
 	// These cells have been given the terminal's own ground, which looks like
 	// nothing drawn and is a panel: what is under it is covered.
 	void cleared(const QRect &cells) const;
@@ -143,6 +146,7 @@ private:
 		QRegion cleared;                        // since, by somebody's ground
 	};
 	mutable QVector<Under> under_;
+	mutable QVector<QPoint> marks_;
 	mutable QVector<QRect> rules_;
 	void settle_rules();
 	CellBuffer &buf_;
@@ -204,6 +208,10 @@ private:
 	void outline_left_out(const QPolygonF &device_px,
 	                      const std::optional<QRect> &clip);
 	bool stamp_dots(const QRectF &device_px, const QImage &image,
+	                const std::optional<QRect> &clip);
+	// A round or square shape smaller than a cell, as a character.
+	enum class Mark { Dot, Ring, Square };
+	bool mark_glyph(const QRectF &logical, Mark kind,
 	                const std::optional<QRect> &clip);
 	void fill_bar(const QRectF &device_px, const Cell &body,
 	              const std::optional<QRect> &clip);

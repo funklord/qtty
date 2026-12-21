@@ -7,6 +7,8 @@
 #include "../render/placement_cut.h"
 #include "late_font.h"
 #include "handover.h"
+#include "hover.h"
+#include <QLoggingCategory>
 #include "qtty/windows.h"
 #include "qtty/grid.h"
 #include "qtty/paint.h"
@@ -25,6 +27,44 @@
 #include <cstdlib>
 
 namespace Qtty {
+
+Q_LOGGING_CATEGORY(lc_frame, "qtty.frame", QtInfoMsg)
+
+// A GROUND A LITTLE NEARER THE INK, which is what a desktop does and is no
+// mark this library has given a meaning: reverse is selected, underline is
+// current. Where the ground is not known, or sixteen colours have nothing a
+// little nearer, the letters are bold instead. A selected cell is loud enough.
+void apply_hover(const QWidget &root, CellBuffer &buf, const QPoint &origin) {
+	const HoverMark &mark = hover_mark();
+	QWidget *const w = mark.widget;
+	if (!w || w->window() != &root || !w->isVisible() || !w->isEnabled()) return;
+	QRect r = mark.rect & w->rect();
+	for (const QWidget *p = w; p != &root; p = p->parentWidget())
+		r = r.translated(p->pos()) & p->parentWidget()->rect();
+	if (r.isEmpty()) return;
+	const QRect cells = cells_of_rect(r, &root, origin)
+	                  & QRect(0, 0, buf.cols(), buf.rows());
+	const Capabilities can = capabilities();
+	const bool fine = can.color >= Capabilities::Xterm256;
+	for (int y = cells.top(); y <= cells.bottom(); ++y)
+		for (int x = cells.left(); x <= cells.right(); ++x) {
+			Cell &c = buf.at(x, y);
+			if (c.attrs.testFlag(Attr::Reverse)) continue;
+			std::optional<QRgb> under;
+			if (c.bg.kind() == Color::Rgb) under = c.bg.value();
+			else if (c.bg.kind() == Color::Default && can.background_known)
+				under = can.background.rgb();
+			if (!fine || !under) {
+				if (c.ch != QLatin1String(" ")) c.attrs |= Attr::Bold;
+				continue;
+			}
+			const int to = qGray(*under) < 128 ? 255 : 0;
+			const auto near = [to](int v) { return v + (to - v) * 18 / 100; };
+			c.bg = Color::rgb(qRgb(near(qRed(*under)), near(qGreen(*under)),
+			                       near(qBlue(*under))));
+		}
+}
+
 
 // design.md section 5.7's stacking, which the struct had lost. Painter's
 // algorithm, so the LAST one drawn is the one on top -- which makes the paint
@@ -1174,6 +1214,7 @@ void Compositor::compose(CellBuffer &out) {
 		// same offset. Done once at the end it would map every secondary
 		// window through the last origin used.
 		apply_blink(*w, out, at);
+		apply_hover(*w, out, at);
 	};
 	// section 5.4 step 3: walk QApplication::topLevelWidgets(), rather than
 	// rendering the one window we were handed. The primary window is the base
@@ -1279,7 +1320,19 @@ void Compositor::compose(CellBuffer &out) {
 	// Before anything is drawn, so the frame already carries the synthetic
 	// focus events set_focus_widget() sends rather than showing them a frame
 	// late.
-	if (base->focusWidget() != focusWidget()) set_focus_widget(base->focusWidget());
+	//
+	// OF THE WINDOW THE KEYS GO TO, which with a modal dialog up is not the
+	// base. This gave the focus back to the base at every frame, so a dialog
+	// that was shown rather than exec()ed was told it had lost it as often:
+	// no button of it was marked, and Qt's default button, which follows the
+	// focus events, stood on another than Enter pressed (8.858).
+	QWidget *const keys = router_ ? router_->input_scope() : nullptr;
+	if (keys && keys != base && keys->isModal()) {
+		if (keys->focusWidget() && keys->focusWidget() != focusWidget())
+			set_focus_widget(keys->focusWidget());
+	} else if (base->focusWidget() != focusWidget()) {
+		set_focus_widget(base->focusWidget());
+	}
 
 	// THE WINDOW DRAWN AT THE ORIGIN IS AT THE ORIGIN, here as well as in
 	// Qtty::exec(). This function draws `base` at base_at whatever its
@@ -1877,7 +1930,25 @@ FrameScheduler::FrameScheduler(ITerminalBackend *backend, Compositor *compositor
 	if (backend_) set_wide_clusters(backend_->capabilities().unicode_wide);
 	coalesce_.setSingleShot(true);
 	coalesce_.setInterval(0);
-	QObject::connect(&coalesce_, &QTimer::timeout, this, [this] { render_now(); });
+	QObject::connect(&coalesce_, &QTimer::timeout, this, [this] {
+		// NOT ONTO A TERMINAL THAT IS BEHIND. A frame sent there waits behind
+		// those before it, and so does the answer to every key after it; held,
+		// what goes out next is the newest state and not a film of the old
+		// ones. The backend gives a lost answer up by itself, so this ends.
+		if (const int behind = backend_->behind_ms(); behind > 0) {
+			if (!holding_)
+				qCDebug(lc_frame, "the terminal is %d ms behind, so frames"
+				        " are held until it has caught up", behind);
+			holding_ = true;
+			coalesce_.start(kHeldMs);
+			return;
+		}
+		holding_ = false;
+		QElapsedTimer took;
+		took.start();
+		render_now();
+		last_frame_ms_ = int(took.elapsed());
+	});
 	idle_.setInterval(kIdleSoonMs);               // catches timer-driven updates
 	QObject::connect(&idle_, &QTimer::timeout, this, [this] {
 		// `win_ &&` FIRST, and it is the whole of 8.246's third instance.
