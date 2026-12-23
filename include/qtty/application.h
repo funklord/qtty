@@ -252,11 +252,10 @@ void set_terminal_focused(bool focused);
 // QApplication::alert() means, which on a desktop are two different
 // mechanisms.
 //
-// AN APPLICATION HAS TO CALL THIS, and that is a real shortfall stated
-// rather than hidden. It is the same one Qtty::exec_drag() and
-// Qtty::SystemTrayIcon state in drag.h and tray.h, and it has the same
-// cause -- Qt asks the platform, and the platform is a stub -- but it is
-// worse here, because BOTH of the ordinary spellings are closed:
+// AN APPLICATION HAS TO CALL THIS, or include qtty/qapplication_beep.h in one
+// of its sources and change no call, as for Qtty::exec_drag() and
+// Qtty::SystemTrayIcon and with the same cause: Qt asks the platform, and the
+// platform is a stub. BOTH of the ordinary spellings end there:
 //
 //   QApplication::beep()      is static and non-virtual, and its whole body
 //                             is QPlatformIntegration::beep(), whose base
@@ -275,11 +274,9 @@ void set_terminal_focused(bool focused);
 //                             answers false, and the offscreen plugin
 //                             overrides neither.
 //
-// So neither is interceptable, and NEITHER STARTS WORKING because this
-// exists. This is not QDesktopServices::openUrl(), where Qt publishes a
-// handler in front of the platform and qtty registers one, so the standard
-// spelling keeps its meaning with no application change. Here the call site
-// changes or nothing rings.
+// So neither starts working because this exists. This is not
+// QDesktopServices::openUrl(), where Qt publishes a handler in front of the
+// platform and qtty registers one, with nothing in the application changed.
 void bell();
 
 // Whether the terminal is dark, light, or has not said. The same two

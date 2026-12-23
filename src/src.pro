@@ -25,6 +25,8 @@ HEADERS += \
     ../include/qtty/tray.h \
     ../include/qtty/drag.h \
     ../include/qtty/qdrag_exec.h \
+    ../include/qtty/qapplication_beep.h \
+    ../include/qtty/unmodified.h \
     ../include/qtty/qsystemtrayicon_show.h \
     ../include/qtty/windows.h \
     ../include/qtty/raster_widget.h \

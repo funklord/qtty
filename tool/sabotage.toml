@@ -12326,3 +12326,19 @@ find = "\tif (notifier_) notifier_->setEnabled(false);\n\tqCDebug"
 into = "\tqCDebug"
 count = 1
 check = "nor a frame, a cursor or a title, and its keys are left to"
+
+[[sabotage]]
+name = "QApplication::beep() is silent on a terminal"
+file = "include/qtty/qapplication_beep.h"
+find = "\tif (Qtty::is_tui_active()) { Qtty::bell(); return; }\n"
+into = ""
+count = 1
+check = "and so does QApplication::beep(), in a program that has"
+
+[[sabotage]]
+name = "QApplication::alert() rings in the terminal being typed into"
+file = "include/qtty/qapplication_beep.h"
+find = "\t\tif (!Qtty::terminal_focused()) Qtty::bell();\n"
+into = "\t\tQtty::bell();\n"
+count = 1
+check = "and QApplication::alert(), while the terminal is not the one"

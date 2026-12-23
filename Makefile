@@ -950,6 +950,7 @@ INSTALLED_HEADERS = application.h \
 	                  null_backend.h \
 	                  overlay.h \
 	                  paint.h \
+	                  qapplication_beep.h \
 	                  qdrag_exec.h \
 	                  qsystemtrayicon_show.h \
 	                  qtty.h \
@@ -958,6 +959,7 @@ INSTALLED_HEADERS = application.h \
 	                  testing.h \
 	                  tray.h \
 	                  theme.h \
+	                  unmodified.h \
 	                  version.h \
 	                  windows.h
 

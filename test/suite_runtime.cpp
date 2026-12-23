@@ -16,6 +16,7 @@
 #include "src/runtime/platform_probe.h"
 #include <QSocketNotifier>
 #include <unistd.h>
+#include <qtty/qapplication_beep.h>
 #include <QtWidgets>
 #include <QScreen>
 #include <QProcess>
@@ -4990,9 +4991,10 @@ int suite_runtime() {
 	// implementation is an empty function the offscreen plugin does not
 	// override, and QApplication::alert() reaches QWindow::alert(), which
 	// returns at once when there is no platform window -- which under
-	// Qt::WA_DontShowOnScreen there never is. Neither call is interceptable,
-	// so the bell is reached by name; what is checked here is that the name
-	// works, and that it is silent everywhere it has no terminal to ring.
+	// Qt::WA_DontShowOnScreen there never is. So the bell is reached by name;
+	// what is checked here is that the name works, that it is silent everywhere
+	// it has no terminal to ring, and that Qt's two calls ring it in a program
+	// that has included qtty/qapplication_beep.h, as the top of this file does.
 	{
 		NullBackend backend(QSize(30, 8));
 		QWidget win;
@@ -5009,13 +5011,20 @@ int suite_runtime() {
 		      "Qtty::bell() before a run rings nothing, there being no"
 		      " terminal the library was given");
 
-		int rang_during = -1;
+		int rang_during = -1, rang_beep = -1, rang_here = -1, rang_away = -1;
 		QTimer quitter;                       // repeating, per the note above
 		quitter.setInterval(10);
 		QObject::connect(&quitter, &QTimer::timeout, qApp, [&] {
 			if (rang_during < 0) {
 				Qtty::bell();
 				rang_during = backend.bell_count();
+				QApplication::beep();
+				rang_beep = backend.bell_count();
+				QApplication::alert(&win);
+				rang_here = backend.bell_count();
+				set_terminal_focused(false);
+				QApplication::alert(&win);
+				rang_away = backend.bell_count();
 			}
 			QCoreApplication::quit();
 		});
@@ -5026,11 +5035,17 @@ int suite_runtime() {
 		CHECK(rc == 0 && rang_during == 1,
 		      "Qtty::bell() during a run reaches the backend driving it,"
 		      " exactly once per call");
+		CHECK(rang_beep == 2,
+		      "and so does QApplication::beep(), in a program that has"
+		      " included qtty/qapplication_beep.h");
+		CHECK(rang_here == 2 && rang_away == 3,
+		      "and QApplication::alert(), while the terminal is not the one"
+		      " being typed into and not while it is");
 		// And stops again, for the reason the capabilities pointer is
 		// cleared on the way out: a run that has ended is a claim about a
 		// screen nobody owns.
 		Qtty::bell();
-		CHECK(backend.bell_count() == 1,
+		CHECK(backend.bell_count() == rang_away,
 		      "and rings nothing after the run, the backend it reached"
 		      " having stopped driving anything");
 	}

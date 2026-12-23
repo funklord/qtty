@@ -65616,3 +65616,11 @@ in the terminal, since a menu over D-Bus is a specification of its own.
 program that closes to its tray does so here**, and leaves an empty terminal
 until its icon is clicked. Answering no would have kept its window, and taken
 the icon from every program that asks first.
+
+### 8.867 QApplication::beep() and alert(), and one line for all of it (2026-12-23)
+
+8.239 found both silent and "neither interceptable". They are, by a program that
+defines them, as 8.840 found of `QDrag::exec()` later: `qtty/qapplication_beep.h`
+rings the terminal for both, `alert()` only while the terminal has not the
+focus, since Qt marks no window that is active. `qtty/unmodified.h` is this, the
+drags and the tray icon in one include, for a program that changes nothing else.

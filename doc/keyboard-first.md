@@ -2129,11 +2129,15 @@ ringing your process's controlling one behind its back would be a write
 to a screen qtty does not own.
 
 **`QApplication::beep()` and `QApplication::alert()` do nothing under the
-offscreen platform qtty pins, and neither of them starts working.** That is the shortfall `Qtty::exec_drag()`
-and `Qtty::SystemTrayIcon` already state in their own headers, and it is
-stated here for the same reason: an adopter should find out from the
-documentation rather than from a user. Both calls are static and
-non-virtual, and both end at the platform:
+offscreen platform qtty pins**, unless your program lets qtty define
+them, by one line in one of its source files:
+
+    #include <qtty/qapplication_beep.h>
+
+or, for these and `QDrag::exec()` and `QSystemTrayIcon` together,
+`#include <qtty/unmodified.h>`. `alert()` then rings only while the
+terminal is not the one being typed into. Without it both calls, static
+and non-virtual, end at the platform:
 
 - `beep()` is one line, `QPlatformIntegration::beep()`, whose base
   implementation is an empty function body. The offscreen platform
@@ -2149,7 +2153,7 @@ This is the opposite case from **Opening a link**, where Qt publishes a
 handler in front of the platform, `Qtty::setup()` registers one, and
 `QDesktopServices::openUrl()` keeps its ordinary spelling with nothing in
 your application changed. There is no such hook for either of these two.
-So change the call site, or nothing rings:
+So include the header or change the call site, or nothing rings:
 
 ```cpp
 // QApplication::beep();          // silent under qtty
