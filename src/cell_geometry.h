@@ -312,6 +312,9 @@ inline Attrs with_state(const QStyleOption *opt, Attrs base = Attrs()) {
 // is exactly how with_state() came to draw one disabled row two ways at once
 // -- and that copy was in these same two files.
 bool item_view_current(const QStyleOptionViewItem *vi, const QWidget *w);
+// The same mark for an item QItemDelegate painted, laid on when the window
+// `root` has been drawn at `origin`.
+void underline_current_item(QWidget &root, CellBuffer &buf, const QPoint &origin);
 
 // Whether a decoration sits BESIDE the text or ABOVE it. Three places ask:
 // sizeFromContents, which keeps an item's extra rows for the second case,

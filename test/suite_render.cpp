@@ -1,5 +1,6 @@
 // suite_render -- Gate-1 regression as a snapshot (section 9).
 #include <qtty/qtty.h>
+#include <qtty/qpainter_drawglyphrun.h>
 #include "src/render/film.h"
 #include "logged.h"
 #include <QtWidgets>
@@ -123,6 +124,11 @@ public:
 };
 
 } // namespace
+
+// The count of failures is `r`, the suite's own.
+#define CHECK(c, m) do { if (c) printf("PASS: %s\n", m); \
+                         else { printf("FAIL: %s\n      condition: %s\n", \
+                                       m, #c); ++r; } } while (0)
 
 int suite_render(bool record) {
 	QDialog dlg;
@@ -475,6 +481,111 @@ int suite_render(bool record) {
 			       "%d\n", rule_row);
 			++r;
 		}
+		// ---- an effect draws its widget as a picture, of words nobody reads ----
+		{
+			const auto drawn = [](QGraphicsEffect *effect, bool *on_after) {
+				QWidget card;
+				card.setAttribute(Qt::WA_DontShowOnScreen);
+				card.resize(GridMetrics::cells(20, 3));
+				QWidget inner(&card);
+				inner.setGeometry(card.rect());
+				QLabel words(QStringLiteral("words"), &inner);
+				words.setGeometry(0, GridMetrics::ch(), GridMetrics::cw() * 10,
+				                  GridMetrics::ch());
+				inner.setGraphicsEffect(effect);
+				card.show();
+				Qtty::CellBuffer b(20, 3);
+				Qtty::render_once(card, b);
+				if (on_after) *on_after = effect->isEnabled();
+				return b.to_text();
+			};
+			const auto opacity = [](double strength) {
+				auto *effect = new QGraphicsOpacityEffect;
+				effect->setOpacity(strength);
+				return effect;
+			};
+			bool on = false;
+			const QString shadow = drawn(new QGraphicsDropShadowEffect, &on);
+			CHECK(shadow.contains(QStringLiteral("words"))
+			      && drawn(opacity(0.8), nullptr).contains(QStringLiteral("words"))
+			      && drawn(new QGraphicsColorizeEffect, nullptr)
+			             .contains(QStringLiteral("words")),
+			      "a widget with a shadow, a tint or an opacity keeps its words");
+			CHECK(on, "and has its effect back afterwards");
+			CHECK(drawn(opacity(0), nullptr).trimmed().isEmpty(),
+			      "while an opacity of nought still hides it");
+		}
+
+		// ---- the current item, where the delegate from before styles paints ----
+		{
+			QListWidget list;
+			list.setAttribute(Qt::WA_DontShowOnScreen);
+			list.setSelectionMode(QAbstractItemView::NoSelection);
+			list.setItemDelegate(new QItemDelegate(&list));
+			list.addItems({ QStringLiteral("one"), QStringLiteral("two three") });
+			list.resize(GridMetrics::cells(20, 5));
+			list.show();
+			const auto marked = [&list](int row) {
+				list.setCurrentRow(row);
+				Qtty::CellBuffer b(20, 5);
+				Qtty::render_once(list, b);
+				QString words;
+				for (int y = 0; y < 5; ++y)
+					for (int x = 0; x < 20; ++x)
+						if (b.at(x, y).attrs & Qtty::Attr::Underline)
+							words += b.at(x, y).ch;
+				return words;
+			};
+			const QPointer<QWidget> before = Qtty::focusWidget();
+			Qtty::set_focus_widget(&list);
+			const QString first = marked(0), second = marked(1);
+			Qtty::set_focus_widget(nullptr);
+			const QString unfocused = marked(1);
+			Qtty::set_focus_widget(before);
+			printf("info: QItemDelegate's current item [%s] [%s], and without"
+			       " the keys [%s]\n", qPrintable(first), qPrintable(second),
+			       qPrintable(unfocused));
+			CHECK(first == QStringLiteral("one")
+			      && second == QStringLiteral("two three") && unfocused.isEmpty(),
+			      "the current item of a view that paints with QItemDelegate is"
+			      " underlined while the view has the keys");
+		}
+
+		// ---- text given by its glyphs, as a terminal's screen is ----
+		{
+			struct Glyphs : QWidget {
+				void paintEvent(QPaintEvent *) override {
+					QPainter p(this);
+					const QRawFont face = QRawFont::fromFont(font());
+					const auto glyphs = face.glyphIndexesForString(
+					    QStringLiteral("glyph runs"));
+					QVector<QPointF> places;
+					for (int i = 0; i < int(glyphs.size()); ++i)
+						places.append(QPointF(i * GridMetrics::cw(), 0));
+					QGlyphRun run;
+					run.setRawFont(face);
+					run.setGlyphIndexes(glyphs);
+					run.setPositions(places);
+					run.setUnderline(true);
+					p.drawGlyphRun(QPointF(GridMetrics::cw() * 2,
+					                       GridMetrics::ch() + p.fontMetrics().ascent()),
+					               run);
+				}
+			} w;
+			w.setAttribute(Qt::WA_DontShowOnScreen);
+			w.resize(GridMetrics::cells(20, 3));
+			w.show();
+			Qtty::CellBuffer b(20, 3);
+			Qtty::render_once(w, b);
+			const QStringList rows = b.to_text().split(QLatin1Char('\n'));
+			printf("info: a glyph run came out as [%s]\n",
+			       qPrintable(rows.value(1)));
+			CHECK(rows.value(1).startsWith(QStringLiteral("  glyph runs"))
+			      && (b.at(3, 1).attrs & Qtty::Attr::Underline),
+			      "QPainter::drawGlyphRun() writes its text, in its columns and"
+			      " with its line under it");
+		}
+
 		// THE DEFECT THE PER-AXIS RULE WAS FOUND BY, asserted where an
 		// application meets it rather than against to_cells(). A widget
 		// that draws its own bottom border as a one-pixel fill puts it at

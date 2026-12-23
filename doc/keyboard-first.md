@@ -2134,8 +2134,8 @@ them, by one line in one of its source files:
 
     #include <qtty/qapplication_beep.h>
 
-or, for these and `QDrag::exec()` and `QSystemTrayIcon` together,
-`#include <qtty/unmodified.h>`. `alert()` then rings only while the
+or, for these, `QDrag::exec()`, `QSystemTrayIcon` and
+`QPainter::drawGlyphRun()` together, `#include <qtty/unmodified.h>`. `alert()` then rings only while the
 terminal is not the one being typed into. Without it both calls, static
 and non-virtual, end at the platform:
 

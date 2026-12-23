@@ -7440,6 +7440,27 @@ int suite_backend() {
 		CHECK(without.contains("TYPED[]"),
 		      "and nothing is invented when nothing was typed");
 
+		// READ BEFORE THERE IS A WINDOW TO TAKE IT, half a reply at a time.
+		// drive() shows the window and turns the loop before it sets the
+		// sink. The pause is waited out by the loop reading, not by a sleep.
+		const QByteArray early = fatal_child(true, [] {
+			Qtty::AnsiBackend backend;
+			QElapsedTimer since;
+			since.start();
+			while (since.elapsed() < 700) {
+				QCoreApplication::processEvents();
+				usleep(1000);
+			}
+			Recorder rec;
+			backend.set_event_sink(&rec);
+			QString got;
+			for (const KeyEvent &k : rec.keys) got += k.text;
+			fprintf(stderr, "\nTYPED[%s]\n", qPrintable(got));
+			::_exit(0);
+		}, QByteArray(), nullptr, nullptr, QByteArrayLiteral("hi"), 350);
+		CHECK(early.contains("TYPED[hi]"),
+		      "nor a key read before there is a window to take it");
+
 		// A REPLY THE WINDOW CLOSED ON IN THE MIDDLE is joined to its other
 		// half when that comes, where the first half was dropped and the
 		// second was typed into whatever had the focus. Cut at three places:

@@ -173,8 +173,8 @@ public:
 	void set_title(const QString &title) override;
 	// Setting the sink drains whatever is already buffered, because the
 	// constructor may have put TYPE-AHEAD there -- keys pressed before the
-	// program drew. decode_one() clears the buffer when there is no sink, so
-	// the draining cannot happen any earlier than this.
+	// program drew. decode_one() keeps the buffer while there is no sink, so
+	// this is where it is read.
 	void set_event_sink(ITerminalEventSink *s) override {
 		sink_ = s;
 		while (!pending_.isEmpty()) { if (!decode_one()) break; }

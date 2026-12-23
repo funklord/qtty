@@ -17,6 +17,7 @@
 #include "cell.h"
 
 class QCoreApplication;
+class QGlyphRun;
 
 namespace Qtty {
 
@@ -382,6 +383,11 @@ private:
 	QVector<TextBand> text_bands_;
 	bool fold_into_underline(const QPointF &a, const QPointF &b);
 };
+
+// QPainter::drawGlyphRun() as text, where `painter` draws into cells; false,
+// having drawn nothing, where it does not. qtty/qpainter_drawglyphrun.h makes
+// Qt's own call this.
+bool draw_glyph_run(QPainter &painter, const QPointF &position, const QGlyphRun &run);
 
 } // namespace Qtty
 

@@ -18,6 +18,7 @@
 #include "backend.h"
 
 class QWidget;
+class QGraphicsEffect;
 class QApplication;
 
 namespace Qtty {
@@ -796,6 +797,8 @@ private:
 	// limitation nobody should try to fix.
 	QPointer<QWidget> popup_layer_;
 	Layer popup_;
+	// The effects that are off while this draws the program (effects.h).
+	QVector<QPointer<QGraphicsEffect>> effects_off_;
 	QHash<QWidget *, PopupPlace> popup_place_;
 	// The modals this compositor placed itself, and where it put them. A
 	// dialog Qt positioned against its fictional 800x800 screen is centred in

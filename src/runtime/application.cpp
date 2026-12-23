@@ -6,6 +6,7 @@
 #include "qtty/notify.h"
 #include "../render/root_paint.h"
 #include "terminal_owner.h"
+#include "effects.h"
 #include "window_fit.h"
 #include "late_font.h"
 #include "early_dialog.h"
@@ -507,7 +508,7 @@ public:
 		if ((!told && e->type() != QEvent::Create && e->type() != QEvent::Polish)
 		    || rewrapping_)
 			return QObject::eventFilter(o, e);
-		if (told || e->type() == QEvent::Polish) keep_widget(o);
+		if (told || e->type() == QEvent::Polish) keep_widget(o, told);
 		QStyle *now = QApplication::style();
 		// dynamic_cast rather than qobject_cast: GridStyle carries no
 		// Q_OBJECT, and this tree already detects PixelSurface the same way
@@ -588,14 +589,40 @@ private:
 	// it has the desktop's there. A style that is no proxy has nothing under
 	// it to replace, and the widget goes back to the application's.
 	//
-	// Behind a style sheet the widget's style cannot be reached, as above.
-	void keep_widget(QObject *o) {
+	// Behind a style sheet the widget's style cannot be reached, so any sheet
+	// over it is taken off for that long: its own, its parents' and the
+	// application's. Not from inside setStyle(), as above; the polish is
+	// still to come. A view's headings share its sheet and so its style, and
+	// Clementine's were white blocks between their names.
+	void keep_widget(QObject *o, bool told) {
 		auto *const w = qobject_cast<QWidget *>(o);
-		if (!w || !w->testAttribute(Qt::WA_SetStyle)) return;
-		QStyle *const own = w->style();
-		if (own->styleHint(kGridStyleHint) == kGridStyleAnswer
-		    || qstrcmp(own->metaObject()->className(), "QStyleSheetStyle") == 0)
+		if (!w || !w->testAttribute(Qt::WA_SetStyle)
+		    || w->style()->styleHint(kGridStyleHint) == kGridStyleAnswer)
 			return;
+		if (qstrcmp(w->style()->metaObject()->className(), "QStyleSheetStyle") != 0) {
+			put_under(w);
+			return;
+		}
+		if (told) return;
+		QVector<QPair<QWidget *, QString>> sheets;
+		rewrapping_ = true;
+		const QString all = qApp->styleSheet();
+		if (!all.isEmpty()) qApp->setStyleSheet(QString());
+		for (QWidget *over = w; over; over = over->parentWidget()) {
+			if (over->styleSheet().isEmpty()) continue;
+			sheets.append(qMakePair(over, over->styleSheet()));
+			over->setStyleSheet(QString());
+		}
+		if (qstrcmp(w->style()->metaObject()->className(), "QStyleSheetStyle") != 0)
+			put_under(w);
+		rewrapping_ = true;
+		for (int i = int(sheets.size()) - 1; i >= 0; --i)
+			sheets[i].first->setStyleSheet(sheets[i].second);
+		if (!all.isEmpty()) qApp->setStyleSheet(all);
+		rewrapping_ = false;
+	}
+	void put_under(QWidget *w) {
+		QStyle *const own = w->style();
 		const QString name = Qtty::style_name(own);
 		rewrapping_ = true;
 		if (auto *const proxy = qobject_cast<QProxyStyle *>(own)) {
@@ -1144,13 +1171,17 @@ void render_once(QWidget &win, CellBuffer &buf, QVector<CellImage> *placements) 
 	const RootPrerender root(&win);            // a window that is a surface
 	CellPaintDevice dev(buf);
 	QPainter p(&dev);
+	EffectsOff off;
+	quiet_effects(&win, off);
 	win.render(&p, QPoint(), QRegion(),
 	           QWidget::RenderFlags(QWidget::DrawWindowBackground | QWidget::DrawChildren));
 	p.end();
+	restore_effects(off);
 	// After the painter is closed, for the reason cell_geometry.h gives: a
 	// widget's own background fill writes whole Cells, so the attribute has
 	// to be laid on top of the frame rather than under it.
 	apply_blink(win, buf, dev.origin);
+	underline_current_item(win, buf, dev.origin);
 	dev.settle_placements();
 	buf.images = dev.placements;
 	if (placements) *placements = dev.placements;
@@ -1626,7 +1657,9 @@ static int drive(QWidget &win, ITerminalBackend &backend,
 	win.move(0, 0);
 	window_asked(&win, win.size());
 	win.resize(cells.width() * GridMetrics::cw(), cells.height() * GridMetrics::ch());
-	win.show();
+	// Not again for one the program has shown: QDialog::show() sends a second
+	// showEvent(), and lxqt-sudo counts its attempts there.
+	if (!win.isVisible()) win.show();
 	QCoreApplication::processEvents();
 	report_window_fit(&win, cells);
 	set_focus_widget(win.focusWidget());

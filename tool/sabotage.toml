@@ -12560,3 +12560,115 @@ find = "\t    || (root && !root->isVisible() && g_current && g_had.contains(g_cu
 into = "\t    || false;"
 count = 1
 check = "and a window it opens comes to the front, the first one being"
+
+[[sabotage]]
+name = "input that comes before the sink is thrown away"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\tif (pending_.size() > kUnclaimedMax) {"
+into = "\t\tif (!pending_.isEmpty()) {"
+count = 1
+check = "nor a key read before there is a window to take it"
+
+[[sabotage]]
+name = "exec() shows a window that is shown"
+file = "src/runtime/application.cpp"
+find = "\tif (!win.isVisible()) win.show();"
+into = "\twin.show();"
+count = 1
+check = "and a window the program had shown is not shown a second time"
+
+[[sabotage]]
+name = "the active window stays the first one shown"
+file = "src/runtime/input_router.cpp"
+find = "\tfollow_active_window(target);\n"
+into = ""
+count = 1
+check = "Escape closes the dialog in front, whatever shortcut the active window behind it has"
+
+[[sabotage]]
+name = "a snapshot draws an effect's picture"
+file = "src/runtime/application.cpp"
+find = "\tquiet_effects(&win, off);\n"
+into = ""
+count = 1
+check = "a widget with a shadow, a tint or an opacity keeps its words"
+
+[[sabotage]]
+name = "a snapshot leaves the program's effects off"
+file = "src/runtime/application.cpp"
+find = "\trestore_effects(off);\n"
+into = ""
+count = 1
+check = "and has its effect back afterwards"
+
+[[sabotage]]
+name = "an opacity of nought is turned off as well"
+file = "src/runtime/effects.cpp"
+find = "\t\treturn opacity->opacity() > 0;"
+into = "\t\treturn opacity->opacity() >= 0;"
+count = 1
+check = "while an opacity of nought still hides it"
+
+[[sabotage]]
+name = "a run draws an effect's picture"
+file = "src/runtime/compositor.cpp"
+find = "\t\tquiet_effects(w, effects_off_);\n"
+into = ""
+count = 1
+check = "a run turns an effect off and draws the words"
+
+[[sabotage]]
+name = "an effect that fades to nothing stays off"
+file = "src/runtime/effects.cpp"
+find = "\t\t\toff.removeAll(effect);\n\t\t\teffect->setEnabled(true);"
+into = "\t\t\toff.removeAll(effect);"
+count = 1
+check = "until the effect hides them, as one that fades does"
+
+[[sabotage]]
+name = "a run leaves the program's effects off"
+file = "src/runtime/compositor.cpp"
+find = "\trestore_effects(effects_off_);\n"
+into = ""
+count = 1
+check = "and it is on again when the run is over"
+
+[[sabotage]]
+name = "a glyph run writes nothing"
+file = "src/render/glyph_run.cpp"
+find = "\t\tpainter.drawText(position + places[first], text);\n"
+into = ""
+count = 1
+check = "QPainter::drawGlyphRun() writes its text, in its columns and with its line under it"
+
+[[sabotage]]
+name = "a dialog at the edge has no frame"
+file = "src/runtime/compositor.cpp"
+find = "\t\tif (ring.width() <= out.cols() && ring.height() <= out.rows())\n"
+into = "\t\tif (ring.isEmpty())\n"
+count = 1
+check = "a dialog against the terminal's edge stands off it by its frame, where there is room for one"
+
+[[sabotage]]
+name = "a dialog is moved where no frame fits"
+file = "src/runtime/compositor.cpp"
+find = "\t\tif (ring.width() <= out.cols() && ring.height() <= out.rows())\n"
+into = "\t\tif (!ring.isEmpty())\n"
+count = 1
+check = "and where there is none it stays where it was put"
+
+[[sabotage]]
+name = "QItemDelegate's current item is not marked"
+file = "src/runtime/application.cpp"
+find = "\tunderline_current_item(win, buf, dev.origin);\n"
+into = ""
+count = 1
+check = "the current item of a view that paints with QItemDelegate is underlined while the view has the keys"
+
+[[sabotage]]
+name = "a widget's own style is lost behind a sheet"
+file = "src/runtime/application.cpp"
+find = "\t\tif (told) return;\n\t\tQVector<QPair<QWidget *, QString>> sheets;"
+into = "\t\treturn;\n\t\tQVector<QPair<QWidget *, QString>> sheets;"
+count = 1
+check = "nor does a style sheet over it bring the desktop's back, in its headings or it"

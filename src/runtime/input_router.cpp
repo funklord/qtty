@@ -2698,6 +2698,27 @@ static bool page_keys_ignore_ctrl(const QWidget *w) {
 	    || (w && qobject_cast<const QCalendarWidget *>(w->parentWidget()));
 }
 
+// A window an unmodified program showed before qtty had it was made the active
+// one by the platform, and stays it: the windows shown later have no platform
+// window to be activated. Qt's own shortcut map serves the active window, so
+// Escape in a settings dialog went to the main window's Escape behind it.
+// Where no window ever was active, none is made so.
+static void follow_active_window(QWidget *target) {
+	QWidget *const active = QApplication::activeWindow();
+	if (!active || !target || QApplication::activePopupWidget()) return;
+	QWidget *const window = target->window();
+	if (window == active) return;
+	qCDebug(lc_input, "the active window follows the keys: %s \"%s\" to %s \"%s\"",
+	        active->metaObject()->className(), qUtf8Printable(active->windowTitle()),
+	        window->metaObject()->className(), qUtf8Printable(window->windowTitle()));
+	QT_WARNING_PUSH
+	QT_WARNING_DISABLE_DEPRECATED
+	// QWidget::activateWindow(), which Qt would have instead, asks the
+	// platform's window, and there is none.
+	QApplication::setActiveWindow(window);
+	QT_WARNING_POP
+}
+
 void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	Qt::KeyboardModifiers mods;
 	const int key = desktop_key(k, &mods);
@@ -2765,6 +2786,8 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	// they keep. A view, an editor and an application's own widget may mean
 	// something by it, and are asked first as ever.
 	if (page_keys_ignore_ctrl(target) && step_tab()) return;
+	follow_active_window(target);
+	if (!alive) return;
 	QKeyEvent press(QEvent::KeyPress, key, mods, k.native_scan_code, 0, 0,
 	                text, k.auto_repeat);
 	QApplication::sendEvent(target, &press);

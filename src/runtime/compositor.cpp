@@ -4,6 +4,7 @@
 #include "qtty/runtime.h"
 #include "../render/root_paint.h"
 #include "frame_request.h"
+#include "effects.h"
 #include "../render/placement_cut.h"
 #include "late_font.h"
 #include "handover.h"
@@ -1283,6 +1284,7 @@ static void draw_window_tabs(CellBuffer &out, const QVector<QWidget *> &tabs,
 
 Compositor::~Compositor()
 {
+	restore_effects(effects_off_);
 	g_tabs.clear();
 	g_tab_spans.clear();
 	g_switch_routers.removeAll(router_);
@@ -1309,6 +1311,7 @@ void Compositor::compose(CellBuffer &out) {
 		if (!w->testAttribute(Qt::WA_TranslucentBackground))
 			covers(cells_at(w, at), dev.placements.size());
 		dev.origin = at;
+		quiet_effects(w, effects_off_);
 		const RootPrerender root(w);           // a window that is a surface
 		QPainter p(&dev);
 		w->render(&p, QPoint(), QRegion(),
@@ -1321,6 +1324,7 @@ void Compositor::compose(CellBuffer &out) {
 		// same offset. Done once at the end it would map every secondary
 		// window through the last origin used.
 		apply_blink(*w, out, at);
+		underline_current_item(*w, out, at);
 		apply_hover(*w, out, at);
 	};
 	// section 5.4 step 3: walk QApplication::topLevelWidgets(), rather than
@@ -1571,6 +1575,15 @@ void Compositor::compose(CellBuffer &out) {
 		if (ours)
 			want.moveTopLeft(centred_in(w->size(), out.cols(), out.rows(),
 			                            cw, ch));
+		// Off the edge by the width of its frame, where there is room for
+		// one. A dialog with a parent is put over the middle of it by Qt, so
+		// a tall one stood on the first row and had no frame and no title,
+		// and its first line ran on from the menu bar's: KDiff3's settings.
+		const QRect ring = cells_at(w, want.topLeft()).adjusted(-1, -1, 1, 1);
+		if (ring.width() <= out.cols() && ring.height() <= out.rows())
+			want.translate(
+			    (qMax(0, -ring.left()) - qMax(0, ring.right() - out.cols() + 1)) * cw,
+			    (qMax(0, -ring.top()) - qMax(0, ring.bottom() - out.rows() + 1)) * ch);
 		if (w == active_modal) {
 			// design.md section 7's policy runs on the layer that OWNS INPUT,
 			// not on the root. A modal owns input while it is up (section

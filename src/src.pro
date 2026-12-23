@@ -26,6 +26,7 @@ HEADERS += \
     ../include/qtty/drag.h \
     ../include/qtty/qdrag_exec.h \
     ../include/qtty/qapplication_beep.h \
+    ../include/qtty/qpainter_drawglyphrun.h \
     ../include/qtty/unmodified.h \
     ../include/qtty/qsystemtrayicon_show.h \
     ../include/qtty/windows.h \
@@ -38,6 +39,7 @@ HEADERS += \
     standard_icons.h \
     runtime/hover.h \
     runtime/stand_down.h \
+    runtime/effects.h \
     core/bidi.h \
     core/wide_table.h \
     core/terminal_font.h \
@@ -58,11 +60,13 @@ SOURCES += \
     core/color.cpp \
     core/theme.cpp \
     grid/grid_style.cpp \
+    render/glyph_run.cpp \
     render/cell_paint.cpp \
     widget/cell_item_delegate.cpp \
     widget/raster_widget.cpp \
     runtime/input_router.cpp \
     runtime/keyboard_state.cpp \
+    runtime/effects.cpp \
     runtime/compositor.cpp \
     runtime/application.cpp \
     runtime/tray.cpp \

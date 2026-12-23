@@ -39,6 +39,7 @@
 #include <QHash>
 #include <QIconEngine>
 #include <QAbstractItemView>
+#include <QItemDelegate>
 #include <QCommandLinkButton>
 #include <QLabel>
 #include <QLineEdit>
@@ -950,6 +951,40 @@ bool item_view_current(const QStyleOptionViewItem *vi, const QWidget *w) {
 	if (!vi || !vi->index.isValid() || !owns_focus(w)) return false;
 	const auto *view = qobject_cast<const QAbstractItemView *>(w);
 	return view && vi->index == view->currentIndex();
+}
+
+// The current item of a view that paints with QItemDelegate, the one from
+// before styles drew items. It asks the style for the focus rectangle alone,
+// and only where State_HasFocus is set, which it never is here: in
+// lxqt-leave, whose list selects nothing either, the arrows moved something
+// that could not be seen. So its words are underlined after it has painted.
+void underline_current_item(QWidget &root, CellBuffer &buf, const QPoint &origin) {
+	QWidget *const focus = focusWidget();
+	auto *view = qobject_cast<QAbstractItemView *>(focus);
+	if (!view && focus) view = qobject_cast<QAbstractItemView *>(focus->parentWidget());
+	if (!view || view->window() != root.window() || !view->isVisibleTo(&root)) return;
+	const QModelIndex index = view->currentIndex();
+	if (!index.isValid()) return;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+	const QAbstractItemDelegate *const paints = view->itemDelegateForIndex(index);
+#else
+	const QAbstractItemDelegate *const paints = view->itemDelegate(index);
+#endif
+	if (!qobject_cast<const QItemDelegate *>(paints)) return;
+	const QRect seen = view->visualRect(index) & view->viewport()->rect();
+	if (seen.isEmpty()) return;
+	const QRect cells = cells_of_rect(seen, view->viewport(), origin)
+	                    & QRect(0, 0, buf.cols(), buf.rows());
+	for (int y = cells.top(); y <= cells.bottom(); ++y) {
+		int first = cells.right() + 1, last = -1;
+		for (int x = cells.left(); x <= cells.right(); ++x)
+			if (buf.at(x, y).ch != QStringLiteral(" ")) {
+				first = qMin(first, x);
+				last = x;
+			}
+		for (int x = first; x <= last; ++x)
+			buf.at(x, y).attrs |= Attr::Underline;
+	}
 }
 
 // ------------------------------------------------- font provisioning (5.3/R3)

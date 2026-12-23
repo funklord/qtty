@@ -65648,3 +65648,44 @@ in a table with no border. They could be moved apart as they are painted, but a
 label is as wide as its document says, which this library does not decide, so
 the last column would lose its end for it. Changing the document's padding
 instead would change what a program saves.
+
+### 8.871 Two dozen more installed programs, driven (2026-12-23)
+
+Programs no pass had looked at, run as 8.845 runs them and worked by keys and
+presses, beside the same program drawn by Qt alone. What was wrong was seldom
+the program's own:
+
+- **A graphics effect made a picture of its widget's words.** Qt draws a widget
+  with a `QGraphicsEffect` into a pixmap for the effect to work on, and in cells
+  that is a picture of small text: beerssh's buttons at eight tenths showed the
+  upper halves of their letters. A shadow, a tint and a strength are nothing a
+  cell has, so those three effects are off for as long as a run draws the
+  window. An opacity of nought still hides, a blur still makes its content
+  unreadable, which is what it is for, and an effect of the program's own is
+  left alone, nothing being known of it. Off for the run and not for each
+  frame: every change of an effect asks for a repaint.
+- **`QPainter::drawGlyphRun()` drew nothing.** A paint engine is handed a text
+  item with no letters. The face says which letter each glyph is, so
+  `qtty/qpainter_drawglyphrun.h`, in `unmodified.h` with the rest, writes the
+  run as text. beerssh's whole terminal is drawn that way. A ligature is known
+  only where Qt kept the string (6.5), and is a replacement mark where not.
+- **The main window's shortcuts fired from a dialog over it.** A program shows
+  its window before `exec()`, the platform makes it the active one, and no
+  window shown later is ever activated, so Qt's own shortcut map went on
+  serving the first. The active window follows the keys now. The comment that
+  no window is ever active here was true of a program that calls `setup()` and
+  of no other.
+- **Input read before there was a window for it was dropped**, a piece at a
+  time: the window's first show runs in between, and a slow one let a
+  terminal's late answer begin there and end in a search field. This is the
+  `5635c455b2...` seen in pcmanfm-qt's filter.
+- **`QItemDelegate` never marked the current item**, since it does so for
+  `State_HasFocus` alone, never set here. Its words are underlined once it has
+  painted.
+- **A tall dialog against the terminal's edge had no frame and no title**; it
+  is moved by the width of the frame where there is room.
+- **A widget's own style was out of reach behind a style sheet**, and its
+  headings take the sheet's style too: Clementine's were white between the
+  names. The sheets are taken off, qtty's style put under it, and laid on again.
+- **A dialog shown before `exec()` got a second `showEvent()`**, by which
+  lxqt-sudo counts its attempts.

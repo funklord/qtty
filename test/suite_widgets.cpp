@@ -12437,6 +12437,34 @@ int suite_widgets() {
 		      && drawn(QStyleFactory::create(QStringLiteral("Fusion"))) == plain,
 		      "and one given a plain style measures and draws as the rest do");
 
+		// The same under a window's style sheet, in either order: the sheet
+		// stands before the widget's style, and its headings take both.
+		const auto sheeted = [](bool own, bool sheet_first) {
+			const QString sheet = QStringLiteral("QLabel { color: red }");
+			QWidget win;
+			win.setAttribute(Qt::WA_DontShowOnScreen);
+			if (sheet_first) win.setStyleSheet(sheet);
+			QTreeWidget tree(&win);
+			tree.setHeaderLabels({ QStringLiteral("Track"), QStringLiteral("Title") });
+			QProxyStyle *const style = own ? new QProxyStyle : nullptr;
+			if (own) { style->setParent(&win); tree.setStyle(style); }
+			if (!sheet_first) win.setStyleSheet(sheet);
+			tree.setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(24, 4)));
+			win.resize(GridMetrics::cells(24, 4));
+			win.show();
+			const QString frame = Qtty::test::snapshot_of(win, 24, 4);
+			return win.styleSheet() == sheet ? frame : QStringLiteral("no sheet");
+		};
+		const QString theirs = sheeted(false, true);
+		const bool before = sheeted(true, true) == theirs;
+		const bool after = sheeted(true, false) == theirs;
+		printf("info: a tree with a style of its own under a sheet is drawn as"
+		       " any other: sheet first %d, style first %d\n", int(before),
+		       int(after));
+		CHECK(before && after && theirs.contains(QStringLiteral("Track")),
+		      "nor does a style sheet over it bring the desktop's back, in its"
+		      " headings or it");
+
 		// A widget that moves the painter to each of its cells and asks the
 		// style for a heading at 0,0: qps's table.
 		struct Heads : QWidget {

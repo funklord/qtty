@@ -1057,6 +1057,145 @@ int suite_runtime() {
 		      " again");
 	}
 
+	// ---- a tall dialog placed at the terminal's edge keeps its frame ----
+	{
+		QVector<QPointer<QWidget>> left;
+		for (QWidget *w : QApplication::topLevelWidgets())
+			if (w->isVisible()) { left.append(w); w->hide(); }
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(GridMetrics::cells(40, 14));
+		win.show();
+		QDialog tall(&win);
+		tall.setAttribute(Qt::WA_DontShowOnScreen);
+		tall.setModal(true);
+		tall.setWindowTitle(QStringLiteral("Settings"));
+		tall.resize(GridMetrics::cells(20, 12));
+		tall.show();
+		InputRouter r(&win);
+		Compositor c(&win, &r);
+		int framed = 0;
+		for (const QPoint &at : { QPoint(0, 0), QPoint(20, 2), QPoint(5, 1) }) {
+			tall.move(at.x() * GridMetrics::cw(), at.y() * GridMetrics::ch());
+			CellBuffer b(40, 14);
+			c.compose(b);
+			framed += b.to_text().contains(QStringLiteral("Settings"));
+		}
+		CHECK(framed == 3, "a dialog against the terminal's edge stands off it"
+		      " by its frame, where there is room for one");
+		tall.resize(GridMetrics::cells(20, 13));
+		tall.move(0, GridMetrics::ch());
+		CellBuffer b(40, 14);
+		c.compose(b);
+		CHECK(!b.to_text().contains(QStringLiteral("Settings"))
+		      && tall.y() == GridMetrics::ch(),
+		      "and where there is none it stays where it was put");
+		tall.hide();
+		for (const QPointer<QWidget> &w : left) if (w) w->show();
+	}
+
+	// ---- a graphics effect is off for as long as a run draws the window ----
+	{
+		QVector<QPointer<QWidget>> left;
+		for (QWidget *w : QApplication::topLevelWidgets())
+			if (w->isVisible()) { left.append(w); w->hide(); }
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(GridMetrics::cells(20, 3));
+		QLabel words(QStringLiteral("shaded"), &win);
+		words.setGeometry(QRect(QPoint(0, GridMetrics::ch()), GridMetrics::cells(10, 1)));
+		auto *const fade = new QGraphicsOpacityEffect;
+		fade->setOpacity(0.7);
+		words.setGraphicsEffect(fade);
+		win.show();
+		InputRouter r(&win);
+		bool drawn = false, off = false, hidden = false;
+		{
+			Compositor c(&win, &r);
+			const auto frame = [&c] {
+				CellBuffer b(20, 3);
+				c.compose(b);
+				return b.to_text();
+			};
+			drawn = frame().contains(QStringLiteral("shaded"));
+			off = !fade->isEnabled();
+			fade->setOpacity(0);
+			hidden = !frame().contains(QStringLiteral("shaded"));
+		}
+		CHECK(drawn && off, "a run turns an effect off and draws the words");
+		CHECK(hidden, "until the effect hides them, as one that fades does");
+		fade->setOpacity(0.7);
+		{ Compositor c(&win, &r); CellBuffer b(20, 3); c.compose(b); }
+		CHECK(fade->isEnabled(), "and it is on again when the run is over");
+		for (const QPointer<QWidget> &w : left) if (w) w->show();
+	}
+
+	// ---- a dialog beside a window the platform had made the active one ----
+	{
+		QVector<QPointer<QWidget>> left;
+		for (QWidget *w : QApplication::topLevelWidgets())
+			if (w->isVisible()) { left.append(w); w->hide(); }
+		struct Counts : QDialog {
+			int shows = 0;
+			void showEvent(QShowEvent *e) override {
+				++shows;
+				QDialog::showEvent(e);
+			}
+		};
+		NullBackend backend(QSize(40, 12));
+		Counts first;
+		auto *list = new QListWidget(&first);
+		list->addItem(QStringLiteral("row"));
+		list->setFocus();
+		int behind = 0;
+		QObject::connect(new QShortcut(QKeySequence(Qt::Key_Escape), &first),
+		                 &QShortcut::activated, [&] { ++behind; });
+		// As an unmodified program does, before exec() has the window.
+		first.show();
+		QT_WARNING_PUSH
+		QT_WARNING_DISABLE_DEPRECATED
+		QApplication::setActiveWindow(&first);
+		QT_WARNING_POP
+		QDialog settings;
+		auto *field = new QListWidget(&settings);
+		field->addItem(QStringLiteral("setting"));
+		field->setFocus();
+		bool open = true;
+		int step = 0;
+		QTimer steps;
+		steps.setInterval(20);
+		QObject::connect(&steps, &QTimer::timeout, [&] {
+			if (QThread::currentThread()->loopLevel() < 1) return;
+			Qtty::redraw();
+			Qtty::redraw();
+			switch (step++) {
+			case 0: settings.show(); break;
+			case 1:
+				backend.sink()->on_key({Qt::Key_Escape, QString(), false,
+				                        false, false});
+				break;
+			case 2: open = settings.isVisible(); break;
+			case 3: QCoreApplication::exit(0); break;
+			default: break;
+			}
+		});
+		steps.start();
+		exec(*qApp, first, backend);
+		steps.stop();
+		QT_WARNING_PUSH
+		QT_WARNING_DISABLE_DEPRECATED
+		QApplication::setActiveWindow(nullptr);
+		QT_WARNING_POP
+		for (const QPointer<QWidget> &w : left) if (w) w->show();
+		printf("info: Escape closed the dialog %d, reached the window behind"
+		       " %d time(s); %d showEvent()s\n", int(!open), behind, first.shows);
+		CHECK(!open && behind == 0,
+		      "Escape closes the dialog in front, whatever shortcut the active"
+		      " window behind it has");
+		CHECK(first.shows == 1,
+		      "and a window the program had shown is not shown a second time");
+	}
+
 	// ---- leaving asks every window, not the one exec() was given ----
 	{
 		struct Asks : QWidget {

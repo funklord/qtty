@@ -4185,8 +4185,22 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 	return true;
 }
 
+static constexpr int kUnclaimedMax = 64 * 1024;
+
 bool AnsiBackend::decode_one() {
-	if (!sink_) { pending_.clear(); return false; }
+	// Kept until there is somebody to take it. The window's first show runs
+	// between the two, and a slow one was long enough for a terminal's late
+	// answer to begin here: its first part was dropped and the rest typed
+	// into the field with the focus, as was all but the end of what a person
+	// typed meanwhile.
+	if (!sink_) {
+		if (pending_.size() > kUnclaimedMax) {
+			qCWarning(lc_terminal, "%d bytes of input with no window to take them,"
+			          " dropped", int(pending_.size()));
+			pending_.clear();
+		}
+		return false;
+	}
 	const unsigned char c = pending_[0];
 
 	// Inside a bracketed paste every byte is content until the closing CSI,
