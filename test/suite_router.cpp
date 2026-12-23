@@ -14585,6 +14585,32 @@ int suite_router() {
 		r.on_key({Qt::Key_Escape, QString(), false, false, false});
 		QCoreApplication::processEvents();
 
+		// ANOTHER WINDOW'S ROUTER hears of the same hide and leaves it to
+		// this one. It is made first, so that its answer would be the last.
+		{
+			QWidget other, one;
+			for (QWidget *w : {&other, &one}) {
+				w->setAttribute(Qt::WA_DontShowOnScreen);
+				w->resize(GridMetrics::cells(20, 4));
+			}
+			auto *const elsewhere = new QLineEdit(&other);
+			auto *const goes = new QLineEdit(&one);
+			auto *const stays = new QLineEdit(&one);
+			stays->move(0, GridMetrics::ch());
+			other.show();
+			one.show();
+			InputRouter theirs(&other), ours(&one);
+			QCoreApplication::processEvents();
+			elsewhere->setFocus();
+			goes->setFocus();
+			set_focus_widget(goes);
+			goes->hide();
+			QCoreApplication::processEvents();
+			CHECK(Qtty::focusWidget() == stays,
+			      "and a hidden field's focus goes on in its own window,"
+			      " whatever other window has a router");
+		}
+
 		// A STACKED WIDGET, which is the control and is why the repair is
 		// deferred to the end of the event rather than run inside the hide.
 		// Qt hides the old page BEFORE showing the new one, so a repair that
@@ -17743,13 +17769,17 @@ int suite_router() {
 		int finished = 0;
 		QObject::connect(field, &QLineEdit::editingFinished, [&] { ++finished; });
 		auto *const other = qobject_cast<QLineEdit *>(takes.first());
+		field->setFocus();
+		set_focus_widget(field);
+		r.on_key(KeyEvent{0, QStringLiteral("a"), false, false, false});
 		click(other, 0);
 		r.on_key(KeyEvent{0, QStringLiteral("x"), false, false, false});
-		CHECK(other->text() == QStringLiteral("x") && field->text().isEmpty()
+		CHECK(other->text() == QStringLiteral("x")
+		      && field->text() == QStringLiteral("a")
 		      && finished == 1,
 		      "so what is typed after it goes where it was, and the field left"
 		      " has been told");
-		CHECK(click(list, 1) == list && click(takes.at(3), 1) == field,
+		CHECK(click(takes.at(4), 1) == takes.at(4) && click(list, 1) == field,
 		      "and the wheel gives it to what takes it from a wheel");
 	}
 

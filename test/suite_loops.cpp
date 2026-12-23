@@ -1662,8 +1662,19 @@ int suite_loops() {
 	//
 	// A modal dialog has the mouse, and what is outside it was dropped, the
 	// release that ends a gesture included: a drag went on for ever, and a
-	// button stayed down.
+	// button stayed down. Nor is it dropped on the dialog, which takes drops.
 	{
+		struct Taking : QDialog {
+			int drops = 0;
+			using QDialog::QDialog;
+			void dragEnterEvent(QDragEnterEvent *e) override {
+				e->acceptProposedAction();
+			}
+			void dropEvent(QDropEvent *e) override {
+				++drops;
+				e->acceptProposedAction();
+			}
+		};
 		struct Source : QWidget {
 			Qt::DropAction did = Qt::CopyAction;
 			using QWidget::QWidget;
@@ -1679,7 +1690,8 @@ int suite_loops() {
 		h.setAttribute(Qt::WA_DontShowOnScreen);
 		h.resize(GridMetrics::cells(40, 12));
 		h.show();
-		QDialog d(&h);
+		Taking d(&h);
+		d.setAcceptDrops(true);
 		d.setAttribute(Qt::WA_DontShowOnScreen);
 		d.setModal(true);
 		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
@@ -1707,7 +1719,7 @@ int suite_loops() {
 		QEventLoop settle;
 		QTimer::singleShot(250, &settle, &QEventLoop::quit);
 		settle.exec();
-		CHECK(!stuck && from->did == Qt::IgnoreAction,
+		CHECK(!stuck && from->did == Qt::IgnoreAction && !d.drops,
 		      "a drag begun in a modal dialog and let go outside it is over");
 		r.on_mouse({QPoint(6, 5), 1, true, false, false, 0});
 		const bool down = button->isDown();

@@ -2734,7 +2734,7 @@ file = "src/runtime/input_router.cpp"
 find = "\t\t\tconst bool mine = belongs_to(w, win_, cur_);"
 into = "\t\t\tconst bool mine = true;"
 count = 1
-check = "committing an item view's edit hands focus back to the view"
+check = "and a hidden field's focus goes on in its own window, whatever other window has a router"
 
 [[sabotage]]
 # The caret rectangle's TOP taken again instead of its centre, which puts

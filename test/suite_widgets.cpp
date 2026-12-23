@@ -782,6 +782,9 @@ int suite_widgets() {
 		sl->setRange(0, 100);
 		sl->setValue(0);
 		sl->setGeometry(0, GridMetrics::ch(), GridMetrics::cw() * 20, GridMetrics::ch());
+		// The press gives neither the focus, which is reverse as well.
+		btn->setFocusPolicy(Qt::NoFocus);
+		sl->setFocusPolicy(Qt::NoFocus);
 		h.resize(GridMetrics::cells(20, 2));
 		h.show();
 		QCoreApplication::processEvents();

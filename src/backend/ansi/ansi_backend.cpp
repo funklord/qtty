@@ -4304,7 +4304,7 @@ bool AnsiBackend::decode_one() {
 	// left. One thing a turn, since the move's handler reads input too and
 	// may have taken what is pending here.
 	const auto a_key = [this] {
-		return pending_[0] != 0x1b
+		return pending_.at(0) != 0x1b
 		    || (pending_.size() > 1 && !strchr("[]P_^X", pending_[1]));
 	};
 	if (moved_to_ && a_key()) {
