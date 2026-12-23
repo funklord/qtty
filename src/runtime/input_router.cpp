@@ -2454,6 +2454,12 @@ bool InputRouter::match_shortcut(const KeyEvent &k) {
 	Qt::KeyboardModifiers mods;
 	const int key = desktop_key(k, &mods);
 	if (!key || key == Qt::Key_unknown) return false;
+	// A modifier by itself, which a terminal reports once it reports every
+	// key, is part of the chord to come. Qt passes over it too: taken for a
+	// chord, the Ctrl of "Ctrl+K, Ctrl+C"'s second ended the sequence.
+	if (key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Meta
+	    || key == Qt::Key_Alt || key == Qt::Key_AltGr)
+		return false;
 	const QKeySequence pressed(Qtty::combined_key(mods, Qt::Key(key)));
 	// WITH THE CHORDS BEFORE IT, where a shortcut of several has been begun.
 	// "Ctrl+K, Ctrl+C" was compared whole with one chord and never fired.

@@ -17626,5 +17626,26 @@ int suite_router() {
 		if (!was.isNull()) qputenv("QTTY_ESCAPE", was);
 	}
 
+	// ---- a shortcut of several chords, and the Ctrl of the second --------
+	//
+	// Where the terminal reports every key, Ctrl going down is one of its own.
+	{
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(GridMetrics::cells(20, 4));
+		win.show();
+		QCoreApplication::processEvents();
+		int fired = 0;
+		QShortcut both(QKeySequence(QStringLiteral("Ctrl+K, Ctrl+B")), &win);
+		QObject::connect(&both, &QShortcut::activated, [&] { ++fired; });
+		InputRouter r(&win);
+		r.on_key(KeyEvent{Qt::Key_Control, QString(), true, false, false});
+		r.on_key(KeyEvent{Qt::Key_K, QString(), true, false, false});
+		r.on_key(KeyEvent{Qt::Key_Control, QString(), true, false, false});
+		r.on_key(KeyEvent{Qt::Key_B, QString(), true, false, false});
+		CHECK(fired == 1, "a modifier pressed between two chords of a shortcut"
+		      " does not end it");
+	}
+
 	return fails;
 }

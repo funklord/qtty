@@ -12374,3 +12374,11 @@ find = "\t\t\t\tif (!grab_ || grab_->window() != modal\n\t\t\t\t    || !(m.motio
 into = "\t\t\t\tif (true) {"
 count = 1
 check = "and a button pressed in one and let go outside comes up again, unclicked"
+
+[[sabotage]]
+name = "a modifier ends a begun shortcut"
+file = "src/runtime/input_router.cpp"
+find = "\tif (key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Meta\n"
+into = "\tif (key == Qt::Key_Shift || key == Qt::Key_Meta\n"
+count = 1
+check = "a modifier pressed between two chords of a shortcut does not end it"
