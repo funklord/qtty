@@ -379,6 +379,8 @@ TEST_PLATFORMS ?= offscreen
 # waiting on an event loop that never started hung until it was killed from
 # another terminal, and it was being run by hand at the time to find out why.
 TEST_TIMEOUT ?= 300
+# By name, `make test TEST_SUITES="render router"`; empty is all of them.
+TEST_SUITES =
 
 # test/ is not a SUBDIR of qtty.pro, so the default build cannot produce a
 # test binary at all -- which is the rule in build-and-commit.md, and also
@@ -425,7 +427,7 @@ test: tests-build
 		[ -x "$$binary" ] && [ -f "$$binary" ] || continue; \
 		ran=$$((ran + 1)); \
 		echo "--- $$binary"; \
-		if $(TEST_ENV) timeout $(TEST_TIMEOUT) "$$binary"; then :; else \
+		if $(TEST_ENV) timeout $(TEST_TIMEOUT) "$$binary" $(TEST_SUITES); then :; else \
 			rc=$$?; failed=$$((failed + 1)); \
 			echo "test: $$binary exited $$rc" >&2; \
 			case "$$rc" in \

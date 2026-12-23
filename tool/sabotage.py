@@ -210,6 +210,10 @@ def run(cmd, timeout, cwd=ROOT):
 		return None
 
 
+# The suites --suite named, or all of them.
+g_suites = []
+
+
 def build_and_test():
 	"""Build, then run the suite. Returns (ok, output) or (None, why).
 
@@ -222,7 +226,9 @@ def build_and_test():
 		return None, "the build timed out"
 	if b.returncode != 0:
 		return None, "the build failed:\n" + (b.stdout + b.stderr)[-2000:]
-	t = run(["make", "test"], TEST_TIMEOUT)
+	t = run(["make", "test"]
+	        + (["TEST_SUITES=" + " ".join(g_suites)] if g_suites else []),
+	        TEST_TIMEOUT)
 	if t is None:
 		return None, "the suite timed out"
 	return t.returncode == 0, t.stdout
@@ -275,6 +281,19 @@ def check_of(fail_line, green):
 def passing_checks(output):
 	return [ln[len("PASS: "):].strip()
 	        for ln in output.splitlines() if ln.startswith("PASS: ")]
+
+
+def suites_of(output):
+	"""Which suites passed each check, by the headers the program prints."""
+	where, suite = {}, None
+	for ln in output.splitlines():
+		if ln.startswith("== ") and ln.endswith(" =="):
+			suite = ln[3:-3]
+		elif ln.startswith("PASS: ") and suite:
+			names = where.setdefault(ln[len("PASS: "):].strip(), [])
+			if suite not in names:
+				names.append(suite)
+	return where
 
 
 # What the docstring says, reachable from the program -- and the arguments,
@@ -334,7 +353,7 @@ def usage():
 USAGE = """\
 sabotage.py -- break the code on purpose and confirm the suite says so.
 
-usage: sabotage.py [--validate] [--only TEXT] [--from N] [--to N]
+usage: sabotage.py [--validate] [--only TEXT [--suite NAME]] [--from N] [--to N]
                    [--dirty-ok] [--diff] [--names FILE] [--help]
 
 Runs every entry in tool/sabotage.toml: applies it, builds, runs the
@@ -358,7 +377,16 @@ and so is invisible to it. project.md 8.683.
                  is what `make check` runs.
   --only TEXT    run the entries whose name contains TEXT. Refuses when
                  it matches none, rather than reporting a green run over
-                 an empty list.
+                 an empty list. Given more than once it takes the entries
+                 of each, on one baseline.
+  --suite NAME   with --only: run this suite of the test program and not
+                 all of them, which is most of an entry's time. An entry
+                 whose check is in another is refused, its check not
+                 being among those that pass. May be given again.
+  --suite auto   run all of them once, unbroken, and for each entry only
+                 the suite its check is in. Goes without --only too: it
+                 proves every entry in a fraction of the time, and says
+                 nothing of what else an entry reddens.
   --from N       start at the Nth entry of the spec, numbered as the
                  per-entry line prints it. For resuming a run that was
                  interrupted: %(resume)s.
@@ -490,7 +518,7 @@ def known_arguments(argv):
 	until this was written. A tool that edits the tree owes its caller a
 	refusal it can read instead of an hour of work it did not ask for.
 	"""
-	takes_value = {"--only", "--from", "--to", "--names"}
+	takes_value = {"--only", "--suite", "--from", "--to", "--names"}
 	flags = takes_value | {"--validate", "--dirty-ok", "--diff", "--help",
 	                       "-h"}
 	i = 0
@@ -876,7 +904,21 @@ def main():
 	only = None
 	for i, a in enumerate(sys.argv):
 		if a == "--only" and i + 1 < len(sys.argv):
-			only = sys.argv[i + 1]
+			only = (only or []) + [sys.argv[i + 1]]
+		if a == "--suite" and i + 1 < len(sys.argv):
+			g_suites.append(sys.argv[i + 1])
+	# What a sweep leaves behind is a claim about every check there is.
+	# With `auto` too, which is why the sets of such a run are "partial".
+	by_check = g_suites == ["auto"]
+	if by_check:
+		if "--diff" in sys.argv:
+			say("sabotage: --diff compares whole runs, and --suite auto has"
+			    " none")
+			return 2
+		g_suites.clear()
+	if g_suites and only is None:
+		say("sabotage: --suite goes with --only")
+		return 2
 	# Resume, because a long run is interrupted more often than it is
 	# finished in one sitting: 90 minutes for 233 entries is an outer
 	# `timeout` away from stopping at 212, which is what happened the day
@@ -943,11 +985,15 @@ def main():
 	first, total = (start, start - 1 + len(spec)) if only is None else (1, 0)
 
 	if only is not None:
-		spec = [e for e in spec if only in e["name"]]
-		if not spec:
-			say("sabotage: --only %r matched no entry" % only)
-			return 2
-		say("sabotage: --only %r selected %d of the spec" % (only, len(spec)))
+		# Each by itself: a mistyped one among several would otherwise go by
+		# in a run that looks complete.
+		for text in only:
+			if not any(text in e["name"] for e in spec):
+				say("sabotage: --only %r matched no entry" % text)
+				return 2
+		spec = [e for e in spec if any(text in e["name"] for text in only)]
+		say("sabotage: --only %s selected %d of the spec"
+		    % (", ".join(repr(text) for text in only), len(spec)))
 		total = len(spec)
 
 	if not spec:
@@ -1015,7 +1061,8 @@ def main():
 		say("sabotage: baseline green, %d checks passing" % len(green))
 		# The suffix the SETS carry, computed here rather than at the end
 		# now that one of them is written before any entry runs.
-		whole = (only is None and start == 1
+		where = suites_of(out)
+		whole = (only is None and not by_check and start == 1
 		         and (stop is None or stop >= spec_size))
 		suffix = "" if whole else "-partial"
 		journal = Journal(only, start, total, green, suffix)
@@ -1094,6 +1141,8 @@ def main():
 				rc = 1
 				continue
 
+			if by_check:
+				g_suites[:] = where.get(hit[0], [])
 			ok, out = build_and_test()
 			with open(path, "wb") as f:
 				f.write(original)
