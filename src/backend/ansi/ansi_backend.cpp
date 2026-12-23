@@ -4214,6 +4214,20 @@ bool AnsiBackend::decode_one() {
 		return true;
 	}
 
+	// THE POINTER'S MOVE BEFORE THE KEY AFTER IT, whatever the key's spelling:
+	// only a CSI saw to it, so over a slow link, or in a busy program, Enter
+	// typed at the menu item the pointer had just reached took the one it had
+	// left. One thing a turn, since the move's handler reads input too and
+	// may have taken what is pending here.
+	const auto a_key = [this] {
+		return pending_[0] != 0x1b
+		    || (pending_.size() > 1 && !strchr("[]P_^X", pending_[1]));
+	};
+	if (moved_to_ && a_key()) {
+		deliver_move();
+		return true;
+	}
+
 	if (c == 0x1b) {                              // ESC sequences
 		if (pending_.size() < 2) return false;
 		if (pending_[1] == '[') {

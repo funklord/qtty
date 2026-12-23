@@ -8258,7 +8258,8 @@ int suite_backend() {
 
 	// The same on a link that takes 800 ms to answer, which the startup query
 	// learns: an answer that comes after it was given up is not that link's
-	// speed, and a stop and a continue leave no question open.
+	// speed, a stop and a continue leave no question open, and a key typed
+	// after the pointer moved is delivered after the move.
 	{
 		int pm = -1, ps = -1;
 		if (::openpty(&pm, &ps, nullptr, nullptr, nullptr) != 0) {
@@ -8277,9 +8278,18 @@ int suite_backend() {
 				for (int i = 0; i < 10; ++i)
 					QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
 			};
-			Recorder rec;
+			struct Order : Recorder {
+				QString said;
+				void on_key(const KeyEvent &k) override {
+					said += k.text.isEmpty() ? QStringLiteral("K") : k.text;
+				}
+				void on_mouse(const MouseEvent &) override {
+					said += QStringLiteral("m");
+				}
+			} rec;
 			bool asked = false, still_far = false, open = false, closed = false;
 			bool learns = false;
+			QStringList order;
 			{
 				fflush(stdout);
 				::dup2(ps, 0);
@@ -8333,6 +8343,14 @@ int suite_backend() {
 				learns = learns && pb.behind_ms() > 0;
 				say("\033[0n");
 				turn();
+				rec.said.clear();
+				for (const char *key : {"x", "\r", "\033OP", "\033y",
+				                        "\303\251"}) {
+					say((QByteArray("\033[<35;2;1M") + key).constData());
+					turn();
+					order += rec.said;
+					rec.said.clear();
+				}
 			}
 			char buf[8192];
 			while (::read(pm, buf, sizeof buf) > 0) { }
@@ -8345,8 +8363,9 @@ int suite_backend() {
 			::close(ps);
 			if (was.isNull()) qunsetenv("QTTY_PROBE_MS");
 			else              qputenv("QTTY_PROBE_MS", was);
-			printf("info: asked %d, far %d, open %d, closed %d, learns %d\n",
-			       asked, still_far, open, closed, learns);
+			printf("info: asked %d, far %d, open %d, closed %d, learns %d,"
+			       " order \"%s\"\n", asked, still_far, open, closed, learns,
+			       qPrintable(order.join(QLatin1Char(' '))));
 			CHECK(asked && still_far,
 			      "an answer that comes after it was given up does not make a"
 			      " far terminal a near one, and so one that is behind");
@@ -8355,6 +8374,10 @@ int suite_backend() {
 			      " when it goes on");
 			CHECK(learns, "and once its answer can no longer come, how long an"
 			      " answer takes is learned again");
+			CHECK(order == QStringList({"mx", "mK", "mK", "my",
+			                            QString("m") + QChar(0xe9)}),
+			      "a key typed after the pointer moved is delivered after the"
+			      " move, however it is spelled");
 		}
 	}
 
