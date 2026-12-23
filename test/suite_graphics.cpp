@@ -3796,6 +3796,39 @@ int suite_graphics() {
 			          && p1[0].identity() == p2[0].identity(),
 			      "and a picture inside the interval is the last one placed"
 			      " again, not the new frame uploaded");
+			// RESIZED inside the interval, by a splitter or the terminal: the
+			// last frame's cells are another shape's, and a larger one read
+			// past their end.
+			qputenv("QTTY_RASTER_FPS", "1");
+			const auto fit = [&](int cols, int rows) {
+				win.resize(GridMetrics::cells(cols, rows));
+				r->setGeometry(0, 0, cw * cols, ch * rows);
+			};
+			fit(4, 2);
+			r->paint = halves(Qt::red, Qt::blue);
+			Qtty::CellBuffer wide(4, 2), narrow(2, 2), large(30, 10);
+			Qtty::render_once(win, wide);
+			fit(2, 2);
+			Qtty::render_once(win, narrow);
+			fit(30, 10);
+			Qtty::render_once(win, large);
+			CHECK(narrow.at(0, 0).bg == Qtty::Color::indexed(196)
+			          && narrow.at(1, 1).bg == Qtty::Color::indexed(21)
+			          && large.at(29, 0).bg == Qtty::Color::indexed(196)
+			          && large.at(29, 9).bg == Qtty::Color::indexed(21),
+			      "one resized inside the interval is drawn anew at its size");
+			// Moved half out of its window, a picture is cut there at once.
+			Qtty::set_pixel_surfaces(true);
+			fit(4, 2);
+			Qtty::render_once(win, wide, &p1);
+			r->move(0, ch);
+			Qtty::render_once(win, wide, &p2);
+			CHECK(p1.size() == 1 && !p1[0].has_clip && p2.size() == 1
+			          && p2[0].cell_rect == QRect(0, 1, 4, 2) && p2[0].has_clip
+			          && p2[0].clip == QRect(0, 1, 4, 1),
+			      "and a picture moved inside it is cut where its window ends");
+			qunsetenv("QTTY_RASTER_FPS");
+			Qtty::set_pixel_surfaces(false);
 			Qtty::release_terminal(&t);
 		}
 

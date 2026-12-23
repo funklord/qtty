@@ -561,6 +561,7 @@ struct RasterWidget::Private {
 	Key key;
 	QVector<Out> out;
 	bool last_was_picture = false;
+	QSize shown;                        // in cells, what the last frame was
 	std::optional<CellImage> picture;   // the last one placed, for the cap
 };
 
@@ -623,7 +624,12 @@ void RasterWidget::paint_terminal(CellPaintDevice *dev, const Paint &how) {
 	const bool replay = fps > 0 && d->since.isValid() && tier == d->drawn
 	                 && d->since.elapsed() < 1000 / fps
 	                 && (tier == Tier::Picture) == d->last_was_picture
-	                 && (tier == Tier::Picture || d->cached);
+	                 && (tier == Tier::Picture || d->cached)
+	                 // One of another size is not this widget's any more:
+	                 // read by the new size, its cells were another row's,
+	                 // or past the end of them where the widget had grown.
+	                 && d->shown == how.cells.size();
+	d->shown = how.cells.size();
 	if (replay && !d->held) {
 		d->held = true;
 		QPointer<RasterWidget> self(this);
@@ -645,6 +651,9 @@ void RasterWidget::paint_terminal(CellPaintDevice *dev, const Paint &how) {
 		if (replay && d->picture.has_value()) {
 			CellImage again = *d->picture;
 			again.cell_rect = how.cells;
+			// Moved since, it may be cut elsewhere, or no longer.
+			again.has_clip = how.visible != how.cells;
+			again.clip = again.has_clip ? how.visible : QRect();
 			dev->place(again);
 			return;
 		}

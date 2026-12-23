@@ -12430,3 +12430,19 @@ find = "\tconst double k = qMin(4.0, qMax(double(film.width()) / widget.width(),
 into = "\tconst double k = qMax(double(film.width()) / widget.width(),\n\t                      double(film.height()) / widget.height());"
 count = 1
 check = "a film in a widget of one row is a picture of that row, at most four pixels to one of the grid's"
+
+[[sabotage]]
+name = "a capped picture is replayed at another size"
+file = "src/widget/raster_widget.cpp"
+find = "\t                 && d->shown == how.cells.size();"
+into = "\t                 && d->shown.width() * d->shown.height()\n\t                    >= how.cells.width() * how.cells.height();"
+count = 1
+check = "one resized inside the interval is drawn anew at its size"
+
+[[sabotage]]
+name = "a capped picture keeps its old cut"
+file = "src/widget/raster_widget.cpp"
+find = "\t\t\tagain.has_clip = how.visible != how.cells;\n\t\t\tagain.clip = again.has_clip ? how.visible : QRect();\n"
+into = ""
+count = 1
+check = "and a picture moved inside it is cut where its window ends"
