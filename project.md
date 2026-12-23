@@ -65583,6 +65583,21 @@ connection of its own now, as KDE's have, opened by `show()` and closed by
 `hide()`, and a refusal is logged. `test-tray` had hidden an icon as its last
 act, and shows it again and a second beside it now.
 
+### 8.865 A terminal lent out is neither drawn on nor read (2026-12-23)
+
+`suspend()` gave the terminal to a shell or an editor, and only the bell, the
+clipboard and notifications asked whether it had. `shell_out()`'s guide says
+its body blocks, and with `QProcess::execute()` it does; a body that waits for
+its process in an event loop, to have a timeout on it, runs the frame timer
+too. So **frames, the cursor and the title were drawn over the editor, and its
+keys were read by the program behind it**. Found from `audio_write()`, which
+had put its pieces there as well.
+
+The backend draws nothing and listens to no keys between the two. The frame
+after is whole, as after any handover, a title set meanwhile is written then,
+and sound not taken is offered again by the program, as when it is a second
+ahead. The media socket is no part of the terminal and plays on.
+
 ### 8.866 QSystemTrayIcon itself, for a program that asks (2026-12-23)
 
 Section 8.12's tray needed a program to write `Qtty::SystemTrayIcon`, and making

@@ -319,6 +319,9 @@ private:
 
 	ITerminalEventSink *sink_ = nullptr;
 	QSocketNotifier *notifier_ = nullptr;
+	bool input_ended_ = false;            // and is not listened to again
+	// Given up for a shell or an editor, which draws and reads there now.
+	bool lent() const { return tty_out_ && !active_; }
 	QSocketNotifier *winch_notifier_ = nullptr;
 	QByteArray pending_;
 	// Over the paste limit, and still inside the paste. Set when `paste_`

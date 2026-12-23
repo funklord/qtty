@@ -12302,3 +12302,27 @@ find = "\tconst int over = (t == CT_TabBarTab || t == CT_MenuBarItem || t == CT_
 into = "\tconst int over = (t == CT_TabBarTab || t == CT_PushButton"
 count = 1
 check = "and a menu bar's titles take the same cells beside their letters, `View` and `Window` as many as `File`"
+
+[[sabotage]]
+name = "sound is written into a program the terminal was lent to"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tif (audio_fd_ < 0 && lent()) {\n"
+into = "\tif (false && lent()) {\n"
+count = 1
+check = "and none of it is written while a shell or an editor has"
+
+[[sabotage]]
+name = "a frame is drawn over the program the terminal was lent to"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {\n\tif (lent()) return;\n"
+into = "void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {\n"
+count = 1
+check = "nor a frame, a cursor or a title, and its keys are left to"
+
+[[sabotage]]
+name = "the keys of the program the terminal was lent to are read"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tif (notifier_) notifier_->setEnabled(false);\n\tqCDebug"
+into = "\tqCDebug"
+count = 1
+check = "nor a frame, a cursor or a title, and its keys are left to"

@@ -1298,6 +1298,7 @@ void AnsiBackend::resume() {
 	// keeps the keeper honest -- it goes on describing changes the
 	// application makes, which is the only thing it can see.
 	if (!first_resume_) ++handovers_;
+	if (notifier_ && !input_ended_) notifier_->setEnabled(true);
 	if (!first_resume_ && !last_title_.isEmpty()) write_out(last_title_);
 	// And the terminal's copy of every picture, for the same reason and by
 	// the same argument as the title above: kitty drops a transmitted image
@@ -1377,6 +1378,11 @@ void AnsiBackend::suspend() {
 	}
 
 	active_ = false;
+	// Its keys are the other program's too, where shell_out()'s body waits in
+	// an event loop: this took every other one of them from the editor.
+	if (notifier_) notifier_->setEnabled(false);
+	qCDebug(lc_terminal, "the terminal is lent out: nothing is drawn on it or"
+	        " read from it until it is taken back");
 	release_terminal(this);          // and the outer one, if any, has it again
 	// The terminal is the user's again, so anything held back can be said.
 	flush_deferred_messages();
@@ -1621,6 +1627,7 @@ static QSize drawn_part(const QRect &source, const QSize &img, const QSize &draw
 }
 
 void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
+	if (lent()) return;
 	// Damage-limited where the caller says what changed, whole-frame where it
 	// does not. An EMPTY region means "everything", which is what every
 	// existing caller means by it: the compositor passes one when only an
@@ -2481,6 +2488,13 @@ int AnsiBackend::audio_open(int rate, int channels) {
 qint64 AnsiBackend::audio_write(int stream, const QByteArray &pcm) {
 	const auto it = audio_.find(stream);
 	if (it == audio_.end() || !audio_available()) return 0;
+	// The media socket is no part of the terminal, and plays on.
+	if (audio_fd_ < 0 && lent()) {
+		qCDebug(lc_audio_trace, "stream %d: nothing taken of %lld byte(s), the"
+		        " terminal being with another program", stream,
+		        (long long)pcm.size());
+		return 0;
+	}
 	AudioStream &st = *it;
 	const int frame = 2 * st.channels;
 	const qint64 now = clock_.elapsed();
@@ -2862,6 +2876,7 @@ QImage AnsiBackend::for_kitty(const QImage &img, const QSize &drawn) const {
 }
 
 void AnsiBackend::present_pixels(const QImage &frame, const QRegion &damage) {
+	if (lent()) return;
 	// The screen becomes one picture, so nothing is known about its cells
 	// any more: the next present() writes all of them.
 	shown_.reset();
@@ -2968,7 +2983,7 @@ void AnsiBackend::present_pixels(const QImage &frame, const QRegion &damage) {
 }
 
 void AnsiBackend::present_overlay(int id, const QImage &rgba, QPoint cell, int z) {
-	if (mode_ != Capabilities::KittyAlpha) return;
+	if (mode_ != Capabilities::KittyAlpha || lent()) return;
 	const quint32 wire = 0xFFFFE00u + quint32(id);
 	const int at_z = z > 0 ? z : 1;
 	// Sent once and placed after that, as a picture in the cells is. A
@@ -2993,7 +3008,7 @@ void AnsiBackend::present_overlay(int id, const QImage &rgba, QPoint cell, int z
 }
 
 void AnsiBackend::clear_overlay(int id) {
-	if (mode_ != Capabilities::KittyAlpha) return;
+	if (mode_ != Capabilities::KittyAlpha || lent()) return;
 	sent_overlays_.remove(id);
 	QByteArray out = "\033_Ga=d,d=i,q=2,i="
 	               + QByteArray::number(0xFFFFE00u + quint32(id)) + ";\033\\";
@@ -3071,7 +3086,7 @@ void AnsiBackend::set_title(const QString &title) {
 	// truncated rather than raw, so what goes back is byte-for-byte what went
 	// out and the rules above are not applied twice.
 	last_title_ = "\033]2;" + safe.toUtf8() + "\033\\";
-	write_out(last_title_);
+	if (!lent()) write_out(last_title_);         // or by resume()
 }
 
 // The caret the terminal draws, as DECSCUSR: `CSI Ps SP q`, where Ps is
@@ -3147,6 +3162,7 @@ static QByteArray decscusr(CursorShape shape) {
 // caret drawn in the terminal's default shape, which is what happens today.
 // A wrong no costs the feature everywhere it would have worked.
 void AnsiBackend::set_cursor(std::optional<QPoint> cell, CursorShape shape) {
+	if (lent()) return;
 	// Skipped when the terminal is already like this, and the reason is a
 	// measurement rather than tidiness: render_now() calls this after EVERY
 	// frame, so a program sitting untouched went on placing the cursor where
@@ -3198,6 +3214,7 @@ void AnsiBackend::read_input() {
 		// honest thing is to stop listening to it. That also makes the
 		// report match write_out()'s, which latches on gone_ for the same
 		// reason: a terminal goes away once.
+		input_ended_ = true;
 		if (notifier_) notifier_->setEnabled(false);
 		drop_all_shared();
 		if (sink_) sink_->on_terminal_lost();

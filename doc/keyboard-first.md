@@ -2432,7 +2432,9 @@ form offered for the same reason.
 **It blocks, and that is the point.** Everything in *Never block the
 event loop* still applies -- timers do not fire, keys are not read, and
 the frame on the screen is the child's. Use it for something the user is
-waiting for anyway, not for background work.
+waiting for anyway, not for background work. A body may wait for its child
+in an event loop, to put a time limit on it: timers fire then, and still
+nothing is drawn on the child's screen and none of its keys are read.
 
 **It returns whether there was a terminal to hand over.** A program whose
 output is a pipe has nothing to suspend; the body still runs, and the

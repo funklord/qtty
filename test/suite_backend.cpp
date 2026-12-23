@@ -8629,10 +8629,11 @@ int suite_backend() {
 			qunsetenv("TMUX");
 			qputenv("TERM", "xterm-256color");     // not screen: that is tmux to qtty
 			const int a_in = ::dup(0), a_out = ::dup(1);
-			QByteArray opened, sent, at_frame, closed;
+			QByteArray opened, sent, at_frame, away, back, closed;
 			bool available = false;
 			int s1 = -1, refused = -1;
-			qint64 took = -1, took_more = -1;
+			qint64 took = -1, took_more = -1, took_away = -1;
+			int keys_taken = -1;
 			{
 				const QByteArray ans = "\033[?2026;1$y"
 				    "\033_media;a=q;v=1,pcm=s16le,rates=8000-96000,ch=1:2\033\\"
@@ -8694,6 +8695,28 @@ int suite_backend() {
 				af.at(0, 0).ch = QStringLiteral("x");
 				ab.present(af, QRegion());
 				at_frame = take();
+				// A stream with room for all of it, and the terminal lent out.
+				const int s2 = ab.audio_open(48000, 2);
+				ab.suspend();
+				take();
+				took_away = ab.audio_write(s2, QByteArray(4800, '\0'));
+				// As a body of shell_out() that waits in an event loop: the
+				// frame timer runs on, and so did the reading of keys.
+				ab.set_title(QStringLiteral("while away"));
+				ab.present(af, QRegion());
+				ab.set_cursor(QPoint(3, 1), CursorShape::Bar);
+				away = take();
+				const int keys_had = ab_rec.keys.size();
+				(void)!::write(am, "vi\n", 3);
+				for (int i = 0; i < 20; ++i) {
+					QCoreApplication::processEvents();
+					std::this_thread::sleep_for(std::chrono::milliseconds(2));
+				}
+				keys_taken = ab_rec.keys.size() - keys_had;
+				::tcflush(as, TCIFLUSH);
+				take();
+				ab.resume();
+				back = take();
 				ab.audio_close(s1);
 				closed = take();
 				stop.store(true);
@@ -8722,6 +8745,13 @@ int suite_backend() {
 			CHECK(at_pos >= 0 && at_pos < at_frame.indexOf("\033[?2026l"),
 			      "and a frame stamped with a sample carries it inside its"
 			      " bracket");
+			CHECK(took_away == 0 && !away.contains("media"),
+			      "and none of it is written while a shell or an editor has"
+			      " the terminal");
+			CHECK(away.isEmpty() && keys_taken == 0
+			          && back.contains("while away"),
+			      "nor a frame, a cursor or a title, and its keys are left to"
+			      " it; the title is there when the terminal is back");
 			CHECK(closed.contains("\033_media;a=close,s=1\033\\"),
 			      "and closing the stream says so");
 			::close(a_in);
