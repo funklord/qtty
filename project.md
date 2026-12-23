@@ -65533,3 +65533,41 @@ laid out by a sum of their own; a label of more than one line; and anything
 measured by its own cells already -- a tool button, a vertical tab. Nothing
 changes at the font's own cell, where the ink stays inside, so no snapshot
 moved.
+
+### 8.862 What the full sabotage sweep found in its first chunks (2026-12-23)
+
+The first whole sweep since the spec passed a thousand entries, on the NAS,
+eleven hours. An entry whose named check passes against the broken code is
+one of four things, and the first six were all four:
+
+- **The check could no longer fail.** "An application-context shortcut is
+  swallowed behind an open menu" pressed Ctrl+Y, and the shortcut under test
+  had been moved to Ctrl+B with 8.851, where Ctrl+Y became a field's redo. It
+  asserted that a key nobody bound does nothing. "A transparent pen draws no
+  rule" drew over a ground that is not known, where any faint rule is left out
+  since 8.845; it draws on a ground of its own now.
+- **The code had moved under it.** A diagonal is dots since the plots were
+  redone, so the guard the entry broke was on the road a square outline takes,
+  which no check drew. Both roads have a check and an entry.
+- **The entry named the wrong check**, one that fails for a neighbouring
+  reason. A move with a button held and a move with none are sent from two
+  places since 8.857, and the second had no check: a program that reads a value
+  out under the pointer lives on it.
+
+- **A second guard had arrived behind the first.** With the scheduler's diff
+  removed an unchanged frame still wrote nothing, the ANSI backend having kept
+  one of its own since. The scheduler's is asked of a backend that counts what
+  it is handed. The cursor's record was cleared by the handover, and has been
+  cleared since by the colour query every handover writes: the older clear is
+  gone. And a transparent black line is refused for being faint before it is
+  refused for being transparent, black being the theme's ink.
+
+The first kind is the one to look for when a fixture's key, size or colour is
+changed: every later use of it in the same block has to move with it.
+
+**Measured in passing: a web view works under Qt 6 where the terminal shows
+pictures.** hydra, with no qtty of its own, drew a local page inside its cells
+through `tool/qt-programs`, headings and colours as they are. Without pictures
+the page is half blocks and its text cannot be read, and the words cannot be
+had another way: on the offscreen platform accessibility stays inactive when
+asked for, so the web engine builds no tree of them.

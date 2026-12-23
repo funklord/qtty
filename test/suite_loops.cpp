@@ -1546,11 +1546,17 @@ int suite_loops() {
 			keys->on_key({0, QStringLiteral("Ann"), false, false, false});
 			keys->on_key({Qt::Key_Return, QString(), false, false, false});
 		});
-		// Whatever goes wrong, the loop ends.
-		QTimer::singleShot(5000, &typist, [] {
+		// Whatever goes wrong, the loop ends. Anew for each dialog: one limit
+		// over both could close the second for the time the first took.
+		QTimer limit;
+		limit.setSingleShot(true);
+		limit.setInterval(30000);
+		QObject::connect(&limit, &QTimer::timeout, qApp, [] {
+			printf("info: a dialog was still open after 30 s and was closed\n");
 			if (QWidget *w = QApplication::activeModalWidget()) w->close();
 		});
 		typist.start();
+		limit.start();
 		const QString name = QInputDialog::getText(nullptr,
 		    QStringLiteral("Log in"), QStringLiteral("Name:"));
 		const QString shown = frames.join(QLatin1Char('\n'));
@@ -1564,12 +1570,19 @@ int suite_loops() {
 
 		frames.clear();
 		typist.start();
+		limit.start();
 		const int answer = QMessageBox::question(nullptr, QStringLiteral("T"),
 		    QStringLiteral("Sure?"), QMessageBox::Yes | QMessageBox::No,
 		    QMessageBox::Yes);
-		CHECK(frames.join(QString()).contains(QStringLiteral("Sure?"))
-		      && answer == QMessageBox::Yes && given == 2,
-		      "and a message box after it is drawn in its turn");
+		limit.stop();
+		const bool asked = frames.join(QString()).contains(QStringLiteral("Sure?"))
+		                   && answer == QMessageBox::Yes && given == 2;
+		if (!asked)              // it has failed once in a loaded run, unexplained
+			printf("info: answered %d of %d, terminal %d, %d frame(s), the last:\n"
+			       "%s\n", answer, int(QMessageBox::Yes), given,
+			       int(frames.size()),
+			       frames.isEmpty() ? "" : qPrintable(frames.last()));
+		CHECK(asked, "and a message box after it is drawn in its turn");
 
 		// One that nothing waits for is exec()'s to find.
 		QDialog open;

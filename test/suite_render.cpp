@@ -1730,7 +1730,12 @@ int suite_render(bool record) {
 		// hidden text visible rather than merely miscoloured.
 		{
 			auto cell_after = [&](std::function<void(QPainter &)> draw) {
+				// On a ground of the program's own: over the terminal's,
+				// which has not said what it is, a faint rule is left out
+				// for a reason that has nothing to do with this one.
 				Qtty::CellBuffer b(6, 1);
+				for (int x = 0; x < 6; ++x)
+					b.at(x, 0).bg = Qtty::Color::rgb(qRgb(40, 90, 40));
 				Qtty::CellPaintDevice dev(b);
 				QPainter p(&dev);
 				draw(p);
@@ -1738,7 +1743,9 @@ int suite_render(bool record) {
 				return b.at(1, 0);
 			};
 			const Qtty::Cell rule = cell_after([&](QPainter &p) {
-				p.setPen(QPen(Qt::transparent, 1.0));
+				// Not Qt::transparent, whose black is the theme's ink and
+				// is refused further on for being too faint to show.
+				p.setPen(QPen(QColor(200, 30, 30, 0), 1.0));
 				p.drawLine(0, ch / 2, cw * 5, ch / 2);
 			});
 			const Qtty::Cell words = cell_after([&](QPainter &p) {
@@ -1763,11 +1770,22 @@ int suite_render(bool record) {
 				++r;
 			}
 
-			// A DIAGONAL, which reaches the guard in stroke_segment
-			// rather than the one in line(). line() returns early for a
-			// transparent pen now, so a plain drawLine cannot get there
-			// -- only a polyline can, and without this the guard is code
-			// no check exercises.
+			// A POLYLINE has two roads of its own, each with a guard:
+			// dots for a curve, and rules for an outline that is mostly
+			// upright and level, as this square corner is.
+			const Qtty::Cell corner = cell_after([&](QPainter &p) {
+				p.setPen(QPen(Qt::transparent, 1.0));
+				QPolygonF poly;
+				poly << QPointF(0, ch / 2) << QPointF(cw * 5, ch / 2)
+				     << QPointF(cw * 5, ch);
+				p.drawPolyline(poly);
+			});
+			if (corner.ch == QStringLiteral(" "))
+				printf("PASS: and a transparent pen draws no outline\n");
+			else {
+				printf("FAIL: and a transparent pen draws no outline\n");
+				++r;
+			}
 			const Qtty::Cell diag = cell_after([&](QPainter &p) {
 				p.setPen(QPen(Qt::transparent, 1.0));
 				QPolygonF poly;

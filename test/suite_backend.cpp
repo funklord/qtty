@@ -233,8 +233,12 @@ QByteArray fatal_child(bool screen, const std::function<void()> &body,
 	// valgrind does not hand the default stop action through at all. Kept
 	// anyway, on its own merits: the other children pass here only because
 	// they die quickly.
+	//
+	// A second was thin without one too, on a machine at four times its
+	// processors: a check of a late reply failed for a child that had not
+	// finished starting. A child that ends costs only what it takes.
 	const int patience = qEnvironmentVariableIsEmpty("QTTY_UNDER_VALGRIND")
-	                   ? 1000 : 60000;
+	                   ? 10000 : 60000;
 	int status = 0;
 	for (int i = 0; i < patience; ++i) {
 		if (!late.isEmpty() && i == late_ms) {

@@ -665,11 +665,8 @@ void AnsiBackend::read_winch() {
 	if (seen_handovers_ != s_handovers) {
 		seen_handovers_ = s_handovers;
 		++handovers_;             // the screen this backend drew on is gone
-		// enter_terminal() put kEnter out with a raw write() rather than
-		// through write_out(), a signal handler having no QByteArray to
-		// spare, so nothing has cleared this. kEnter hides the cursor, so
-		// the record is wrong in the direction that matters.
-		last_cursor_.clear();
+		// kEnter hid the cursor by a raw write(), so the cursor record is
+		// wrong until query_colors() below writes: write_out() drops it.
 		// An empty one is a backend that never put a title on a terminal --
 		// set_title() refuses when stdout is not one -- so there is nothing
 		// of its to put back.

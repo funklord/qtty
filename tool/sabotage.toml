@@ -272,12 +272,12 @@ count = 1
 check = "two windows are both named in the strip"
 
 [[sabotage]]
-name = "an unsupported widget draws no placeholder"
+name = "an unsupported widget's children draw over its box"
 file = "src/render/cell_paint.cpp"
 find = "\t\t\tif (const char *pw = unsupported_class(p)) {"
 into = "\t\t\tif (const char *pw = nullptr) {"
 count = 1
-check = "an unsupported widget says what it is"
+check = "and its contents do not draw over the box"
 
 [[sabotage]]
 name = "a stroke's pen is thrown away again"
@@ -389,10 +389,18 @@ count = 1
 check = "and a translucent pen blends with the ground"
 
 [[sabotage]]
-name = "a transparent pen still strokes a diagonal"
+name = "a transparent pen still strokes an outline"
 file = "src/render/cell_paint.cpp"
 find = "\tconst QColor seg_pen = pen_ink();\n\tif (seg_pen.alpha() == 0) return;"
 into = "\tconst QColor seg_pen = pen_ink();"
+count = 1
+check = "and a transparent pen draws no outline"
+
+[[sabotage]]
+name = "a transparent pen still dots a curve"
+file = "src/render/cell_paint.cpp"
+find = "\tconst QColor pen = pen_ink();\n\tif (pen.alpha() == 0) return;"
+into = "\tconst QColor pen = pen_ink();"
 count = 1
 check = "and a transparent pen draws no diagonal"
 
@@ -1064,15 +1072,25 @@ count = 1
 check = "an Escape nothing else consumed reaches the focused widget"
 
 [[sabotage]]
-# The ordinary motion send. Drop it and the pointer never arrives: no
-# Enter, no hover, underMouse() false -- and a custom widget that draws
-# from underMouse() goes blind with nothing to say so.
-name = "a mouse move is never delivered"
+# A move with a button held, which is every drag a widget does for itself:
+# a selection, a splitter, a scroll bar's thumb. A move with none is sent
+# from somewhere else.
+name = "a mouse move with a button held is never delivered"
 file = "src/runtime/input_router.cpp"
 find = "\t\t\tQMouseEvent ev(QEvent::MouseMove, QPointF(pos), QPointF(screen),\n\t\t\t               Qt::NoButton, held, mods);\n\t\t\tQApplication::sendEvent(target, &ev);"
 into = "\t\t\t(void)held;"
 count = 1
-check = "so a custom widget CAN know the pointer is on it"
+check = "dragging across a line edit selects the text under it"
+
+[[sabotage]]
+# And a move with none. A chart that reads a value out under the pointer
+# lives on it.
+name = "a mouse move with nothing held is never delivered"
+file = "src/runtime/input_router.cpp"
+find = "\t\t\tQMouseEvent ev(QEvent::MouseMove, QPointF(pos), QPointF(screen),\n\t\t\t               Qt::NoButton, Qt::NoButton, mods);\n\t\t\tQApplication::sendEvent(target, &ev);"
+into = ""
+count = 1
+check = "a move with no button held reaches the widget under it as a mouse move"
 
 [[sabotage]]
 # The keyboard route to a context menu. Remove it and every action behind
@@ -1563,15 +1581,15 @@ check = "but a frame after the terminal was handed back writes it again"
 
 [[sabotage]]
 # The control that makes the check above mean anything: an unchanged frame
-# must write NOTHING. With the diff removed it writes everything every time,
-# and a check that the post-handover frame carries the label would pass
-# against a scheduler that had simply stopped diffing. 8.125.
+# must be SENT nothing. With the diff removed every frame is whole. 8.125.
+# The ANSI backend keeps a diff of its own since and writes nothing even so,
+# so it is asked of a backend that counts what it is handed.
 name = "an unchanged frame is written out again"
 file = "src/runtime/compositor.cpp"
 find = "\tQRegion damage = prev_ ? frame.diff(*prev_)\n\t                       : QRegion(0, 0, frame.cols(), frame.rows());"
 into = "\tQRegion damage = QRegion(0, 0, frame.cols(), frame.rows());"
 count = 1
-check = "and an unchanged frame after it writes nothing"
+check = "and a frame in which nothing moved sends none of it again"
 
 [[sabotage]]
 # The cursor placed again every frame whether or not it moved. render_now()
@@ -1604,8 +1622,8 @@ check = "while a frame that writes cells places the cursor again"
 # repaint to cover for it. The caret is simply gone. 8.126.
 name = "the cursor record survives a handover that hid the cursor"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\tlast_cursor_.clear();"
-into = "\t\tif (false) last_cursor_.clear();"
+find = "\tlast_cursor_.clear();\n\tfwrite("
+into = "\tfwrite("
 count = 1
 check = "but asking again after a handover writes it"
 

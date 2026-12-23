@@ -10373,13 +10373,16 @@ int suite_router() {
 		// what makes the advice true for everything Qt ships.
 		{
 			struct Watch : QObject {
-				int enter = 0, hover = 0, tip = 0;
+				int enter = 0, hover = 0, tip = 0, moves = 0;
 				bool eventFilter(QObject *, QEvent *e) override {
 					switch (e->type()) {
 					case QEvent::Enter:      ++enter; break;
 					case QEvent::HoverEnter: ++hover; break;
 					case QEvent::HoverMove:  ++hover; break;
 					case QEvent::ToolTip:    ++tip;   break;
+					case QEvent::MouseMove:
+						if (!static_cast<QMouseEvent *>(e)->buttons()) ++moves;
+						break;
 					default: break;
 					}
 					return false;
@@ -10391,6 +10394,7 @@ int suite_router() {
 			v->addWidget(hb);
 			QCoreApplication::processEvents();
 			hb->installEventFilter(&w);
+			hb->setMouseTracking(true);         // or Qt keeps the moves from it
 			// The WINDOW, not the button: render_once() on a child
 			// draws nothing, which the denominator assertion below
 			// caught the moment it was added -- the first version of
@@ -10404,6 +10408,10 @@ int suite_router() {
 			               hb->geometry().center().y()
 			                   / GridMetrics::ch());
 			r.on_mouse({c, 0, false, false, true, 0});
+			r.on_mouse({c, 0, false, false, true, 0});
+			CHECK(w.moves == 1,
+			      "a move with no button held reaches the widget under it as "
+			      "a mouse move, once for a cell however often it is reported");
 			QCoreApplication::processEvents();
 			// Bounded: a tooltip is on a ~700ms timer, so give it one
 			// second of event loop and no more.
@@ -11166,8 +11174,8 @@ int suite_router() {
 				QCoreApplication::processEvents();
 				const bool up = !r.popups().isEmpty();
 				const int before_menu = app_fired;
-				r.on_key({Qt::Key_Y, QStringLiteral("y"), true, false,
-					      false});
+				r.on_key({Qt::Key_B, QStringLiteral("b"), true, false,
+				          false});
 				QCoreApplication::processEvents();
 				CHECK(up && app_fired == before_menu,
 				      "and an application-context shortcut is swallowed "
