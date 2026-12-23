@@ -665,6 +665,10 @@ void AnsiBackend::read_winch() {
 	if (seen_handovers_ != s_handovers) {
 		seen_handovers_ = s_handovers;
 		++handovers_;             // the screen this backend drew on is gone
+		// A question open when it stopped was answered to the shell, and
+		// frames were held for the answer for up to two seconds after.
+		if (there_asked_) there_doubt_ = true;
+		there_asked_ = false;
 		// kEnter hid the cursor by a raw write(), so the cursor record is
 		// wrong until query_colors() below writes: write_out() drops it.
 		// An empty one is a backend that never put a title on a terminal --
@@ -3563,11 +3567,17 @@ void AnsiBackend::ask_if_there(QByteArray &out) {
 	const qint64 now = clock_.elapsed();
 	if (there_asked_) {
 		if (now - there_since_ < kLostMs + qMax(0, usual_ms_)) return;
+		there_doubt_ = true;
 		if (++there_unanswered_ == 3)
 			qCInfo(lc_terminal, "the terminal answers no status request, so"
 			       " how far behind it is cannot be told");
-	} else if (now - there_since_ < kAskEveryMs) {
-		return;
+	} else {
+		// IN DOUBT, NOTHING IS ASKED until the answer given up can no longer
+		// come: it is alone when it does, and one that was lost, to a shell
+		// or to the link, does not leave what is usual unlearned for good.
+		if (now - there_since_ < (there_doubt_ ? kLostMs + qMax(0, usual_ms_)
+		                                       : kAskEveryMs)) return;
+		there_doubt_ = false;
 	}
 	there_asked_ = true;
 	there_since_ = now;
@@ -3584,10 +3594,16 @@ void AnsiBackend::learn_usual() {
 }
 
 void AnsiBackend::take_there_answer() {
-	if (!there_asked_) return;
+	// More answers than questions: whichever was late, all are in.
+	if (!there_asked_) { there_doubt_ = false; return; }
 	there_asked_ = false;
 	there_unanswered_ = 0;
 	there_answers_ = true;
+	// THIS MAY ANSWER THE QUESTION BEFORE, the one given up: nothing in it
+	// says which. Taken for this one's it came at once, so a link of 800 ms
+	// was learned as one of none, and every answer after it, on time, as
+	// that much too late. What is usual is not learned until it is known.
+	if (there_doubt_) return;
 	const int took = int(clock_.elapsed() - there_since_);
 	if (usual_ms_ < 0 || took < usual_ms_) usual_ms_ = took;
 	else usual_ms_ += (took - usual_ms_) / 32;
@@ -3598,6 +3614,7 @@ void AnsiBackend::take_there_answer() {
 void AnsiBackend::drain_there_answer() {
 	if (!there_asked_) return;
 	there_asked_ = false;
+	there_doubt_ = true;                       // until it is here, below
 	QElapsedTimer waited;
 	waited.start();
 	const int limit = qBound(50, usual_ms_ + 100, 300);
@@ -3611,6 +3628,7 @@ void AnsiBackend::drain_there_answer() {
 		if (n <= 0) return;
 		got.append(buf, int(n));
 	}
+	there_doubt_ = false;
 }
 
 void AnsiBackend::deliver_move() {

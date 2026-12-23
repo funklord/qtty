@@ -277,6 +277,7 @@ private:
 	void drain_there_answer();
 	static constexpr int kAskEveryMs = 100, kBehindMs = 100, kLostMs = 2000;
 	bool there_asked_ = false, there_answers_ = false;
+	bool there_doubt_ = false;            // one given up may still be answered
 	int there_unanswered_ = 0;            // in a row, past kLostMs
 	qint64 there_since_ = -kAskEveryMs;
 	int usual_ms_ = -1;                   // nothing has been answered yet

@@ -8256,6 +8256,108 @@ int suite_backend() {
 		}
 	}
 
+	// The same on a link that takes 800 ms to answer, which the startup query
+	// learns: an answer that comes after it was given up is not that link's
+	// speed, and a stop and a continue leave no question open.
+	{
+		int pm = -1, ps = -1;
+		if (::openpty(&pm, &ps, nullptr, nullptr, nullptr) != 0) {
+			printf("FAIL: no pty for the late answer check\n");
+			++fails;
+		} else {
+			::fcntl(pm, F_SETFL, O_NONBLOCK);
+			const int p_in = ::dup(0), p_out = ::dup(1);
+			const QByteArray was = qgetenv("QTTY_PROBE_MS");
+			qputenv("QTTY_PROBE_MS", "10000");
+			const auto say = [&](const char *bytes) {
+				const ssize_t n = ::write(pm, bytes, strlen(bytes));
+				(void)n;
+			};
+			const auto turn = [] {
+				for (int i = 0; i < 10; ++i)
+					QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+			};
+			Recorder rec;
+			bool asked = false, still_far = false, open = false, closed = false;
+			bool learns = false;
+			{
+				fflush(stdout);
+				::dup2(ps, 0);
+				::dup2(ps, 1);
+				std::thread far([&] {
+					std::this_thread::sleep_for(std::chrono::milliseconds(800));
+					say("\033[?62;22c");
+				});
+				AnsiBackend pb;
+				far.join();
+				pb.set_event_sink(&rec);
+				CellBuffer f(20, 6);
+				int shade = 0;
+				const auto draw = [&] {
+					f.text(0, 0, QString::number(++shade));
+					char buf[8192];
+					QByteArray got;
+					while (::read(pm, buf, sizeof buf) > 0) { }
+					pb.present(f, QRegion());
+					for (ssize_t n; (n = ::read(pm, buf, sizeof buf)) > 0; )
+						got.append(buf, int(n));
+					return got.endsWith("\033[5n");
+				};
+				asked = draw();
+				QThread::msleep(800);
+				say("\033[0n");
+				turn();
+				asked = asked && draw();
+				QThread::msleep(3100);           // past the two seconds and it
+				asked = asked && draw();         // given up, and asked again
+				say("\033[0n");                  // the one given up
+				turn();
+				QThread::msleep(150);
+				say("\033[0n");                  // and the one after it
+				turn();
+				asked = asked && draw();
+				QThread::msleep(250);
+				still_far = pb.behind_ms() == 0;
+				QThread::msleep(1000);
+				open = pb.behind_ms() > 0;
+				::raise(SIGCONT);
+				turn();
+				closed = pb.behind_ms() == 0;
+				QThread::msleep(1700);           // it can no longer come
+				learns = draw();
+				say("\033[0n");                  // and the link is a quick one
+				turn();
+				QThread::msleep(100);
+				learns = learns && draw();
+				QThread::msleep(300);
+				learns = learns && pb.behind_ms() > 0;
+				say("\033[0n");
+				turn();
+			}
+			char buf[8192];
+			while (::read(pm, buf, sizeof buf) > 0) { }
+			fflush(stdout);
+			::dup2(p_out, 1);
+			::dup2(p_in, 0);
+			::close(p_in);
+			::close(p_out);
+			::close(pm);
+			::close(ps);
+			if (was.isNull()) qunsetenv("QTTY_PROBE_MS");
+			else              qputenv("QTTY_PROBE_MS", was);
+			printf("info: asked %d, far %d, open %d, closed %d, learns %d\n",
+			       asked, still_far, open, closed, learns);
+			CHECK(asked && still_far,
+			      "an answer that comes after it was given up does not make a"
+			      " far terminal a near one, and so one that is behind");
+			CHECK(open && closed,
+			      "a question open when the program was stopped is not waited for"
+			      " when it goes on");
+			CHECK(learns, "and once its answer can no longer come, how long an"
+			      " answer takes is learned again");
+		}
+	}
+
 	// Pacing by the answers (8.813): a terminal that answered the graphics
 	// query answers each picture once it has it, so pictures go out without
 	// q=2, and while two are unanswered a new one is held -- the last one at
