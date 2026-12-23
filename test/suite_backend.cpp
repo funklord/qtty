@@ -9475,6 +9475,73 @@ int suite_exec() {
 		}
 	}
 
+	// ---- a program's own signal handler is called ----
+	{
+		int m = -1, t = -1;
+		CHECK(::openpty(&m, &t, nullptr, nullptr, nullptr) == 0,
+		      "a terminal for a program with signal handlers of its own");
+		const QByteArray fence = "\033[?62;22c";
+		const ssize_t sent = ::write(m, fence.constData(), fence.size());
+		(void)sent;
+		fflush(stdout);
+		const pid_t child = ::fork();
+		if (child == 0) {
+			::dup2(t, 0);
+			::dup2(t, 1);
+			static volatile sig_atomic_t came = 0;
+			struct sigaction own {};
+			sigemptyset(&own.sa_mask);
+			own.sa_handler = [](int) {
+				came = came + 1;
+				const ssize_t n = ::write(1, "OWN", 3);
+				(void)n;
+			};
+			sigaction(SIGTERM, &own, nullptr);
+			signal(SIGHUP, SIG_IGN);
+			signal(SIGINT, SIG_DFL);
+			{
+				Qtty::AnsiBackend backend;
+				::raise(SIGTERM);
+				::raise(SIGTERM);
+				::raise(SIGHUP);
+			}
+			struct sigaction after {};
+			sigaction(SIGTERM, nullptr, &after);
+			::_exit(came == 2 && after.sa_handler == own.sa_handler ? 0 : 3);
+		}
+		::fcntl(m, F_SETFL, O_NONBLOCK);
+		QByteArray wrote;
+		int status = -1;
+		// Drained as it goes: a full pty would hold the child for ever.
+		for (int i = 0; i < 1000; ++i) {
+			char buf[4096];
+			const ssize_t n = ::read(m, buf, sizeof buf);
+			if (n > 0) { wrote.append(buf, int(n)); continue; }
+			if (::waitpid(child, &status, WNOHANG) == child) break;
+			::usleep(10000);
+			if (i == 999) { ::kill(child, SIGKILL); ::waitpid(child, &status, 0); }
+		}
+		for (char buf[4096];;) {
+			const ssize_t n = ::read(m, buf, sizeof buf);
+			if (n <= 0) break;
+			wrote.append(buf, int(n));
+		}
+		::close(m);
+		::close(t);
+		printf("info: a program with its own handler: exited %d with %d, killed"
+		       " by %d\n", WIFEXITED(status), WEXITSTATUS(status),
+		       WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+		CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+		      "a program's own handler for SIGTERM is called each time and the"
+		      " program goes on, and a signal it ignores stays ignored");
+		const int own_at = wrote.indexOf("OWN");
+		const int off = wrote.lastIndexOf("\033[?1049l", own_at);
+		CHECK(own_at > 0 && off > wrote.lastIndexOf("\033[?1049h", own_at)
+		      && wrote.indexOf("\033[?1049h", own_at) > own_at,
+		      "with the terminal given back while the handler runs and taken"
+		      " again after it");
+	}
+
 	// ---- a signal restores the terminal ----
 	{
 		// suspend() undoes everything resume() did and runs from the

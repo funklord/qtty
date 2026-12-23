@@ -953,8 +953,40 @@ void enter_terminal() {
 	}
 }
 
-extern "C" void qtty_fatal_handler(int sig) {
+// Sent by somebody, as against raised by a fault: a program may have an answer
+// to it and go on.
+bool can_be_survived(int sig) {
+	return sig == SIGINT || sig == SIGTERM || sig == SIGHUP || sig == SIGQUIT;
+}
+
+extern "C" void qtty_cont_handler(int);
+extern "C" void qtty_fatal_handler(int, siginfo_t *, void *);
+
+// Not this library's, which a forked child inherits from its parent.
+bool has_own_handler(const struct sigaction &was) {
+	if (was.sa_flags & SA_SIGINFO) return was.sa_sigaction != qtty_fatal_handler;
+	return was.sa_handler != SIG_DFL && was.sa_handler != SIG_IGN;
+}
+
+// A PROGRAM'S OWN HANDLER IS CALLED, and was not. main() installing one for
+// SIGTERM or SIGHUP, to save and to leave through the event loop, is what Qt's
+// own documentation shows; this took its place for the length of exec() and
+// ended the program with the default instead. The terminal is given back
+// first, since the handler may print or never return, and is taken again where
+// it does return and the signal is one a program may live through.
+extern "C" void qtty_fatal_handler(int sig, siginfo_t *info, void *context) {
 	leave_terminal();
+	for (size_t i = 0; i < sizeof(g_fatal) / sizeof(g_fatal[0]); ++i) {
+		if (g_fatal[i] != sig || !has_own_handler(g_prev[i])) continue;
+		if (g_prev[i].sa_flags & SA_SIGINFO)
+			g_prev[i].sa_sigaction(sig, info, context);
+		else
+			g_prev[i].sa_handler(sig);
+		if (can_be_survived(sig)) {
+			qtty_cont_handler(SIGCONT);
+			return;
+		}
+	}
 	unshare_from_signal();
 	g_restore.armed = 0;                 // once, however many signals arrive
 	// Back to the default and re-raise, so the exit status, the core dump and
@@ -1220,11 +1252,27 @@ void AnsiBackend::resume() {
 		}
 
 		struct sigaction sa {};
-		sa.sa_handler = qtty_fatal_handler;
+		sa.sa_sigaction = qtty_fatal_handler;
 		sigemptyset(&sa.sa_mask);
-		sa.sa_flags = SA_RESETHAND;    // belt as well as braces on re-entry
-		for (size_t i = 0; i < sizeof(g_fatal) / sizeof(g_fatal[0]); ++i)
-			sigaction(g_fatal[i], &sa, &g_prev[i]);
+		for (size_t i = 0; i < sizeof(g_fatal) / sizeof(g_fatal[0]); ++i) {
+			sigaction(g_fatal[i], nullptr, &g_prev[i]);
+			const bool lives = can_be_survived(g_fatal[i]);
+			const bool own = has_own_handler(g_prev[i]);
+			// One the program ignores stays ignored: nohup, for one.
+			if (lives && !own && g_prev[i].sa_handler == SIG_IGN) {
+				qCDebug(lc_terminal, "signal %d is ignored by the program and"
+				        " stays so", g_fatal[i]);
+				continue;
+			}
+			// Belt as well as braces on re-entry, where there is no return.
+			sa.sa_flags = SA_SIGINFO | (lives && own
+			    ? g_prev[i].sa_flags & SA_RESTART : int(SA_RESETHAND));
+			sigaction(g_fatal[i], &sa, nullptr);
+			if (own)
+				qCDebug(lc_terminal, "signal %d has a handler of the program's"
+				        " own, which is called once the terminal is given back",
+				        g_fatal[i]);
+		}
 		// Job control, which does not end the process and so is not in that
 		// list: hand the terminal back on a stop and take it again on a
 		// continue. SA_RESTART on both, so a read() in read_input() is not

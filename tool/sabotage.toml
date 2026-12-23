@@ -12514,6 +12514,22 @@ count = 1
 check = "and one that sets its own size again is let have it"
 
 [[sabotage]]
+name = "a program's own signal handler is not called"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\tif (g_fatal[i] != sig || !has_own_handler(g_prev[i])) continue;"
+into = "\t\tif (g_fatal[i] != 0) continue;"
+count = 1
+check = "a program's own handler for SIGTERM is called each time"
+
+[[sabotage]]
+name = "a program's own signal handler runs with the terminal still taken"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tleave_terminal();\n\tfor (size_t i = 0;"
+into = "\tfor (size_t i = 0;"
+count = 1
+check = "with the terminal given back while the handler runs"
+
+[[sabotage]]
 name = "a press goes to the first window, whichever is shown"
 file = "src/runtime/input_router.cpp"
 find = "\t\t\ttop = cur_ ? cur_.data() : win_.data();"
