@@ -12356,6 +12356,11 @@ int suite_widgets() {
 			if (images.isEmpty())
 				printf("info: a scene in cells\n%s", qPrintable(c.to_text()));
 		}
+#else
+		printf("SKIP: Qt 5's QOpenGLWidget gets no paint event here: a graphics view"
+		       " drawing with OpenGL shows its scene as a picture\n");
+		printf("SKIP: Qt 5's QOpenGLWidget gets no paint event here: and in cells"
+		       " where there are no pictures\n");
 #endif
 		// okular's sidebar: tabs that are an icon and a tool tip.
 		{
