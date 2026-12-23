@@ -38718,11 +38718,9 @@ reads as a broken repair. Qt gates the signal on the field having been
 EDITED; typing one character first makes it fire. The discriminating case
 cost one line and kept a false finding out of this file.
 
-**`QApplication::focusChanged` is the member that cannot be repaired**, it
-being emitted only by Qt's own activation path, and it is now asserted
-silent rather than described as silent. A program watching focus centrally
-should filter `QEvent::FocusIn` instead -- and the day Qt emits the signal
-here, the check says the limit has lifted.
+~~`QApplication::focusChanged` is the member that cannot be repaired.~~
+**Wrong, and repaired in 8.874**: a signal is a public member, and the library
+emits it.
 
 ### 8.210 A dialog opened with nobody in it (2026-09-17)
 
@@ -42716,7 +42714,8 @@ correctly named the focus in **that** one. Making the window under test
 current first is what makes the check about `compose()` rather than about
 the switch.
 
-**A fourth member of the family, and this one cannot be fixed.**
+**A fourth member of the family, and this one cannot be fixed** from inside the
+library; a program that lets qtty define the call has it (8.874).
 `QApplication::keyboardModifiers()` is what an application asks inside a
 `clicked()` slot to spell "Ctrl+click", and Qt fills it from **platform**
 events. Measured, in both directions:
@@ -65704,7 +65703,16 @@ nothing could be typed at all with the mouse in use.
 `giveFocusAccordingToFocusPolicy()` walks it: the nearest widget around the
 place that takes the focus that way, its focus proxy asked as well, and nobody
 once the widget that has it is met. The field left hears of it, so
-`editingFinished()` follows a press elsewhere as it follows Tab.
+`editingFinished()` follows a press elsewhere as it follows Tab. A clicked
+button keeps the mark of the focus, as a desktop leaves its dotted line.
+
+Seen on the way and left. Clementine dies when its sidebar is hidden, and would
+on a desktop: `BlockAnalyzer` allots `rows * 3` lines and draws `height()` of
+them, one more wherever the height is 3n+1, as two of qtty's rows are (valgrind:
+its own write, past its own image). The name of its current tab is dark on dark,
+because the highlight ends less than half a row into the row the name is in. A
+rule that lifts faint words would also lift those a program means to be faint,
+an editor's marks for spaces among them.
 
 ### 8.868 qtty-run: a program nobody rebuilt, for its user (2026-12-23)
 
@@ -65765,3 +65773,32 @@ side.
 
 Rejected: a cell of inset. It is a margin the application did not ask for, costs
 a banner two rows, and does nothing for a border round part of a widget.
+
+### 8.874 What a program asks Qt about the moment (2026-12-24)
+
+8.872 suggested the lens: what else does Qt do only for events a platform sent?
+Asked during a click, `QApplication::focusWidget()` and `activeWindow()` were
+null, `hasFocus()` and `isActiveWindow()` false, `widgetAt()` null, no button
+and no modifier held, and `focusChanged` was never emitted. F4 has recorded it
+since the start as what an application must know, and 8.117 the modifiers as
+what cannot be repaired. For a program nobody rewrites it is a fault: an Edit
+menu that sends Copy to the focus widget copied nothing. Of fifteen installed
+programs looked at, eight call one or more of them.
+
+- `focusChanged` is emitted with the synthetic focus events, wherever Qt has not
+  done it itself. No program has to do anything for it.
+- The rest is `qtty/qapplication_state.h`, in `unmodified.h` and so in
+  `qtty-run`: Qt's calls defined in the program, as `QDrag::exec()` is. It takes
+  effect only while a terminal is driven. `active_window()`, `widget_at()`,
+  `held_buttons()` and `held_modifiers()` are the library's own.
+- **Qt's own calls keep Qt's answer.** Qt 6's libraries call these through the
+  dynamic linker, Qt 5's do not. Told that its window is active, Qt 6's
+  `setFocus()` would send the focus events the router sends. The caller is known
+  by its return address. `mouseButtons()` and `keyboardModifiers()` are given to
+  everybody, since both Qts ask libQtGui for them from outside it.
+- Modifiers are held for a quarter of a second after the event that had them. A
+  terminal never says that Ctrl was let go, and Qt keeps them until the next key.
+
+Rejected: making the window active in earnest, by `setActiveWindow()`. Qt would
+then deliver focus beside the router, and every rule the router has for it
+(popups, dialogs, a hidden widget) would have two hands on it.

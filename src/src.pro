@@ -26,6 +26,7 @@ HEADERS += \
     ../include/qtty/drag.h \
     ../include/qtty/qdrag_exec.h \
     ../include/qtty/qapplication_beep.h \
+    ../include/qtty/qapplication_state.h \
     ../include/qtty/qpainter_drawglyphrun.h \
     ../include/qtty/unmodified.h \
     ../include/qtty/qsystemtrayicon_show.h \
@@ -38,6 +39,7 @@ HEADERS += \
     qt_compat.h \
     standard_icons.h \
     runtime/hover.h \
+    runtime/input_state.h \
     runtime/stand_down.h \
     runtime/effects.h \
     core/bidi.h \

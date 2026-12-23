@@ -3860,8 +3860,8 @@ check = "a source closed by the last move before the button came up"
 # is why the fixture flushes before reaching it. 8.247.
 name = "focus is handed on without re-reading who is still there"
 file = "src/grid/grid_style.cpp"
-find = "\tconst QPointer<QWidget> gaining(w);\n\tif (before) {\n\t\tQFocusEvent out(QEvent::FocusOut, reason);\n\t\tQCoreApplication::sendEvent(before, &out);\n\t}\n\tif (gaining) {\n\t\tQFocusEvent in(QEvent::FocusIn, reason);\n\t\tQCoreApplication::sendEvent(gaining.data(), &in);\n\t}"
-into = "\tif (before) {\n\t\tQFocusEvent out(QEvent::FocusOut, reason);\n\t\tQCoreApplication::sendEvent(before, &out);\n\t}\n\tif (w) {\n\t\tQFocusEvent in(QEvent::FocusIn, reason);\n\t\tQCoreApplication::sendEvent(w, &in);\n\t}"
+find = "\tconst QPointer<QWidget> gaining(w), leaving(before);\n\tif (before) {\n\t\tQFocusEvent out(QEvent::FocusOut, reason);\n\t\tQCoreApplication::sendEvent(before, &out);\n\t}\n\tif (gaining) {\n\t\tQFocusEvent in(QEvent::FocusIn, reason);\n\t\tQCoreApplication::sendEvent(gaining.data(), &in);\n\t}"
+into = "\tconst QPointer<QWidget> gaining(w), leaving(before);\n\tif (before) {\n\t\tQFocusEvent out(QEvent::FocusOut, reason);\n\t\tQCoreApplication::sendEvent(before, &out);\n\t}\n\tif (w) {\n\t\tQFocusEvent in(QEvent::FocusIn, reason);\n\t\tQCoreApplication::sendEvent(w, &in);\n\t}"
 count = 1
 check = "is not told it has the focus"
 
@@ -12792,3 +12792,59 @@ find = "\t\t\t    && over->geometry().contains(at))\n\t\t\t\treturn false;"
 into = "\t\t\t    && over->geometry().contains(at))\n\t\t\t\treturn true;"
 count = 1
 check = "and a neighbour laid over a border takes none of it but its own cells"
+
+[[sabotage]]
+name = "Qt says nobody has the focus"
+file = "include/qtty/qapplication_state.h"
+find = "\t\treturn Qtty::terminal_focused() ? Qtty::focusWidget() : nullptr;\n"
+into = "\t\treturn nullptr;\n"
+count = 1
+check = "a program's Copy reaches the field QApplication says has the focus"
+
+[[sabotage]]
+name = "QApplication never says that the focus moved"
+file = "src/grid/grid_style.cpp"
+find = "\t\temit qApp->focusChanged(leaving.data(), gaining.data());\n"
+into = "\t\t(void)leaving;\n"
+count = 1
+check = "and QApplication says once that it moved, from where and to where"
+
+[[sabotage]]
+name = "Qt's own calls are told a window is active"
+file = "include/qtty/qapplication_state.h"
+find = "\treturn !widgets || !dladdr(from, &caller) || caller.dli_fbase != widgets;\n"
+into = "\treturn dladdr(from, &caller) != 0;\n"
+count = 1
+check = "and QApplication says once that it moved, from where and to where"
+
+[[sabotage]]
+name = "a dialog over the window is not the active one"
+file = "src/runtime/input_router.cpp"
+find = "\tif (QWidget *const modal = QApplication::activeModalWidget()) return modal;\n\treturn current_window();\n"
+into = "\treturn current_window();\n"
+count = 1
+check = "the active window is the one shown, and a dialog over it"
+
+[[sabotage]]
+name = "a window stays active when the terminal is left"
+file = "src/runtime/input_router.cpp"
+find = "\tif (!terminal_focused()) return nullptr;\n"
+into = ""
+count = 1
+check = "and nothing is active or focused while the terminal is not"
+
+[[sabotage]]
+name = "a button let go is still held"
+file = "src/runtime/input_router.cpp"
+find = "\telse if (m.release) s_buttons &= ~Qt::MouseButtons(button);\n"
+into = ""
+count = 1
+check = "the button and the Ctrl of a press are held as it is handled, and not after it"
+
+[[sabotage]]
+name = "a widget inside another is not found at a point"
+file = "src/runtime/input_router.cpp"
+find = "\t\treturn child ? child : top;\n"
+into = "\t\treturn top;\n"
+count = 1
+check = "and the widget at the pointer is the one pressed"

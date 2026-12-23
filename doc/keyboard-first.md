@@ -1430,6 +1430,11 @@ qtty instead:
 
     if (Qtty::has_focus(this)) drawFocusMark();
 
+Or let qtty define those calls for the whole program, by
+`#include <qtty/qapplication_state.h>` in one of its source files: `hasFocus()`,
+`focusWidget()`, `activeWindow()`, `mouseButtons()` and the others it names then
+answer on a terminal too, in code that is not yours to change as well.
+
 **That used to read `Qtty::focusWidget() == this`, and a pointer test
 gets two things wrong.** Both are silent and both only on the terminal,
 which is the pair this practice exists to prevent:
@@ -1534,14 +1539,11 @@ the old field has had no `focusOutEvent` and the new one no
 `focusInEvent`; after one composed frame, both have, and
 `Qtty::focusWidget()` agrees.
 
-**`QApplication::focusChanged` is the one that never comes**, and no
-library can emit it on Qt's behalf -- it belongs to the activation path
-that does not run here. A program that watches focus centrally should
-watch the *events*, with an event filter on `QEvent::FocusIn`, rather than
-connecting to that signal and hearing nothing. A check pins both halves,
-so the day Qt starts emitting it the suite says so.
+**`QApplication::focusChanged` comes with them**, once for each move and with
+the same timing: qtty emits it where Qt does not.
 
-**The same trap has one more member, and this one qtty cannot repair.**
+**The same trap has one more member**, repaired only where the program includes
+`qtty/qapplication_state.h`.
 `QApplication::keyboardModifiers()` is filled by Qt from *platform* events,
 and there is no public setter -- so it is right after a key and **wrong
 during a mouse event**. Measured: inside a `mousePressEvent` for a
@@ -2134,8 +2136,10 @@ them, by one line in one of its source files:
 
     #include <qtty/qapplication_beep.h>
 
-or, for these, `QDrag::exec()`, `QSystemTrayIcon` and
-`QPainter::drawGlyphRun()` together, `#include <qtty/unmodified.h>`. `alert()` then rings only while the
+or, for these, `QDrag::exec()`, `QSystemTrayIcon`,
+`QPainter::drawGlyphRun()` and what Qt answers about the focus, the active
+window and the buttons held (`qtty/qapplication_state.h`) together,
+`#include <qtty/unmodified.h>`. `alert()` then rings only while the
 terminal is not the one being typed into. Without it both calls, static
 and non-virtual, end at the platform:
 

@@ -23,8 +23,10 @@
 #include "../cell_geometry.h"
 #include "../core/bidi.h"
 #include "hover.h"
+#include "input_state.h"
 #include "stand_down.h"
 #include <QScopeGuard>
+#include <dlfcn.h>
 #include <algorithm>
 
 namespace Qtty {
@@ -191,6 +193,7 @@ void relayout_live_routers(QSize cells) {
 // What a handover ended. handover.h carries the argument; a router holding
 // none of this is already in the state this puts it in.
 void InputRouter::forget_mouse_state() {
+	forget_input();
 	grab_ = nullptr;
 	// The hover, through update_hover() rather than by clearing the member:
 	// the widget is owed a Leave it has not been sent, and QWidget::
@@ -2704,7 +2707,7 @@ static bool page_keys_ignore_ctrl(const QWidget *w) {
 // Escape in a settings dialog went to the main window's Escape behind it.
 // Where no window ever was active, none is made so.
 static void follow_active_window(QWidget *target) {
-	QWidget *const active = QApplication::activeWindow();
+	QWidget *const active = qt_active_window();
 	if (!active || !target || QApplication::activePopupWidget()) return;
 	QWidget *const window = target->window();
 	if (window == active) return;
@@ -3171,6 +3174,7 @@ void InputRouter::on_key(const KeyEvent &k) {
 		if (frame_requested) frame_requested();
 		return;
 	}
+	note_input(k);
 	sync_key_releases();
 	end_rest();
 	// The record before the match, not only after it. An application that
@@ -3834,6 +3838,71 @@ static int text_x_for_cell(QWidget *target, const QPoint &pos) {
 	return pos.x();
 }
 
+// ---- what is held, and where: Qt's record of it is its platform's ----------
+
+QWidget *qt_active_window() {
+	static auto *const f = reinterpret_cast<QWidget *(*)()>(
+	    dlsym(RTLD_NEXT, "_ZN12QApplication12activeWindowEv"));
+	return f ? f() : QApplication::activeWindow();
+}
+
+QWidget *qt_focus_widget() {
+	static auto *const f = reinterpret_cast<QWidget *(*)()>(
+	    dlsym(RTLD_NEXT, "_ZN12QApplication11focusWidgetEv"));
+	return f ? f() : QApplication::focusWidget();
+}
+
+static Qt::MouseButtons s_buttons;
+static Qt::KeyboardModifiers s_modifiers;
+static QElapsedTimer s_modifiers_since;
+constexpr int kModifiersHeldMs = 250;
+
+void note_input(const MouseEvent &m) {
+	const Qt::MouseButton button = qt_button(m.button);
+	if (m.press) s_buttons |= button;
+	else if (m.release) s_buttons &= ~Qt::MouseButtons(button);
+	else if (m.motion) s_buttons = m.button ? Qt::MouseButtons(button)
+	                                        : Qt::MouseButtons();
+	s_modifiers = qt_modifiers(m.ctrl, m.alt, m.shift);
+	s_modifiers_since.start();
+}
+
+void note_input(const KeyEvent &k) {
+	s_modifiers = qt_modifiers(k.ctrl, k.alt, k.shift);
+	s_modifiers_since.start();
+}
+
+void forget_input() {
+	s_buttons = Qt::NoButton;
+	s_modifiers = Qt::NoModifier;
+}
+
+Qt::MouseButtons held_buttons() { return s_buttons; }
+
+Qt::KeyboardModifiers held_modifiers() {
+	if (s_modifiers && s_modifiers_since.elapsed() > kModifiersHeldMs)
+		s_modifiers = Qt::NoModifier;
+	return s_modifiers;
+}
+
+QWidget *active_window() {
+	if (!terminal_focused()) return nullptr;
+	if (QWidget *const modal = QApplication::activeModalWidget()) return modal;
+	return current_window();
+}
+
+QWidget *widget_at(const QPoint &global) {
+	for (QWidget *top : {QApplication::activePopupWidget(),
+	                     QApplication::activeModalWidget(), current_window()}) {
+		if (!top || !top->isVisible()) continue;
+		const QPoint at = top->mapFromGlobal(global);
+		if (!top->rect().contains(at)) continue;
+		QWidget *const child = top->childAt(at);
+		return child ? child : top;
+	}
+	return nullptr;
+}
+
 // THE FOCUS A PRESS GIVES, by QApplication's own rule: the widget pressed, or
 // the nearest one around it, that takes the focus this way, and nobody where
 // the first of them to have it already is met on the way. Qt applies it to
@@ -3865,6 +3934,7 @@ void InputRouter::give_focus(QWidget *target, const QPoint &pos, Qt::FocusPolicy
 
 void InputRouter::on_mouse(const MouseEvent &m) {
 	if (!input_scope()) return;                 // see on_key(), above
+	note_input(m);
 	const QPoint px(m.cell.x() * GridMetrics::cw() + GridMetrics::cw() / 2,
 	                m.cell.y() * GridMetrics::ch() + GridMetrics::ch() / 2);
 	// Where the pointer is, recorded where the rest of Qt looks for it.

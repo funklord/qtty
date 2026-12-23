@@ -47,8 +47,8 @@ LOCK = os.path.join(ROOT, "build", "sabotage.lock")
 # Bounds. The spec is a finite list and each entry costs one build and one
 # suite run, so the run terminates when the list is exhausted; these are
 # the ceilings for a single step going wrong rather than for the whole.
-BUILD_TIMEOUT = 600
-TEST_TIMEOUT = 600
+BUILD_TIMEOUT = int(os.environ.get("BUILD_TIMEOUT") or 600)
+TEST_TIMEOUT = int(os.environ.get("TEST_TIMEOUT") or 600)
 
 
 def say(s):

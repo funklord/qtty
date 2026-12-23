@@ -228,6 +228,22 @@ QSize terminal_cells();
 // nothing anybody can see.
 bool terminal_focused();
 
+// What QApplication::activeWindow() and widgetAt() ask, and what
+// QGuiApplication::mouseButtons() and keyboardModifiers() do. Qt answers those
+// from its platform's events, of which a terminal run has none: null, null and
+// nothing held. qtty/qapplication_state.h makes Qt's own calls give these.
+//
+// The active window is the dialog that has the input, or the window shown, and
+// null while the terminal has not the focus.
+QWidget *active_window();
+// The innermost widget at a point of the screen, or null.
+QWidget *widget_at(const QPoint &global);
+Qt::MouseButtons held_buttons();
+// Those of the last key or click. A terminal does not say when Ctrl is let go,
+// so they are held for a moment and no longer: a slot run from the event sees
+// them, and so does one a queued connection calls just after it.
+Qt::KeyboardModifiers held_modifiers();
+
 // Report that the terminal gained or lost the focus. exec() wires this to
 // the backend's own decoder and an application needs it only when it drives
 // a backend through its own frame loop, which backend.h supports and which

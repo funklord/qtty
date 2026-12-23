@@ -17,6 +17,7 @@
 #include <QSocketNotifier>
 #include <unistd.h>
 #include <qtty/qapplication_beep.h>
+#include <qtty/qapplication_state.h>
 #include <QtWidgets>
 #include <QScreen>
 #include <QProcess>
@@ -429,7 +430,8 @@ int suite_runtime() {
 		};
 		const auto drawn = [](QWidget *w, int cols, int rows) {
 			w->setAttribute(Qt::WA_DontShowOnScreen);
-			w->resize(GridMetrics::cells(cols, rows));
+			// Fixed, or a run fits it to the terminal.
+			w->setFixedSize(GridMetrics::cells(cols, rows));
 			w->show();
 			QCoreApplication::processEvents();
 			CellBuffer b(cols, rows);
@@ -6162,6 +6164,137 @@ int suite_runtime() {
 		          empty.path() + QStringLiteral("/nowhere"), false),
 		      "and neither is a plugins directory that does not exist,"
 		      " which says nothing about the plugin");
+	}
+
+	// ---- what a program asks Qt about the moment ---------------------------
+	//
+	// An unmodified one: it shows its window, runs, and has an Edit menu that
+	// sends Copy to whatever QApplication says has the focus.
+	{
+		QList<QPointer<QWidget>> left;
+		for (QWidget *w : QApplication::topLevelWidgets())
+			if (w->isVisible()) { left.append(w); w->hide(); }
+		struct Pad : QWidget {
+			using QWidget::QWidget;
+			Qt::MouseButtons pressed, let_go = Qt::AllButtons;
+			Qt::KeyboardModifiers held;
+			QWidget *under = nullptr;
+			void mousePressEvent(QMouseEvent *) override {
+				pressed = QApplication::mouseButtons();
+				held = QApplication::keyboardModifiers();
+				under = QApplication::widgetAt(QCursor::pos());
+			}
+			void mouseReleaseEvent(QMouseEvent *) override {
+				let_go = QApplication::mouseButtons();
+			}
+		};
+		QMainWindow win;
+		auto *const middle = new QWidget;
+		win.setCentralWidget(middle);
+		auto *const field = new QLineEdit(middle);
+		auto *const other = new QLineEdit(middle);
+		auto *const pad = new Pad(middle);
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		field->setGeometry(0, 0, 20 * cw, ch);
+		other->setGeometry(0, 2 * ch, 20 * cw, ch);
+		pad->setGeometry(0, 4 * ch, 20 * cw, 3 * ch);
+		QString copied;
+		QMenu *const edit = win.menuBar()->addMenu(QStringLiteral("&Edit"));
+		edit->addAction(QStringLiteral("&Copy"), &win, [&] {
+			if (auto *e = qobject_cast<QLineEdit *>(QApplication::focusWidget()))
+				copied = e->text();
+		});
+		win.resize(GridMetrics::cells(40, 12));
+		win.show();
+		QCoreApplication::processEvents();
+		NullBackend backend(QSize(40, 12));
+		int step = 0, moves = 0;
+		QWidget *was = nullptr, *now = nullptr;
+		bool active = false, in_dialog = false, focus = false, away = true;
+		Qt::KeyboardModifiers later = Qt::ControlModifier;
+		QDialog dialog(&win);
+		dialog.resize(GridMetrics::cells(10, 3));
+		QObject follow;
+		QObject::connect(qApp, &QApplication::focusChanged, &follow,
+		                 [&](QWidget *from, QWidget *to) {
+			if (step > 2) return;              // the menu's and the dialog's
+			++moves;
+			was = from;
+			now = to;
+		});
+		const auto key = [&](int code, const QString &text, bool alt) {
+			KeyEvent k;
+			k.qt_key = code;
+			k.text = text;
+			k.alt = alt;
+			backend.sink()->on_key(k);
+		};
+		const auto at = [&](QWidget *w, bool press, bool ctrl) {
+			MouseEvent m;
+			const QPoint px = w->mapToGlobal(QPoint(cw, ch / 2));
+			m.cell = QPoint(px.x() / cw, px.y() / ch);
+			m.button = 1;
+			m.press = press;
+			m.release = !press;
+			m.ctrl = ctrl;
+			backend.sink()->on_mouse(m);
+		};
+		QTimer steps;
+		steps.setInterval(20);
+		QObject::connect(&steps, &QTimer::timeout, [&] {
+			if (QThread::currentThread()->loopLevel() < 1) return;
+			switch (step++) {
+			case 0: at(field, true, false); at(field, false, false); break;
+			case 1:
+				moves = 0;
+				at(other, true, false);
+				at(other, false, false);
+				key(0, QStringLiteral("w"), false);
+				break;
+			case 2:
+				focus = other->hasFocus() && !field->hasFocus();
+				active = win.isActiveWindow() && QApplication::activeWindow() == &win;
+				key(0, QStringLiteral("e"), true);
+				break;
+			case 3: key(0, QStringLiteral("c"), false); break;
+			case 4: at(pad, true, true); at(pad, false, false); break;
+			case 5: later = QApplication::keyboardModifiers(); dialog.open(); break;
+			case 6:
+				in_dialog = QApplication::activeWindow() == &dialog
+				            && dialog.isActiveWindow() && !win.isActiveWindow();
+				dialog.close();
+				break;
+			case 7:
+				backend.sink()->on_focus_change(false);
+				away = other->hasFocus() || QApplication::activeWindow()
+				       || QApplication::focusWidget();
+				backend.sink()->on_focus_change(true);
+				QCoreApplication::exit(0);
+				break;
+			default: break;
+			}
+		});
+		steps.start();
+		exec(*qApp, win, backend);
+		steps.stop();
+		for (const QPointer<QWidget> &w : left) if (w) w->show();
+		printf("info: copied \"%s\", the focus moved %d time(s), a press had"
+		       " buttons %d modifiers %x and its release %d\n", qPrintable(copied),
+		       moves, int(pad->pressed), int(pad->held), int(pad->let_go));
+		CHECK(copied == QStringLiteral("w") && focus,
+		      "a program's Copy reaches the field QApplication says has the focus");
+		CHECK(moves == 1 && was == field && now == other,
+		      "and QApplication says once that it moved, from where and to where");
+		CHECK(active && in_dialog,
+		      "the active window is the one shown, and a dialog over it");
+		CHECK(!away, "and nothing is active or focused while the terminal is not");
+		CHECK(pad->pressed == Qt::LeftButton && pad->held == Qt::ControlModifier
+		      && !pad->let_go && !later,
+		      "the button and the Ctrl of a press are held as it is handled, and"
+		      " not after it");
+		CHECK(pad->under == pad, "and the widget at the pointer is the one pressed");
+		CHECK(!field->hasFocus() && !QApplication::mouseButtons(),
+		      "where no terminal is driven the answers are Qt's own");
 	}
 
 	return fails;

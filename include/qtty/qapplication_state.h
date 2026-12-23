@@ -1,0 +1,122 @@
+// qtty/qapplication_state.h -- makes Qt's own questions about the moment
+// answer on a terminal: who has the focus, which window is active, what is
+// under a point, and which buttons and modifiers are held.
+//
+//     QWidget::hasFocus()             QApplication::focusWidget()
+//     QWidget::isActiveWindow()       QApplication::activeWindow()
+//     QApplication::widgetAt()        QApplication::topLevelAt()
+//     QGuiApplication::mouseButtons()
+//     QGuiApplication::keyboardModifiers()
+//
+// Qt answers them from what a platform told it, and no platform is there:
+// `no`, null and nothing held, for the length of the run. An Edit menu that
+// sends Copy to QApplication::focusWidget() copied nothing.
+//
+// Include it in ONE source file of the program and nowhere else, as
+// qtty/qdrag_exec.h is and for its reasons, which that file gives: it DEFINES
+// FUNCTIONS OF QT'S, and has no effect where Qt is linked statically or the
+// program is itself loaded as a library. Qtty::has_focus(), focusWidget(),
+// active_window(), widget_at(), held_buttons() and held_modifiers() are the
+// calls to make there. In a GUI run all are Qt's own.
+//
+// Qt's OWN CALLS of the first six keep Qt's own answer, which its widgets are
+// made to agree with: told that a window is active, QWidget::setFocus() sends
+// the focus events that the router has already sent.
+#pragma once
+#include <QApplication>
+#include <QWidget>
+#include <dlfcn.h>
+#include "qtty/application.h"
+#include "qtty/grid.h"
+
+namespace Qtty {
+namespace state_detail {
+
+template <typename Function>
+Function *qt(const char *name) {
+	return reinterpret_cast<Function *>(dlsym(RTLD_NEXT, name));
+}
+
+// Is the terminal's answer the one to give to who called from here?
+inline bool ours(void *from) {
+	if (!is_tui_active()) return false;
+	static const void *const widgets = [] {
+		Dl_info at;
+		void *const f = dlsym(RTLD_NEXT, "_ZNK7QWidget8hasFocusEv");
+		return f && dladdr(f, &at) ? at.dli_fbase : nullptr;
+	}();
+	Dl_info caller;
+	return !widgets || !dladdr(from, &caller) || caller.dli_fbase != widgets;
+}
+
+} // namespace state_detail
+} // namespace Qtty
+
+// Not inlined, or the caller would be the caller's caller.
+#define QTTY_FOR_CALLER __attribute__((noinline))
+
+QTTY_FOR_CALLER bool QWidget::hasFocus() const {
+	using namespace Qtty::state_detail;
+	if (ours(__builtin_return_address(0))) return Qtty::has_focus(this);
+	static auto *const f = qt<bool(const QWidget *)>("_ZNK7QWidget8hasFocusEv");
+	return f && f(this);
+}
+
+QTTY_FOR_CALLER bool QWidget::isActiveWindow() const {
+	using namespace Qtty::state_detail;
+	if (ours(__builtin_return_address(0)))
+		return window() == Qtty::active_window()
+		       || (isVisible() && window()->windowType() == Qt::Popup);
+	static auto *const f = qt<bool(const QWidget *)>("_ZNK7QWidget14isActiveWindowEv");
+	return f && f(this);
+}
+
+QTTY_FOR_CALLER QWidget *QApplication::focusWidget() {
+	using namespace Qtty::state_detail;
+	if (ours(__builtin_return_address(0)))
+		return Qtty::terminal_focused() ? Qtty::focusWidget() : nullptr;
+	static auto *const f = qt<QWidget *()>("_ZN12QApplication11focusWidgetEv");
+	return f ? f() : nullptr;
+}
+
+QTTY_FOR_CALLER QWidget *QApplication::activeWindow() {
+	using namespace Qtty::state_detail;
+	if (ours(__builtin_return_address(0))) return Qtty::active_window();
+	static auto *const f = qt<QWidget *()>("_ZN12QApplication12activeWindowEv");
+	return f ? f() : nullptr;
+}
+
+QTTY_FOR_CALLER QWidget *QApplication::widgetAt(const QPoint &at) {
+	using namespace Qtty::state_detail;
+	if (ours(__builtin_return_address(0))) return Qtty::widget_at(at);
+	static auto *const f = qt<QWidget *(const QPoint &)>(
+	    "_ZN12QApplication8widgetAtERK6QPoint");
+	return f ? f(at) : nullptr;
+}
+
+QTTY_FOR_CALLER QWidget *QApplication::topLevelAt(const QPoint &at) {
+	using namespace Qtty::state_detail;
+	if (ours(__builtin_return_address(0))) {
+		QWidget *const w = Qtty::widget_at(at);
+		return w ? w->window() : nullptr;
+	}
+	static auto *const f = qt<QWidget *(const QPoint &)>(
+	    "_ZN12QApplication10topLevelAtERK6QPoint");
+	return f ? f(at) : nullptr;
+}
+
+#undef QTTY_FOR_CALLER
+
+Qt::MouseButtons QGuiApplication::mouseButtons() {
+	if (Qtty::is_tui_active()) return Qtty::held_buttons();
+	static auto *const f = Qtty::state_detail::qt<Qt::MouseButtons()>(
+	    "_ZN15QGuiApplication12mouseButtonsEv");
+	return f ? f() : Qt::MouseButtons();
+}
+
+Qt::KeyboardModifiers QGuiApplication::keyboardModifiers() {
+	if (Qtty::is_tui_active()) return Qtty::held_modifiers();
+	static auto *const f = Qtty::state_detail::qt<Qt::KeyboardModifiers()>(
+	    "_ZN15QGuiApplication17keyboardModifiersEv");
+	return f ? f() : Qt::KeyboardModifiers();
+}

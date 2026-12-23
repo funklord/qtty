@@ -10,6 +10,7 @@
 #include "../core/bidi.h"
 #include "../type_name.h"
 #include "../standard_icons.h"
+#include "../runtime/input_state.h"
 #include "../runtime/late_font.h"
 #include "../runtime/hover.h"      // lift_cells(), for a drop onto an item
 // QAction, which this file uses through QToolButton::defaultAction() and had
@@ -24,6 +25,7 @@
 #include <QFocusEvent>
 #include <QStatusTipEvent>
 #include <QAction>
+#include <QApplication>
 #include <QFileDialog>
 #include <QFontDatabase>
 #include <QLayout>
@@ -727,7 +729,7 @@ void set_focus_widget(QWidget *w, Qt::FocusReason reason) {
 	// for re-entrancy rather than for this -- so that use was protected by
 	// accident. This is the same re-read at the FIRST use instead of the
 	// third.
-	const QPointer<QWidget> gaining(w);
+	const QPointer<QWidget> gaining(w), leaving(before);
 	if (before) {
 		QFocusEvent out(QEvent::FocusOut, reason);
 		QCoreApplication::sendEvent(before, &out);
@@ -736,6 +738,12 @@ void set_focus_widget(QWidget *w, Qt::FocusReason reason) {
 		QFocusEvent in(QEvent::FocusIn, reason);
 		QCoreApplication::sendEvent(gaining.data(), &in);
 	}
+	// QApplication SAYS SO AS WELL, or a program that keeps its Copy and Paste
+	// by the focus never heard that it moved. After the events, as Qt has it,
+	// and not where Qt has moved it itself and has said so.
+	if (qApp && s_focus.data() == gaining.data()
+	    && (!gaining || qt_focus_widget() != gaining.data()))
+		emit qApp->focusChanged(leaving.data(), gaining.data());
 	// A STATUS TIP FOLLOWS FOCUS, which is what Qt does on hover and what a
 	// terminal user can never ask for: there is no pointer to rest anywhere.
 	// So every `setStatusTip()` an application has already written is

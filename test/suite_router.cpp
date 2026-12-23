@@ -6467,14 +6467,9 @@ int suite_router() {
 		      "next frame rather than at the call -- Qt sends none here at "
 		      "all, and this library sends them when it re-reads the focus");
 
-		// THE LIMIT, asserted rather than described: this one cannot be
-		// repaired from outside Qt, QApplication::focusChanged being
-		// emitted only by Qt's own activation path. An application told
-		// that focus events work would otherwise reasonably reach for it.
-		CHECK(app_signal == 0,
-		      "while QApplication::focusChanged stays silent throughout, "
-		      "which no library can emit on Qt's behalf -- so a program "
-		      "watching focus watches the events, not the signal");
+		CHECK(app_signal == 1,
+		      "and QApplication::focusChanged says it once with them, which "
+		      "Qt emits for a window a platform made active and for no other");
 		QObject::disconnect(sig);
 		GridGuard::reset();
 	}
