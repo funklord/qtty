@@ -30,4 +30,10 @@ HoverMark hover_mark_at(QWidget *w, const QPoint &local);
 // Draws it, if it is in this window, on a frame that has the window in it.
 void apply_hover(const QWidget &root, CellBuffer &buf, const QPoint &origin);
 
+// The mark itself, on these cells of `buf`: a ground a little toward the
+// text's where the terminal has the colours and its ground is known, bold
+// letters where it has not. A selected cell keeps its reverse. A drop onto
+// an item carries it too, being where the pointer is (8.860).
+void lift_cells(CellBuffer &buf, const QRect &cells);
+
 } // namespace Qtty

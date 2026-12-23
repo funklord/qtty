@@ -12244,3 +12244,35 @@ find = "\t\t\tif (cells > 0 && over > 0) {"
 into = "\t\t\tif (false) {"
 count = 1
 check = "four tabs are each their label and two brackets on a fitted 8x16, 7x14 and 9x18 cell, the last as tight as the first"
+
+[[sabotage]]
+name = "a drop onto an item lifts nothing"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\tlift_cells(b, on);\n"
+into = ""
+count = 1
+check = "a drop onto row 3 lifts row 3 as the pointer's hover would, and no other row"
+
+[[sabotage]]
+name = "a drop between rows marks the lower row"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\tint row = at.top() - 1;"
+into = "\t\t\tint row = at.top();"
+count = 1
+check = "a drop between rows 1 and 2 underlines row 1 across the line, over its words and its blanks, and leaves every character as it was"
+
+[[sabotage]]
+name = "a drop above the first row marks nothing"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\tif (!b.writable(at.left(), row)) row = at.top();"
+into = ""
+count = 1
+check = "and one above the first row, which has no row above it in the view, underlines the first"
+
+[[sabotage]]
+name = "the drop indicator is left to the base style"
+file = "src/grid/grid_style.cpp"
+find = "\t\tcase PE_IndicatorItemViewItemDrop: {"
+into = "\t\tcase PE_CustomBase + 77: {"
+count = 1
+check = "a list a drag is held over marks where the drop would land, and every character stays as it was"

@@ -42,8 +42,12 @@ void apply_hover(const QWidget &root, CellBuffer &buf, const QPoint &origin) {
 	for (const QWidget *p = w; p != &root; p = p->parentWidget())
 		r = r.translated(p->pos()) & p->parentWidget()->rect();
 	if (r.isEmpty()) return;
-	const QRect cells = cells_of_rect(r, &root, origin)
-	                  & QRect(0, 0, buf.cols(), buf.rows());
+	lift_cells(buf, cells_of_rect(r, &root, origin));
+}
+
+void lift_cells(CellBuffer &buf, const QRect &in) {
+	const QRect cells = in & QRect(0, 0, buf.cols(), buf.rows());
+	if (cells.isEmpty()) return;
 	const Capabilities can = capabilities();
 	const bool fine = can.color >= Capabilities::Xterm256;
 	for (int y = cells.top(); y <= cells.bottom(); ++y)

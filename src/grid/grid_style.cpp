@@ -11,6 +11,7 @@
 #include "../type_name.h"
 #include "../standard_icons.h"
 #include "../runtime/late_font.h"
+#include "../runtime/hover.h"      // lift_cells(), for a drop onto an item
 // QAction, which this file uses through QToolButton::defaultAction() and had
 // never included. It compiled because something else drags it in -- and that
 // is luck rather than a fact about this file: Qt 6 MOVED QAction from
@@ -3249,6 +3250,32 @@ void GridStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPai
 		const QWidget *pw = painted_widget(p, w);
 		const CellClip bound(dev, pw ? widget_cells(visible_rect(pw), p, dev, pw) : c);
 		switch (pe) {
+		// WHERE A DROP WOULD LAND (8.860), which a view draws while
+		// Qtty::exec_drag() carries something over it. Left to the base
+		// style it was a rule, and a rule keeps off a run holding words, so
+		// over the items it drew nothing at all -- and it is the items it is
+		// about. Onto an item, the item is lifted as the pointer's hover
+		// lifts a row, being where the pointer is. Between two, Qt's line
+		// lies on the upper row's lower edge, which is where an underline is
+		// drawn; above the first row there is no upper row in the view, so
+		// the first row carries it, which is also what `below it` would
+		// show -- the one place the two cannot be told apart.
+		case PE_IndicatorItemViewItemDrop: {
+			auto &b = dev->buffer();
+			if (opt->rect.height() > 1) {
+				QRect on = c;
+				if (b.has_clip()) on &= b.clip();
+				lift_cells(b, on);
+				return;
+			}
+			const QRect at = cells_of(QRect(opt->rect.left(), opt->rect.top(),
+			                                qMax(1, opt->rect.width()), 1), p, dev, w);
+			int row = at.top() - 1;
+			if (!b.writable(at.left(), row)) row = at.top();
+			for (int x = at.left(); x <= at.right(); ++x)
+				if (b.writable(x, row)) b.at(x, row).attrs |= Attr::Underline;
+			return;
+		}
 		case PE_IndicatorCheckBox:
 			// Three states, three glyphs. A tristate box at PartiallyChecked
 			// arrives as State_NoChange and drew "[ ]" -- identical to

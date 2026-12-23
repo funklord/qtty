@@ -1444,7 +1444,8 @@ int suite_widgets() {
 	// being dragged into it, and it is REACHABLE: Qtty::exec_drag() exists
 	// precisely because Qt's own drag cannot start here, and its contract is
 	// to deliver "the enter, move, leave and drop events to whatever the
-	// pointer is over". So a view does draw this, and:
+	// pointer is over". So a view does draw this, and left to the base style
+	// (measured 2026-09-28, before 8.860):
 	//
 	//   the between-rows form, clean buffer    draws a rule of 10 cells
 	//   the between-rows form, over the items  draws NOTHING
@@ -1457,11 +1458,10 @@ int suite_widgets() {
 	// frames and rules and the drop indicator is neither -- it is FEEDBACK,
 	// and the cells it wants are always the ones an item's name is in.
 	//
-	// WHAT IT NEEDS IS A MARK, and the vocabulary has none free: reverse is
-	// "selected" and underline is "current". Which mark a provisional drop
-	// should carry is a visual convention, so it is 0b's and the holder's,
-	// and this asserts the present state so that a producer added later
-	// reddens a check rather than arriving unnoticed.
+	// WHAT IT NEEDS IS A MARK (8.860): onto an item, the lift the pointer's
+	// hover gives a row, since that is where the pointer is; between two,
+	// an underline on the upper row, whose lower edge is where Qt's line
+	// lies. Above the first row the first row carries it.
 	{
 		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
 		QListWidget list;
@@ -1482,30 +1482,50 @@ int suite_widgets() {
 			    QStyle::PE_IndicatorItemViewItemDrop, &o, &p, &list);
 			p.end();
 		};
-		// THE CONTROL FIRST, because "nothing changed" passes just as loudly
-		// from a call that never reached the engine.
-		CellBuffer clean(20, 5);
-		ask(clean, QRect(0, 2 * ch, 10 * cw, 0));
-		CHECK(clean.to_text().contains(QStringLiteral("───")),
-		      "a drop indicator asked for over blank cells draws a rule, so "
-		      "the call does reach the engine");
-
+		// Which cells of a row carry an attribute, as a count of ten.
+		const auto marked = [](const CellBuffer &b, int y, Attr a) {
+			int n = 0;
+			for (int x = 0; x < 10; ++x)
+				if (b.at(x, y).attrs.testFlag(a)) ++n;
+			return n;
+		};
+		// THE CONTROL FIRST: a buffer nothing was asked of has no mark.
 		CellBuffer plain(20, 5);
 		Qtty::render_once(list, plain);
-		CellBuffer over(20, 5);
-		Qtty::render_once(list, over);
-		ask(over, QRect(0, 2 * ch, 10 * cw, 0));
-		CHECK(plain.to_snapshot() == over.to_snapshot(),
-		      "and over the items it draws nothing at all -- not a glyph and "
-		      "not an attribute, which is the gap 0b carries rather than the "
-		      "behaviour anybody wants");
+		CHECK(marked(plain, 1, Attr::Underline) == 0 && marked(plain, 3, Attr::Bold) == 0,
+		      "a list nothing is dragged over has no underline and no lifted row");
+
+		CellBuffer between(20, 5);
+		Qtty::render_once(list, between);
+		ask(between, QRect(0, 2 * ch, 10 * cw, 0));
+		CHECK(marked(between, 1, Attr::Underline) == 10
+		          && marked(between, 2, Attr::Underline) == 0
+		          && between.to_text() == plain.to_text(),
+		      "a drop between rows 1 and 2 underlines row 1 across the line, over"
+		      " its words and its blanks, and leaves every character as it was");
+
+		CellBuffer top(20, 5);
+		Qtty::render_once(list, top);
+		ask(top, QRect(0, 0, 10 * cw, 0));
+		CHECK(marked(top, 0, Attr::Underline) == 10,
+		      "and one above the first row, which has no row above it in the"
+		      " view, underlines the first");
 
 		CellBuffer on_item(20, 5);
 		Qtty::render_once(list, on_item);
 		ask(on_item, QRect(0, 3 * ch, 10 * cw, ch));
-		CHECK(plain.to_snapshot() == on_item.to_snapshot(),
-		      "and the on-item form touches nothing even on its own, so "
-		      "dropping INTO a row has no mark either");
+		const auto lifted = [&](int y) {
+			int n = 0;
+			for (int x = 0; x < 10; ++x) {
+				const Cell &now = on_item.at(x, y), &was = plain.at(x, y);
+				if (now.bg != was.bg || now.attrs != was.attrs) ++n;
+			}
+			return n;
+		};
+		CHECK(lifted(3) > 0 && lifted(2) == 0 && lifted(4) == 0
+		          && on_item.to_text() == plain.to_text(),
+		      "a drop onto row 3 lifts row 3 as the pointer's hover would, and"
+		      " no other row");
 		GridGuard::reset();
 	}
 	// TWO MORE OF THE NINETY, and the first is a loose end rather than a new

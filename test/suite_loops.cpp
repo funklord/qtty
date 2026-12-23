@@ -224,6 +224,57 @@ int suite_loops() {
 		      && !needed_rescue,
 		      "and Escape abandons it without a drop");
 
+		// A LIST BEING DRAGGED OVER SHOWS WHERE THE DROP WOULD LAND (8.860).
+		// The style's mark is checked on its own in the widgets suite; this is
+		// the whole way there -- a view of Qt's own, the drag carried by
+		// exec_drag(), the view painting its indicator in a frame drawn while
+		// the drag is held over a row. Escape ends it, so nothing is dropped.
+		{
+			QWidget host;
+			host.setAttribute(Qt::WA_DontShowOnScreen);
+			auto *list = new QListWidget(&host);
+			list->setFrameShape(QFrame::NoFrame);
+			list->setDragDropMode(QAbstractItemView::DropOnly);
+			for (int i = 0; i < 4; ++i)
+				new QListWidgetItem(QStringLiteral("row %1").arg(i), list);
+			list->setGeometry(0, 0, cw * 12, ch * 5);
+			host.resize(GridMetrics::cells(12, 5));
+			host.show();
+			QCoreApplication::processEvents();
+			InputRouter lr(&host);
+			CellBuffer before(12, 5), held(12, 5);
+			render_once(host, before);
+			auto *m = new QMimeData;
+			m->setData(list->model()->mimeTypes().value(0), QByteArray());
+			auto *d = new QDrag(&host);
+			d->setMimeData(m);
+			QTimer rescue;
+			rescue.setSingleShot(true);
+			QObject::connect(&rescue, &QTimer::timeout, [] {
+				if (Qtty::drag_active()) Qtty::drag_cancel();
+			});
+			rescue.start(2000);
+			QTimer::singleShot(0, [&] {
+				lr.on_mouse({QPoint(2, 1), 1, false, false, true, 0});
+				lr.on_mouse({QPoint(3, 1), 1, false, false, true, 0});
+				QCoreApplication::processEvents();
+				render_once(host, held);
+				lr.on_key({Qt::Key_Escape, {}, false, false, false});
+			});
+			Qtty::exec_drag(d, Qt::CopyAction | Qt::MoveAction);
+			QCoreApplication::processEvents();
+			int changed = 0;
+			for (int y = 0; y < 5; ++y)
+				for (int x = 0; x < 12; ++x) {
+					const Cell &a = before.at(x, y), &b = held.at(x, y);
+					if (a.bg != b.bg || a.attrs != b.attrs) ++changed;
+				}
+			printf("info: a list held under a drag changed %d cell(s)\n", changed);
+			CHECK(changed > 0 && held.to_text() == before.to_text(),
+			      "a list a drag is held over marks where the drop would land,"
+			      " and every character stays as it was");
+		}
+
 		// CROSSING from one widget to another, which coverage said had
 		// never happened: every drag this suite had run saw one target or
 		// none. The order is the whole of it, and drag.cpp says why -- the
