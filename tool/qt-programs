@@ -6,6 +6,8 @@
 # Puts qtty under a binary nobody rebuilt, with LD_PRELOAD, and runs it in
 # kitty on a display of its own; OUT/NAME.png is what it drew, OUT/NAME.err
 # what it said. Then look: nothing here can tell a good picture from a bad one.
+# Runs side by side into one OUT keep apart by NAME: its shim and its script are
+# NAME.*, as three sharing one shim once loaded it half written.
 #
 #	START=30      seconds before the picture (12); Qt Creator wants 70
 #	FILES=dir     seen as ./files by the program
@@ -40,7 +42,7 @@ case $(ldd "$exe" 2>/dev/null) in
 esac
 [ -f "$lib" ] || { echo "qt-programs: no $lib, build it first" >&2; exit 1; }
 
-cat > "$out/shim.cpp" <<'SHIM'
+cat > "$out/$name.shim.cpp" <<'SHIM'
 #include <QtWidgets>
 #include <dlfcn.h>
 #include <qtty/application.h>
@@ -84,10 +86,10 @@ int _ZN16QCoreApplication4execEv() { return run("_ZN16QCoreApplication4execEv");
 }
 SHIM
 # shellcheck disable=SC2046
-g++ -std=c++17 -fPIC -shared -w -o "$out/shim$qt.so" "$out/shim.cpp" \
+g++ -std=c++17 -fPIC -shared -w -o "$out/$name.shim$qt.so" "$out/$name.shim.cpp" \
 	-I"$root/include" $(pkg-config --cflags --libs Qt${qt}Widgets) "$lib" -lz -ldl
 
-cat > "$out/inside.sh" <<'INSIDE'
+cat > "$out/$name.inside.sh" <<'INSIDE'
 name=$1 shim=$2
 shift 2
 printf '%s\n' "LD_PRELOAD=/mnt/$shim $* 2>/mnt/$name.err" \
@@ -117,5 +119,5 @@ timeout -k 5 $((start + 90)) bwrap --ro-bind / / --dev /dev --proc /proc \
 	--setenv __EGL_VENDOR_LIBRARY_FILENAMES "$mesa" \
 	--setenv __GLX_VENDOR_LIBRARY_NAME mesa --chdir /home/u \
 	xvfb-run -a -s '-screen 0 1200x800x24' \
-	sh /mnt/inside.sh "$name" "shim$qt.so" "$@" || true
+	sh "/mnt/$name.inside.sh" "$name" "$name.shim$qt.so" "$@" || true
 echo "$name: $(ls "$out/$name"*.png 2>/dev/null | tr '\n' ' ')"
