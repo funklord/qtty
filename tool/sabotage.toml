@@ -7273,8 +7273,8 @@ check = "a wide cluster with no room is not written as width 2"
 # a closed box and a filled polygon drew no fill.
 name = "the absence of a brush still fills a polygon"
 file = "src/render/cell_paint.cpp"
-find = "\tif (closed && brush_.style() != Qt::NoBrush)\n\t\tfill_polygon(p, mode == WindingMode, clip);"
-into = "\tif (closed)\n\t\tfill_polygon(p, mode == WindingMode, clip);"
+find = "\tif (closed && brush_.style() != Qt::NoBrush) {"
+into = "\tif (closed) {"
 count = 1
 check = "an unfilled polygon draws its edges and leaves its middle alone"
 
@@ -11461,8 +11461,8 @@ check = "a letter on a shape's edge stands on"
 [[sabotage]]
 name = "a turned rectangle is its bounding box"
 file = "src/render/cell_paint.cpp"
-find = "\tif (upright) { fill_rectf(r); return; }"
-into = "\tif (true) { fill_rectf(r); return; }"
+find = "\tif (upright) {\n\t\tstd::optional<CellPaintDevice::Edge> e;"
+into = "\tif (true) {\n\t\tstd::optional<CellPaintDevice::Edge> e;"
 count = 1
 check = "a turned rectangle is drawn turned"
 
@@ -12744,3 +12744,51 @@ find = "\tleave_terminal();\n\trelease_output_from_signal();\n"
 into = "\tleave_terminal();\n"
 count = 1
 check = "and so does the program's own handler of a signal"
+
+[[sabotage]]
+name = "a sheet's border stays where its words are"
+file = "src/render/cell_paint.cpp"
+find = "\t\tif (!met) continue;\n\t\tqCDebug"
+into = "\t\tif (true) continue;\n\t\tqCDebug"
+count = 1
+check = "a style sheet's border on a box of one row is not drawn through its words"
+
+[[sabotage]]
+name = "a sheet's round corners outlast its border"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\te = begin_edge(m, true);"
+into = "\t\t\te = std::nullopt;"
+count = 1
+check = "a round, a dashed, a double, a raised and a one-sided border leave nothing beside the words"
+
+[[sabotage]]
+name = "a sheet's border goes from a button too"
+file = "src/render/cell_paint.cpp"
+find = "\t    || qobject_cast<const QAbstractButton *>(w)\n"
+into = ""
+count = 1
+check = "while a button and a field keep theirs in the one row they have"
+
+[[sabotage]]
+name = "a group box's name counts against its border"
+file = "src/render/cell_paint.cpp"
+find = "\t\tconst bool named = qobject_cast<const QGroupBox *>(of) && all.height() >= 3;"
+into = "\t\tconst bool named = false;"
+count = 1
+check = "and a group box keeps the border its name stands in"
+
+[[sabotage]]
+name = "a border taken back takes the box in its cells"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\tdev->framed(c);\n"
+into = ""
+count = 1
+check = "and a border taken back leaves the box that is drawn in the same cells"
+
+[[sabotage]]
+name = "a neighbour over a border counts as its words"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\t    && over->geometry().contains(at))\n\t\t\t\treturn false;"
+into = "\t\t\t    && over->geometry().contains(at))\n\t\t\t\treturn true;"
+count = 1
+check = "and a neighbour laid over a border takes none of it but its own cells"

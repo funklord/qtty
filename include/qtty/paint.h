@@ -8,6 +8,7 @@
 #include <QtPlugin>
 #include <QPaintEngine>
 #include <QPen>
+#include <QPointer>
 #include <QVarLengthArray>
 #include <QBrush>
 #include <QFont>
@@ -141,6 +142,21 @@ public:
 	// One edge of a table in a document, one cell wide or tall, drawn once
 	// the words are there: a row that has words keeps them and its uprights.
 	void table_line(const QRect &cells, bool flat, const Color &ink) const;
+	// One edge of a style sheet's border, and the cells it was written in: the
+	// whole box goes if words join it. And a box the style draws in the same
+	// cells, which are that box's from then on.
+	struct Edge {
+		struct Inked { QPoint at; Cell was, now; };
+		QPointer<const QWidget> of;
+		QPoint zero;                            // the widget's own, px
+		QRect cells;
+		bool across = false;
+		bool corner = false;                    // a round one, between two
+		bool met = false;                       // words were there before it
+		QVector<Inked> inked;
+	};
+	void edged(const Edge &edge) const { edges_.append(edge); }
+	void framed(const QRect &cells) const;
 
 private:
 	struct Under {
@@ -152,10 +168,12 @@ private:
 	mutable QVector<Under> under_;
 	mutable QVector<QPoint> marks_;
 	mutable QVector<QRect> rules_;
+	mutable QVector<Edge> edges_;
 	void settle_rules();
 	struct TableLine { QRect cells; bool flat; Color ink; };
 	mutable QVector<TableLine> table_lines_;
 	void settle_table_lines();
+	void settle_edges();
 	CellBuffer &buf_;
 	CellPaintEngine *eng_;
 	CellPaintDevice *outer_;                    // restored on destruction
@@ -235,6 +253,10 @@ private:
 	void fill_rectf(const QRectF &, bool outline_only = false);
 	void box(const QRect &cells, const std::optional<QRect> &clip = std::nullopt);
 	void line(const QLineF &);
+	void pen_line(const QLineF &);   // line(), which may be a border's
+	std::optional<CellPaintDevice::Edge> begin_edge(const QRectF &device_px,
+	                                                bool corner = false) const;
+	void end_edge(std::optional<CellPaintDevice::Edge> &) const;
 	void rect(const QRectF &);       // fill_rectf(), or a polygon where turned
 
 	// What a brush fill puts in one cell. `erase` says the brush resolved to

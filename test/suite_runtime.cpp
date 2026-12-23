@@ -412,6 +412,172 @@ int suite_runtime() {
 			      " its seven cells, or the check above had nothing to catch");
 		}
 	}
+	// ---- a style sheet's border and the words inside it ------------------
+	//
+	// `border: 1px solid` insets what is in it by one pixel, so on the grid
+	// the words have the border's own row: diskcfgd's banner of one row read
+	// `-text---`.
+	{
+		struct Rep : NullBackend {
+			using NullBackend::NullBackend;
+			QSize cell;
+			Capabilities capabilities() const override {
+				Capabilities c = NullBackend::capabilities();
+				c.cell_px = cell;
+				return c;
+			}
+		};
+		const auto drawn = [](QWidget *w, int cols, int rows) {
+			w->setAttribute(Qt::WA_DontShowOnScreen);
+			w->resize(GridMetrics::cells(cols, rows));
+			w->show();
+			QCoreApplication::processEvents();
+			CellBuffer b(cols, rows);
+			render_once(*w, b);
+			QStringList out;
+			for (const QString &line : b.to_text().split(QLatin1Char('\n'))) {
+				QString s = line;
+				while (s.endsWith(QLatin1Char(' '))) s.chop(1);
+				out << s;
+			}
+			while (!out.isEmpty() && out.last().isEmpty()) out.removeLast();
+			return out.join(QLatin1Char('\n'));
+		};
+		const auto boxed = [&](const char *border, const char *text, bool room) {
+			QWidget win;
+			auto *column = new QVBoxLayout(&win);
+			column->setContentsMargins(0, 0, 0, 0);
+			auto *box = new QWidget;
+			box->setObjectName(QStringLiteral("box"));
+			box->setStyleSheet(QStringLiteral("QWidget#box { %1 }")
+			                       .arg(QLatin1String(border)));
+			auto *in = new QVBoxLayout(box);
+			if (room)
+				in->setContentsMargins(GridMetrics::cw(), GridMetrics::ch(),
+				                       GridMetrics::cw(), GridMetrics::ch());
+			auto *label = new QLabel(QString::fromLatin1(text));
+			label->setWordWrap(true);
+			in->addWidget(label);
+			column->addWidget(box);
+			column->addStretch(1);
+			return drawn(&win, 12, 7);
+		};
+		// A child of its own window, so many columns by so many rows.
+		const auto alone = [&](QWidget *w, const char *sheet, int rows) {
+			QWidget win;
+			w->setParent(&win);
+			w->setObjectName(QStringLiteral("box"));
+			w->setStyleSheet(QString::fromLatin1(sheet));
+			w->setGeometry(0, 0, 14 * GridMetrics::cw(), rows * GridMetrics::ch());
+			return drawn(&win, 16, rows + 1);
+		};
+		const char *const thin = "border: 1px solid gray;";
+		struct Seen {
+			QString one, three, room, styles, label, button, edit, items, named,
+			        titled, beside;
+		};
+		const auto look = [&] {
+			Seen s;
+			s.one = boxed(thin, "text", false);
+			s.three = boxed(thin, "one two three four five six", false);
+			s.room = boxed(thin, "text", true);
+			for (const char *border : {"border: 1px solid gray; border-radius: 4px;",
+			                           "border: 1px dashed gray;",
+			                           "border: 3px double gray;",
+			                           "border: 2px outset gray;",
+			                           "border-bottom: 1px solid gray;"})
+				s.styles += boxed(border, "text", false).trimmed()
+				          + QLatin1Char('|');
+			s.label = alone(new QLabel(QStringLiteral("text")), thin, 1);
+			s.button = alone(new QPushButton(QStringLiteral("text")), thin, 1);
+			s.edit = alone(new QLineEdit(QStringLiteral("text")), thin, 1);
+			auto *list = new QListWidget;
+			list->setFrameShape(QFrame::NoFrame);
+			list->addItems({QStringLiteral("text"), QStringLiteral("more")});
+			s.items = alone(list, "QListWidget::item {"
+			                " border-bottom: 1px solid gray; }", 4);
+			s.named = alone(new QGroupBox(QStringLiteral("Name")),
+			                "QGroupBox { border: 1px solid gray; margin-top: 10px; }"
+			                "QGroupBox::title { subcontrol-origin: margin;"
+			                " left: 10px; }", 4);
+			auto *outer = new QWidget;
+			(new QVBoxLayout(outer))->addWidget(
+			    new QGroupBox(QStringLiteral("Name")));
+			s.titled = alone(outer, "QWidget#box { border: 1px solid gray; }", 5);
+			QWidget win;
+			auto *box = new QFrame(&win);
+			box->setStyleSheet(QLatin1String(thin));
+			box->setGeometry(0, 0, 14 * GridMetrics::cw(), 3 * GridMetrics::ch());
+			auto *over = new QLabel(QStringLiteral("over"), &win);
+			over->setGeometry(8 * GridMetrics::cw(), 0, 4 * GridMetrics::cw(),
+			                  GridMetrics::ch());
+			s.beside = drawn(&win, 16, 4);
+			return s;
+		};
+		const Seen own = look();
+		Seen fitted;
+		QSize grid;
+		Rep backend(QSize(40, 10));
+		backend.cell = QSize(8, 16);
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		int ticks = 0;
+		QTimer quitter;
+		quitter.setInterval(10);
+		QObject::connect(&quitter, &QTimer::timeout, qApp, [&] {
+			if (++ticks < 4) return;
+			quitter.stop();
+			grid = QSize(GridMetrics::cw(), GridMetrics::ch());
+			fitted = look();
+			QCoreApplication::quit();
+		});
+		quitter.start();
+		exec(*qApp, win, backend);
+		// What both grids drew, said where it is not what was wanted.
+		const auto both = [&](QString Seen::*what, const char *want) {
+			const QString w = QString::fromUtf8(want);
+			for (const Seen *s : {&own, const_cast<const Seen *>(&fitted)})
+				if (s->*what != w)
+					printf("info: %s grid drew\n%s\n      for\n%s\n",
+					       s == &own ? "the font's own" : "the 8x16",
+					       qPrintable(s->*what), want);
+			return own.*what == w && fitted.*what == w;
+		};
+		// Qt 5 has no font at exactly 8x16 and comes as near as it can.
+		printf("info: a terminal's 8x16 cell gave a %dx%d grid\n",
+		       grid.width(), grid.height());
+		CHECK(grid != QSize(GridMetrics::cw(), GridMetrics::ch())
+		          && both(&Seen::one, " text"),
+		      "a style sheet's border on a box of one row is not drawn through"
+		      " its words, on the font's own grid and on one fitted to 8x16");
+		CHECK(both(&Seen::three, " one two\n three four\n five six"),
+		      "nor on one of three, whose words are in its first and last row:"
+		      " the box is whole or it is not there");
+		CHECK(both(&Seen::room, "┌──────────┐\n│text      │\n└──────────┘"),
+		      "and one with a row to itself on every side is whole");
+		CHECK(both(&Seen::styles, "text|text|text|text|text|"),
+		      "and a round, a dashed, a double, a raised and a one-sided border"
+		      " leave nothing beside the words either");
+		CHECK(both(&Seen::label, " text"),
+		      "and a label's own border goes for its own words");
+		CHECK(both(&Seen::button, "─────text─────")
+		          && both(&Seen::edit, "text──────────"),
+		      "while a button and a field keep theirs in the one row they have");
+		CHECK(both(&Seen::items, "text\nmore\n──────────────"),
+		      "and a line a sheet puts under a list's items is not drawn beside"
+		      " an item's words, only on a row of its own");
+		CHECK(both(&Seen::named, "──Name────────\n│            │\n"
+		                         "│            │\n└────────────┘"),
+		      "and a group box keeps the border its name stands in");
+		CHECK(both(&Seen::titled, " Name\n ┌──────────┐\n │          │\n"
+		                          " │          │\n └──────────┘"),
+		      "and a border taken back leaves the box that is drawn in the same"
+		      " cells");
+		CHECK(both(&Seen::beside, "┌───────over─┐\n│            │\n"
+		                          "└────────────┘"),
+		      "and a neighbour laid over a border takes none of it but its own"
+		      " cells");
+	}
 	// ---- the grid in the terminal's own cell shape (8.809) ---------------
 	{
 		const int cw0 = GridMetrics::cw(), ch0 = GridMetrics::ch();

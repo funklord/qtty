@@ -65748,3 +65748,20 @@ terminal back, a signal and `exit()`, and handled the first. A program that
 found something wrong in a slot and called `exit(1)` left its user's shell raw,
 on the alternate screen and reporting the mouse. An `atexit` function of the
 backend's gives it back now, before the one that prints held messages.
+
+### 8.873 A style sheet's border is whole or it is not there (2026-12-24)
+
+`border: 1px solid` insets what is in it by one pixel, so on the grid the words
+have the border's row: diskcfgd's banner of one row read `-text---`. The border
+is drawn first, so it is judged once the window is done: with words, or a
+child's ground, in a cell of its edges, all of it goes and the cells are what
+they were. That covers round, dashed, double, raised and one-sided borders, and
+the line under a list's items.
+
+A button, a field, a combo box and a spin box keep theirs in their one row, a
+group box the one its name stands in, and a neighbour laid over a border takes
+only its own cells. A banner has its box where its layout leaves a cell on every
+side.
+
+Rejected: a cell of inset. It is a margin the application did not ask for, costs
+a banner two rows, and does nothing for a border round part of a widget.

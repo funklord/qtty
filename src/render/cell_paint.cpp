@@ -29,6 +29,11 @@
 #include <QFontMetricsF>
 #include <QHash>
 #include <QLabel>
+#include <QAbstractButton>
+#include <QAbstractSlider>
+#include <QAbstractSpinBox>
+#include <QComboBox>
+#include <QGroupBox>
 #include <QLCDNumber>
 #include <QGraphicsView>
 #include <QTableView>
@@ -1046,14 +1051,17 @@ void CellPaintDevice::shaded(int x, int y, const Color &to) const {
 
 void CellPaintDevice::ruled(const QRect &cells) const { rules_.append(cells); }
 
-// Is there anything on this row that is neither a line nor a curve?
+// Is there anything in these cells that is neither a line nor a curve?
+static bool holds_content(const CellBuffer &b, int x, int y) {
+	const QString &ch = b.at(x, y).ch;
+	return ch != QStringLiteral(" ") && !is_dots(ch) && !bar_end(b.at(x, y))
+	    && !rule_arms(b, x, y);
+}
+
 static bool meets_content(const CellBuffer &b, const QRect &cells) {
-	for (int x = cells.left(); x <= cells.right(); ++x) {
-		const QString &ch = b.at(x, cells.top()).ch;
-		if (ch != QStringLiteral(" ") && !is_dots(ch)
-		    && !bar_end(b.at(x, cells.top())) && !rule_arms(b, x, cells.top()))
-			return true;
-	}
+	for (int y = cells.top(); y <= cells.bottom(); ++y)
+		for (int x = cells.left(); x <= cells.right(); ++x)
+			if (holds_content(b, x, y)) return true;
 	return false;
 }
 
@@ -1113,6 +1121,118 @@ static bool is_caret(const QPainter *p, const QRectF &r) {
 	    && qAbs(caret.height() - r.height()) <= 1;
 }
 
+void CellPaintDevice::framed(const QRect &cells) const {
+	const QRect inside = cells.adjusted(1, 1, -1, -1);
+	const auto theirs = [&](const Edge::Inked &i) {
+		return cells.contains(i.at) && !inside.contains(i.at);
+	};
+	for (Edge &e : edges_)
+		e.inked.erase(std::remove_if(e.inked.begin(), e.inked.end(), theirs),
+		              e.inked.end());
+}
+
+// Is what a widget's cell shows drawn by it or by something in it, and not by
+// a neighbour laid over it? `child` is what is there of its own.
+static bool shows_own(const QWidget *w, const QPoint &px, const QWidget **child) {
+	*child = w->childAt(px);
+	QPoint at = px;
+	for (const QWidget *p = w; !p->isWindow() && p->parentWidget();
+	     p = p->parentWidget()) {
+		at = p->mapToParent(at);
+		const QObjectList &all = p->parentWidget()->children();
+		for (int i = all.indexOf(const_cast<QWidget *>(p)) + 1; i < all.size(); ++i) {
+			const auto *over = qobject_cast<const QWidget *>(all.at(i));
+			if (over && !over->isWindow() && !over->isHidden()
+			    && over->geometry().contains(at))
+				return false;
+		}
+	}
+	return true;
+}
+
+// A STYLE SHEET'S BORDER IS WHOLE OR IT IS NOT THERE. It insets what is in it
+// by its own pixel or two, so on the grid the words have the border's row, and
+// diskcfgd's banner of one row read `-text---`. The words are drawn after the
+// border, so it is judged once the window is done: a box with anything of its
+// widget's own in a cell of its edges is taken back, all four of them, and the
+// cells are what they were before it.
+//
+// The edges are one box while they come as Qt draws one: along the bottom, up
+// the sides, along the top.
+void CellPaintDevice::settle_edges() {
+	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+	const auto near = [](int a, int b) { return qAbs(a - b) <= 1; };
+	for (int from = 0, to; from < edges_.size(); from = to) {
+		QRect all = edges_.at(from).cells;
+		QVector<int> rows, cols;
+		for (to = from; to < edges_.size(); ++to) {
+			const Edge &e = edges_.at(to);
+			if (e.of != edges_.at(from).of || e.zero != edges_.at(from).zero)
+				break;
+			const bool touches = all.adjusted(-1, -1, 1, 1).intersects(e.cells);
+			if (e.corner) {
+				if (!touches) break;
+				continue;
+			}
+			const int at = e.across ? e.cells.top() : e.cells.left();
+			QVector<int> &had = e.across ? rows : cols;
+			// The second line of a `double` border is in the first one's cells.
+			if (!had.contains(at)) {
+				if (had.size() == 2) break;
+				if (e.across && !rows.isEmpty() && at > rows.first()) break;
+			}
+			if (e.across && !rows.isEmpty() && !(near(e.cells.left(), all.left())
+			                                     && near(e.cells.right(), all.right())))
+				break;
+			if (!e.across && !touches) break;
+			if (!had.contains(at)) had.append(at);
+			all |= e.cells;
+		}
+		const QWidget *of = edges_.at(from).of;
+		if (!of) continue;
+		// A group box's name stands in its top line, and is why it has one.
+		const bool named = qobject_cast<const QGroupBox *>(of) && all.height() >= 3;
+		bool met = false;
+		for (int i = from; i < to && !met; ++i) {
+			const Edge &e = edges_.at(i);
+			// An upright of one row is no line, only a colour under the words.
+			if (e.corner || (!e.across && e.cells.height() < 2)) continue;
+			met = e.met;
+			for (int y = e.cells.top(); y <= e.cells.bottom() && !met; ++y)
+				for (int x = e.cells.left(); x <= e.cells.right() && !met; ++x) {
+					// Or a ground of something in it, which has wiped the line.
+					bool wiped = false;
+					for (const Edge::Inked &k : e.inked)
+						wiped = wiped || (k.at == QPoint(x, y)
+						                  && k.now.ch != QStringLiteral(" ")
+						                  && buf_.at(x, y).ch == QStringLiteral(" "));
+					const bool words = holds_content(buf_, x, y);
+					if (!words && !wiped) continue;
+					const QWidget *child = nullptr;
+					met = shows_own(of, QPoint(x * cw + cw / 2, y * ch + ch / 2)
+					                    - e.zero, &child)
+					   && (child || (words && !(named && y == all.top())));
+				}
+		}
+		if (!met) continue;
+		qCDebug(lc_render_trace, "the border a style sheet gives a %s, %dx%d cells"
+		        " at %d,%d, has something in its own cells and is not drawn",
+		        qPrintable(dynamic_type_name(of)), all.width(), all.height(),
+		        all.left(), all.top());
+		for (int i = to - 1; i >= from; --i)
+			for (int k = edges_.at(i).inked.size() - 1; k >= 0; --k) {
+				const Edge::Inked &ink = edges_.at(i).inked.at(k);
+				Cell &cell = buf_.at(ink.at.x(), ink.at.y());
+				if (cell.bg == ink.now.bg) cell.bg = ink.was.bg;
+				if (cell.ch != ink.now.ch || cell.fg != ink.now.fg) continue;
+				cell.ch = ink.was.ch;
+				cell.fg = ink.was.fg;
+				cell.attrs = ink.was.attrs;
+			}
+	}
+	edges_.clear();
+}
+
 // The line is all its widget is: a separator and not part of a drawing.
 static bool is_separator(const QPainter *p) {
 	const auto *w = p ? dynamic_cast<const QWidget *>(p->device()) : nullptr;
@@ -1140,6 +1260,7 @@ static void settle_inks(CellBuffer &buf) {
 }
 
 void CellPaintDevice::settle_placements() {
+	settle_edges();
 	settle_rules();
 	settle_table_lines();
 	// Qt leaves half a cell between a list's bullet and its words, which is
@@ -1899,7 +2020,14 @@ void CellPaintEngine::lay_line(int row, const std::optional<QRect> &clip) {
 void CellPaintEngine::rect(const QRectF &r) {
 	const bool upright = (qFuzzyIsNull(xf_.m12()) && qFuzzyIsNull(xf_.m21()))
 	                  || (qFuzzyIsNull(xf_.m11()) && qFuzzyIsNull(xf_.m22()));
-	if (upright) { fill_rectf(r); return; }
+	if (upright) {
+		std::optional<CellPaintDevice::Edge> e;
+		if (brush_.style() != Qt::NoBrush)
+			e = begin_edge(xf_.mapRect(r).normalized().translated(dev_->origin));
+		fill_rectf(r);
+		end_edge(e);
+		return;
+	}
 	const QPointF corners[4] = { r.topLeft(), r.topRight(),
 	                             r.bottomRight(), r.bottomLeft() };
 	drawPolygon(corners, 4, OddEvenMode);
@@ -1907,8 +2035,8 @@ void CellPaintEngine::rect(const QRectF &r) {
 
 void CellPaintEngine::drawRects(const QRectF *r, int n) { if (segment_sink_) return; for (int i = 0; i < n; ++i) rect(r[i]); }
 void CellPaintEngine::drawRects(const QRect *r, int n)  { if (segment_sink_) return; for (int i = 0; i < n; ++i) rect(QRectF(r[i])); }
-void CellPaintEngine::drawLines(const QLineF *l, int n) { if (segment_sink_) return; for (int i = 0; i < n; ++i) line(l[i]); }
-void CellPaintEngine::drawLines(const QLine *l, int n)  { if (segment_sink_) return; for (int i = 0; i < n; ++i) line(QLineF(l[i])); }
+void CellPaintEngine::drawLines(const QLineF *l, int n) { if (segment_sink_) return; for (int i = 0; i < n; ++i) pen_line(l[i]); }
+void CellPaintEngine::drawLines(const QLine *l, int n)  { if (segment_sink_) return; for (int i = 0; i < n; ++i) pen_line(QLineF(l[i])); }
 
 // A POINT IS A DOT, where a curve's are. Qt's own answer for an engine that has
 // none is a rectangle a pixel square, and a rectangle's ground is a cell: one
@@ -1974,9 +2102,17 @@ void CellPaintEngine::drawPath(const QPainterPath &path) {
 	for (int i = 0; i < path.elementCount() && !round; ++i)
 		round = path.elementAt(i).type == QPainterPath::CurveToElement;
 	const bool full = brush_.style() != Qt::NoBrush;
+	std::optional<CellPaintDevice::Edge> e;
+	if (round && !full) {
+		const QRectF m = xf_.mapRect(path.boundingRect()).translated(origin);
+		if (m.width() <= 4 * GridMetrics::cw() && m.height() <= 2 * GridMetrics::ch())
+			e = begin_edge(m, true);
+	}
 	if (round && (full || pen_.style() != Qt::NoPen)
-	    && mark_glyph(path.boundingRect(), full ? Mark::Dot : Mark::Ring, clip))
+	    && mark_glyph(path.boundingRect(), full ? Mark::Dot : Mark::Ring, clip)) {
+		end_edge(e);
 		return;
+	}
 	if (brush_.style() != Qt::NoBrush) {
 		// A path too thin to cover a cell centre is what fill_rectf()'s thin
 		// branch exists for -- a caret, a rule, a hairline -- and the scanline
@@ -2003,6 +2139,7 @@ void CellPaintEngine::drawPath(const QPainterPath &path) {
 	if (pen_.style() != Qt::NoPen)
 		for (const QPolygonF &poly : path.toSubpathPolygons(xf_))
 			stroke_polyline(poly.translated(origin), false, clip);
+	end_edge(e);
 }
 
 void CellPaintEngine::drawPixmap(const QRectF &r, const QPixmap &whole,
@@ -2285,8 +2422,12 @@ void CellPaintEngine::drawPolygon(const QPointF *pts, int n, PolygonDrawMode mod
 	// Fill first, then stroke. The fill writes whole cells and would erase an
 	// outline drawn before it; the stroke writes only the glyph and leaves the
 	// background the fill put there, which is how a filled shape keeps both.
-	if (closed && brush_.style() != Qt::NoBrush)
+	if (closed && brush_.style() != Qt::NoBrush) {
+		// A border with a light and a dark side has mitred edges.
+		auto e = begin_edge(p.boundingRect());
 		fill_polygon(p, mode == WindingMode, clip);
+		end_edge(e);
+	}
 	if (pen_.style() != Qt::NoPen) stroke_polyline(p, closed, clip);
 }
 
@@ -3365,6 +3506,115 @@ static bool grid_of_short_rows(const QPainter *p, double y) {
 	return row < 0 || view->rowHeight(row) <= GridMetrics::ch();
 }
 
+// The cells the line COVERS, not the ones it touches. A cell the line
+// enters by a pixel is not a cell the line is in, and painting it writes a
+// rule where nothing was drawn.
+//
+// This is the same half-cell test fill_rectf() already applies across a
+// rect's thin axis, applied along a line's length instead: a rect thinner
+// than half a cell does not stand for that cell's background, and a line
+// overlapping less than half a cell does not stand for that cell's rule.
+//
+// Measured on a mnemonic. Qt underlines the marked letter with a line one
+// cell long that starts a pixel early -- traced as (39.00,16.50) to
+// (49.00,16.50) against cw = 10 -- so flooring both ends gave cells 3 and
+// 4. Cell 4 held the letter and was skipped by the blank test below; cell
+// 3 was the gap between a check box's indicator and its label, and every
+// check box, radio button and group box with a mnemonic rendered a rule
+// in that gap, between the indicator and the first letter. The letter
+// keeps its underline attribute either way, which arrives through the
+// font rather than through here.
+//
+// A line wholly inside one cell keeps that cell: it is the only cell it
+// can be in, and a short rule on a blank row is a thing this draws on
+// purpose.
+static QPair<int, int> covered(double lo, double hi, int size) {
+	int first = int(std::floor(lo / size)), last = int(std::floor(hi / size));
+	if (first < last && (first + 1) * double(size) - lo < size / 2.0) ++first;
+	if (last > first && hi - last * double(size) < size / 2.0) --last;
+	return QPair<int, int>(first, last);
+}
+
+// The widget whose style sheet draws this, and none for a control: a button or
+// a field is one row with its border on either side of what it says, and has
+// nothing else to say that it is one. A slider's groove has its handle on it.
+static const QWidget *sheet_bordered(const QPainter *p) {
+	const auto *w = p ? dynamic_cast<const QWidget *>(p->device()) : nullptr;
+	if (!w || qstrcmp(w->style()->metaObject()->className(), "QStyleSheetStyle") != 0
+	    || qobject_cast<const QAbstractButton *>(w)
+	    || qobject_cast<const QLineEdit *>(w) || qobject_cast<const QComboBox *>(w)
+	    || qobject_cast<const QAbstractSpinBox *>(w)
+	    || qobject_cast<const QAbstractSlider *>(w))
+		return nullptr;
+	return w;
+}
+
+// Around the drawing of what may be an edge of a style sheet's border, or the
+// round corner of one: which cells it is in, and what it did to them. `m` is
+// where it is drawn, in device pixels.
+std::optional<CellPaintDevice::Edge> CellPaintEngine::begin_edge(const QRectF &m,
+                                                                 bool corner) const {
+	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+	const bool flat = m.height() * 2 < ch && m.width() >= 2 * cw;
+	const bool upright = m.width() < cw && m.height() * 2 >= ch;
+	if (fine_fills_ || !(corner || flat || upright)) return std::nullopt;
+	const QWidget *w = sheet_bordered(painter());
+	const std::optional<QRect> clip = clip_cells();
+	if (!w || (clip && clip->isEmpty())) return std::nullopt;
+	const CellBuffer &b = dev_->buffer();
+	QRect seen(0, 0, b.cols(), b.rows());
+	if (clip) seen &= *clip;
+	CellPaintDevice::Edge e;
+	e.of = w;
+	e.zero = painter()->deviceTransform().map(QPoint(0, 0)) + dev_->origin;
+	e.corner = corner;
+	e.across = flat;
+	// Across it, the cell its middle is in, as line() has it: the last pixel of
+	// a row ends where the next row starts.
+	const int col = qFloor(m.center().x() / cw), row = qFloor(m.center().y() / ch);
+	const auto x = flat ? covered(m.left(), m.right(), cw) : qMakePair(col, col);
+	const auto y = upright ? covered(m.top(), m.bottom(), ch) : qMakePair(row, row);
+	e.cells = QRect(QPoint(x.first, y.first), QPoint(x.second, y.second)) & seen;
+	if (e.cells.isEmpty()) return std::nullopt;
+	e.met = !corner && meets_content(b, e.cells);
+	const QRect touched = QRect(QPoint(qFloor(m.left() / cw), qFloor(m.top() / ch)),
+	                            QPoint(qFloor(m.right() / cw), qFloor(m.bottom() / ch)))
+	                      & seen;
+	for (int r = touched.top(); r <= touched.bottom(); ++r)
+		for (int c = touched.left(); c <= touched.right(); ++c)
+			e.inked.append({QPoint(c, r), b.at(c, r), Cell()});
+	return e;
+}
+
+void CellPaintEngine::end_edge(std::optional<CellPaintDevice::Edge> &e) const {
+	if (!e) return;
+	for (int i = e->inked.size() - 1; i >= 0; --i) {
+		CellPaintDevice::Edge::Inked &k = e->inked[i];
+		k.now = dev_->buffer().at(k.at.x(), k.at.y());
+		if (k.now.ch == k.was.ch && k.now.fg == k.was.fg && k.now.bg == k.was.bg)
+			e->inked.removeAt(i);
+	}
+	if (e->met || !e->inked.isEmpty()) dev_->edged(*e);
+}
+
+// A border drawn dashed or dotted, which Qt draws as lines and not as fills.
+// Only along the widget's own edge: a chart's dashed grid is lines too, and
+// keeps them behind its labels.
+void CellPaintEngine::pen_line(const QLineF &l) {
+	std::optional<CellPaintDevice::Edge> e;
+	if (pen_.style() != Qt::SolidLine && pen_.style() != Qt::NoPen) {
+		const auto *w = painter() ? dynamic_cast<const QWidget *>(painter()->device())
+		                          : nullptr;
+		const QRectF m = QRectF(l.p1(), l.p2()).normalized();
+		const qreal by = pen_.widthF() + 1;
+		if (w && (m.top() <= by || m.bottom() >= w->height() - by
+		          || m.left() <= by || m.right() >= w->width() - by))
+			e = begin_edge(xf_.mapRect(m).translated(dev_->origin));
+	}
+	line(l);
+	end_edge(e);
+}
+
 void CellPaintEngine::line(const QLineF &l) {
 	// Qt::transparent drew an opaque BLACK rule, because this read
 	// pen_.color() and Color::rgb() kept bytes that are zero for it. An
@@ -3415,34 +3665,6 @@ void CellPaintEngine::line(const QLineF &l) {
 	// for that reason rather than harmless by design.
 	const auto cell_of = [](double px, int size) { return int(std::floor(px / size)); };
 
-	// The cells the line COVERS, not the ones it touches. A cell the line
-	// enters by a pixel is not a cell the line is in, and painting it writes a
-	// rule where nothing was drawn.
-	//
-	// This is the same half-cell test fill_rectf() already applies across a
-	// rect's thin axis, applied along a line's length instead: a rect thinner
-	// than half a cell does not stand for that cell's background, and a line
-	// overlapping less than half a cell does not stand for that cell's rule.
-	//
-	// Measured on a mnemonic. Qt underlines the marked letter with a line one
-	// cell long that starts a pixel early -- traced as (39.00,16.50) to
-	// (49.00,16.50) against cw = 10 -- so flooring both ends gave cells 3 and
-	// 4. Cell 4 held the letter and was skipped by the blank test below; cell
-	// 3 was the gap between a check box's indicator and its label, and every
-	// check box, radio button and group box with a mnemonic rendered a rule
-	// in that gap, between the indicator and the first letter. The letter
-	// keeps its underline attribute either way, which arrives through the
-	// font rather than through here.
-	//
-	// A line wholly inside one cell keeps that cell: it is the only cell it
-	// can be in, and a short rule on a blank row is a thing this draws on
-	// purpose.
-	const auto covered = [](double lo, double hi, int size) {
-		int first = int(std::floor(lo / size)), last = int(std::floor(hi / size));
-		if (first < last && (first + 1) * double(size) - lo < size / 2.0) ++first;
-		if (last > first && hi - last * double(size) < size / 2.0) --last;
-		return QPair<int, int>(first, last);
-	};
 	// A rule goes where a rule fits, and nowhere else.
 	//
 	// Writing only into a blank cell is right and is not enough: it cannot

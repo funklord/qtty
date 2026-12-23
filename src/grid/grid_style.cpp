@@ -3396,6 +3396,7 @@ void GridStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPai
 					return;
 				}
 			draw_box(dev->buffer(), c, owns_focus(w), with_state(opt));
+			dev->framed(c);
 			// AND THE WINDOW'S NAME ON ITS TOP BORDER, which is where a
 			// terminal has always put it. An MDI subwindow's title bar is a
 			// row of its own on a desktop; here that row IS the top border,
