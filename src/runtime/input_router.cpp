@@ -24,6 +24,7 @@
 #include "../core/bidi.h"
 #include "hover.h"
 #include "stand_down.h"
+#include <QScopeGuard>
 #include <algorithm>
 
 namespace Qtty {
@@ -2732,6 +2733,11 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	// The press is still read afterwards because it is a stack object: what
 	// dies is the widget, not the event.
 	QPointer<QWidget> alive(target);
+	// Said on the way out, and not as it is learned: a handler here may run a
+	// dialog, whose keys come through this function and would answer for this
+	// one.
+	bool taken = true;
+	const auto tell = qScopeGuard([this, &taken] { key_taken_ = taken; });
 	const auto step_tab = [&] {
 		if (!s_conventions || !k.ctrl || (k.qt_key != Qt::Key_PageUp
 		                                  && k.qt_key != Qt::Key_PageDown))
@@ -2760,8 +2766,8 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	QKeyEvent press(QEvent::KeyPress, key, mods, k.native_scan_code, 0, 0,
 	                text, k.auto_repeat);
 	QApplication::sendEvent(target, &press);
-	key_taken_ = press.isAccepted();
-	if (!alive) { key_taken_ = true; return; }
+	if (!alive) return;
+	taken = press.isAccepted();
 	// Terminals have no key-release; fabricate one immediately (section 5.5)
 	// -- unless this one does, because the target asked for releases and
 	// the backend switched them on. Then the press is held until its real
@@ -3429,7 +3435,7 @@ void InputRouter::on_key(const KeyEvent &k) {
 		const bool popup_owns_input = !input_popups().isEmpty();
 		const bool bare_escape = k.qt_key == Qt::Key_Escape && !k.ctrl
 		                      && !k.alt && !k.shift && !k.auto_repeat;
-		key_taken_ = true;                  // until a widget has refused it
+		bool taken = true;                  // until a widget has refused it
 		// After match_shortcut() and before deliver_key(). An application's
 		// own Ctrl+K must win over qtty's readline binding -- a shortcut is
 		// something the program asked for by name, and the binding is a
@@ -3441,11 +3447,14 @@ void InputRouter::on_key(const KeyEvent &k) {
 			// the mnemonic table: a desktop's popup grab puts these keys
 			// in front of everything else while the list is up.
 			deliver_key(defers, k);
+			taken = key_taken_;
 		} else if (!match_shortcut(k) && !readline_edit(k)
-		           && (popup_owns_input || !match_mnemonic(k)))
+		           && (popup_owns_input || !match_mnemonic(k))) {
 			deliver_key(key_target(), k);
+			taken = key_taken_;
+		}
 		set_focus_widget(input_scope()->focusWidget());
-		if (bare_escape && !key_taken_ && !popup_owns_input
+		if (bare_escape && !taken && !popup_owns_input
 		    && !QApplication::activeModalWidget())
 			unused_escape();
 	}

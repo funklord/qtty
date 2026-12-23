@@ -17647,5 +17647,41 @@ int suite_router() {
 		      " does not end it");
 	}
 
+	// ---- an Escape whose own shortcut asks something ---------------------
+	//
+	// The slot runs a dialog, whose keys come through the same function: one
+	// the dialog had no use for was taken for the Escape's own answer.
+	{
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(GridMetrics::cells(30, 8));
+		win.show();
+		QCoreApplication::processEvents();
+		const QByteArray was = qgetenv("QTTY_ESCAPE");
+		qunsetenv("QTTY_ESCAPE");
+		auto *leave = new QDialog;
+		leave->resize(GridMetrics::cells(10, 3));
+		Qtty::set_exit_dialog(leave);
+		InputRouter r(&win);
+		int asked = 0;
+		QShortcut stop(QKeySequence(Qt::Key_Escape), &win);
+		QObject::connect(&stop, &QShortcut::activated, [&] {
+			++asked;
+			QDialog d(&win);
+			d.resize(GridMetrics::cells(10, 3));
+			QTimer::singleShot(0, &d, [&] {
+				r.on_key(KeyEvent{0, QStringLiteral("x"), false, false, false});
+				d.reject();
+			});
+			d.exec();
+		});
+		r.on_key(KeyEvent{Qt::Key_Escape, QString(), false, false, false});
+		CHECK(asked == 1 && !leave->isVisible(),
+		      "an Escape a shortcut took asks nothing more, whatever was typed"
+		      " at the dialog the shortcut opened");
+		Qtty::set_exit_dialog(nullptr);
+		if (!was.isNull()) qputenv("QTTY_ESCAPE", was);
+	}
+
 	return fails;
 }

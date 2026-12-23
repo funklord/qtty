@@ -12226,7 +12226,7 @@ check = "the pointer's moves are asked for and given up again, with presses stil
 [[sabotage]]
 name = "Escape asks though something took it"
 file = "src/runtime/input_router.cpp"
-find = "\t\tif (bare_escape && !key_taken_ && !popup"
+find = "\t\tif (bare_escape && !taken && !popup"
 into = "\t\tif (bare_escape && !popup"
 count = 1
 check = "an Escape something took asks nothing"
@@ -12382,3 +12382,11 @@ find = "\tif (key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_M
 into = "\tif (key == Qt::Key_Shift || key == Qt::Key_Meta\n"
 count = 1
 check = "a modifier pressed between two chords of a shortcut does not end it"
+
+[[sabotage]]
+name = "a nested loop's key answers for the Escape"
+file = "src/runtime/input_router.cpp"
+find = "\t\tif (bare_escape && !taken && !popup_owns_input"
+into = "\t\tif (bare_escape && !key_taken_ && !popup_owns_input"
+count = 1
+check = "an Escape a shortcut took asks nothing more, whatever was typed at the dialog the shortcut opened"
