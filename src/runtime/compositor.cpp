@@ -16,6 +16,7 @@
 #include "qtty/graphics.h"
 #include "qtty/overlay.h"
 #include "title_keeper.h"
+#include "window_fit.h"
 #include "placement_paint.h"
 #include "../cell_geometry.h"
 #include "../core/bidi.h"
@@ -416,6 +417,101 @@ void fit_message_box(QWidget *w, int room, int ch) {
 	    ? all->totalHeightForWidth(width) : all->totalMinimumSize().height();
 	box->setFixedSize(width, (height + ch - 1) / ch * ch);
 	box->setProperty(fitted, room);
+}
+
+// A WINDOW IS NO LARGER THAN THE TERMINAL where its content can be smaller. A
+// window manager would keep it on the screen, and the screen a program asks
+// about here is one nothing exceeds. So resize(900, 700), a geometry remembered
+// from a desktop and six tenths of availableGeometry() each gave a dialog laid
+// out past the edges, with OK and Cancel off the bottom right.
+//
+// `fill` is for a window that has the terminal to itself, which has all of it
+// however small it asked to be, as the first one always had: the main window
+// opened by a login, or one the program resizes while it runs.
+//
+// A program that sets the same size again within a second, from its own
+// resizeEvent() as it may be, would otherwise have it out with this once a
+// frame for ever; it is let have its way, and the policy below scrolls it.
+struct Fitted {
+	QSize room, least;            // what it was fitted to, and its minimum then
+	QSize asked;                  // the program's own size, had again with room
+	QSize before, after;
+	QElapsedTimer since;
+};
+QHash<const QWidget *, Fitted> g_fitted;
+
+Fitted &fitted(QWidget *w) {
+	if (!g_fitted.contains(w))
+		QObject::connect(w, &QObject::destroyed, qApp,
+		                 [w] { g_fitted.remove(w); });
+	return g_fitted[w];
+}
+
+// How far widgets placed by hand reach, which no resize moves: a form drawn in
+// Designer and given no layout. Only what was inside the window at the size the
+// program gave it, a panel parked outside to slide in being no reason to grow.
+QSize placed_by_hand(const QWidget *w, const QSize &asked) {
+	const auto *main = qobject_cast<const QMainWindow *>(w);
+	const QWidget *const in = main ? main->centralWidget() : w;
+	if (!in || in->layout()) return QSize();
+	const QPoint at = in == w ? QPoint() : in->mapTo(w, QPoint());
+	QRect all;
+	for (QObject *o : in->children()) {
+		const auto *const child = qobject_cast<const QWidget *>(o);
+		if (!child || child->isWindow() || child->isHidden()) continue;
+		const QRect r = child->geometry().translated(at);
+		if (QRect(QPoint(), asked).contains(r)) all |= r;
+	}
+	return all.isEmpty() ? QSize() : QSize(all.right() + 1, all.bottom() + 1);
+}
+
+void fit_window(QWidget *w, const QSize &room, bool fill) {
+	if (qobject_cast<QMessageBox *>(w)) return;             // fit_message_box()
+	Fitted &now = fitted(w);
+	const QSize was = w->size();
+	const bool same = now.room == room && now.least == w->minimumSize();
+	if (same && was == now.after) return;
+	if (same && was == now.before && now.since.elapsed() < 1000) {
+		qCDebug(lc_frame, "window \"%s\" (%s) set itself to %dx%d px again after"
+		        " it was fitted to %dx%d, and keeps that",
+		        qPrintable(w->windowTitle()), w->metaObject()->className(),
+		        was.width(), was.height(), now.after.width(), now.after.height());
+		now.after = was;
+		return;
+	}
+	// The terminal's own size is what InputRouter::on_resize() gives every
+	// window, and nothing the program asked for.
+	const bool given = was.width() == room.width()
+	    && qAbs(was.height() - room.height()) <= GridMetrics::ch();
+	if (!now.asked.isValid() || (now.after.isValid() && was != now.after && !given))
+		now.asked = was;
+	const QSize asked = now.asked;
+	const QSize want = fill ? room : asked.boundedTo(room);
+	if (want != was) w->resize(want);                 // not below its minimum
+	const QSize floor = want.expandedTo(placed_by_hand(w, asked));
+	if (floor != want) w->resize(floor);
+	// Looked up again: a resizeEvent() is the program's, and may have opened
+	// or deleted a window.
+	Fitted &then = fitted(w);
+	then.room = room;
+	then.least = w->minimumSize();
+	then.before = was;
+	then.after = w->size();
+	then.since.start();
+	if (then.after != was)
+		qCDebug(lc_frame, "window \"%s\" (%s) is %dx%d px instead of %dx%d, the"
+		        " terminal having %dx%d for it",
+		        qPrintable(w->windowTitle()), w->metaObject()->className(),
+		        then.after.width(), then.after.height(), was.width(),
+		        was.height(), room.width(), room.height());
+}
+
+// Whether a window has the terminal to itself: one of the program's own, or
+// anything it made as large as the screen. A dialog or a palette that is not
+// modal keeps the size it opened with.
+bool fills_terminal(const QWidget *w) {
+	return w->windowType() == Qt::Window
+	    || (w->windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen));
 }
 
 // Where a dialog goes when nobody has said. Centred in the terminal and
@@ -1090,6 +1186,8 @@ static void enter_window(QWidget *w)
 
 void window_raised(QWidget *w) { g_raised = w; }
 
+void window_asked(QWidget *w, const QSize &size) { fitted(w).asked = size; }
+
 void set_current_window(QWidget *w)
 {
 	if (w) g_chosen = true;
@@ -1343,6 +1441,12 @@ void Compositor::compose(CellBuffer &out) {
 		set_focus_widget(base->focusWidget());
 	}
 
+	// To the rows below the strip, whose own row was the window's last one:
+	// a status bar was off the bottom whenever a second window was open.
+	if (run_is_driven())
+		fit_window(base, QSize(out.cols() * cw, (out.rows() - strip) * ch),
+		           base == win_ || fills_terminal(base));
+
 	// THE WINDOW DRAWN AT THE ORIGIN IS AT THE ORIGIN, here as well as in
 	// Qtty::exec(). This function draws `base` at base_at whatever its
 	// geometry says, and places every popup from Qt's GLOBAL position plus
@@ -1458,6 +1562,8 @@ void Compositor::compose(CellBuffer &out) {
 	for (QWidget *w : std::as_const(modals)) {
 		QPoint at;
 		fit_message_box(w, out.cols() * cw, ch);
+		fit_window(w, QSize(out.cols() * cw, out.rows() * ch),
+		           fills_terminal(w));
 		const bool ours = modal_place_.contains(w)
 		    ? modal_place_.value(w) == w->geometry().topLeft()
 		    : (!w->parentWidget() && !w->testAttribute(Qt::WA_Moved));

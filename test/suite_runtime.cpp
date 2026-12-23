@@ -138,10 +138,14 @@ int suite_runtime() {
 		QTimer quitter;
 		quitter.setInterval(10);
 		Capabilities after_move;
-		QSize cells_seen, cells_after;
+		QSize cells_seen, cells_after, sized;
 		bool asked_again = false;
 		QObject::connect(&quitter, &QTimer::timeout, qApp, [&] {
 			if (!asked_during) {
+				// Less the strip's row where an earlier section left a
+				// window open, and before the terminal grows below.
+				sized = win.size()
+				    + QSize(0, Qtty::window_tabs().isEmpty() ? 0 : ch);
 				seen = Qtty::capabilities();
 				cells_seen = Qtty::terminal_cells();
 				asked_during = true;
@@ -240,7 +244,7 @@ int suite_runtime() {
 		CHECK(backend.sink() != nullptr, "exec() wired the router into the backend");
 		CHECK(backend.last_frame().contains(QStringLiteral("seam")),
 		      "the frame the backend received is the widget tree");
-		CHECK(win.size() == QSize(40 * cw, 12 * ch),
+		CHECK(sized == QSize(40 * cw, 12 * ch),
 		      "the window was sized from the backend's cell size");
 		// Deliberately moved off the origin before exec(), because that is the
 		// only way this check can fail: the compositor draws the primary
@@ -874,6 +878,111 @@ int suite_runtime() {
 		      "and the terminal drew the dialog while that loop was "
 		      "spinning -- absent before it opened, present during it, "
 		      "which is what an application asking with exec() depends on");
+	}
+
+	// ---- windows the program sizes for a desktop, and the terminal's own ----
+	{
+		// Sets its size back each time it is changed, a moment later.
+		struct Insists : QWidget {
+			int times = 0;
+			void resizeEvent(QResizeEvent *) override {
+				if (size() == QSize(300, 150) || ++times > 500) return;
+				QTimer::singleShot(0, this, [this] { resize(300, 150); });
+			}
+		};
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		// What earlier sections left open would each be a tab in the strip.
+		QVector<QPointer<QWidget>> left;
+		for (QWidget *w : QApplication::topLevelWidgets())
+			if (w->isVisible()) { left.append(w); w->hide(); }
+		NullBackend backend(QSize(40, 12));
+		QWidget win;
+		(new QVBoxLayout(&win))->addWidget(new QTextEdit);
+		QDialog big(&win);
+		auto *form = new QVBoxLayout(&big);
+		form->addWidget(new QTextEdit);
+		form->addWidget(new QPushButton(QStringLiteral("Accept")));
+		QWidget other;
+		other.setWindowTitle(QStringLiteral("other"));
+		auto *column = new QVBoxLayout(&other);
+		column->setContentsMargins(0, 0, 0, 0);
+		column->addWidget(new QListWidget);
+		column->addWidget(new QLabel(QStringLiteral("LASTROW")));
+		QWidget placed;
+		auto *field = new QLineEdit(&placed);
+		field->setGeometry(0, 0, cw * 10, ch);
+		auto *far = new QPushButton(QStringLiteral("Faraway"), &placed);
+		far->setGeometry(0, ch * 20, cw * 12, ch);
+		Insists stubborn;
+
+		QSize dialog_px, again_px, small_px, alone_px, placed_px, stubborn_px;
+		QString dialog_frame, tab_frame, far_frame;
+		int step = 0, stubborn_times = 0;
+		QTimer steps;
+		steps.setInterval(20);
+		QObject::connect(&steps, &QTimer::timeout, [&] {
+			if (QThread::currentThread()->loopLevel() < 1) return;
+			// Drawn now, whatever the machine's load, so that a step sees
+			// what the one before it did.
+			Qtty::redraw();
+			Qtty::redraw();
+			switch (step++) {
+			case 0: big.resize(900, 700); big.open(); break;
+			case 1:
+				dialog_px = big.size();
+				dialog_frame = backend.last_frame();
+				big.close();
+				win.resize(1600, 900);
+				break;
+			case 2: again_px = win.size(); other.resize(100, 60); other.show(); break;
+			case 3:
+				small_px = other.size();
+				tab_frame = backend.last_frame();
+				win.hide();
+				break;
+			case 4: alone_px = other.size(); placed.resize(700, ch * 22);
+				placed.show(); other.hide(); break;
+			case 5: placed_px = placed.size(); far->setFocus();
+				backend.sink()->on_key(KeyEvent{Qt::Key_Shift, {}, false, false, true});
+				break;
+			case 6: far_frame = backend.last_frame(); placed.hide();
+				stubborn.resize(300, 150); stubborn.show(); break;
+			case 9: stubborn_px = stubborn.size(); stubborn_times = stubborn.times;
+				stubborn.hide(); QCoreApplication::exit(0); break;
+			default: break;
+			}
+		});
+		steps.start();
+		exec(*qApp, win, backend);
+		steps.stop();
+		for (const QPointer<QWidget> &w : left) if (w) w->show();
+		printf("info: in 40x12 cells (%dx%d px): a dialog of 900x700 is %dx%d,"
+		       " the window resized to 1600x900 %dx%d, a second one %dx%d and"
+		       " alone %dx%d, one placed by hand %dx%d, one that insists %dx%d"
+		       " after %d\n", 40 * cw, 12 * ch, dialog_px.width(),
+		       dialog_px.height(), again_px.width(), again_px.height(),
+		       small_px.width(), small_px.height(), alone_px.width(),
+		       alone_px.height(), placed_px.width(), placed_px.height(),
+		       stubborn_px.width(), stubborn_px.height(), stubborn_times);
+		CHECK(dialog_px == QSize(40 * cw, 12 * ch)
+		      && dialog_frame.contains(QStringLiteral("Accept")),
+		      "a dialog sized for a desktop is fitted to the terminal, its"
+		      " buttons on the screen");
+		CHECK(again_px == QSize(40 * cw, 12 * ch),
+		      "and a window the program resizes while it runs keeps the"
+		      " terminal's size");
+		CHECK(small_px == QSize(40 * cw, 11 * ch)
+		      && tab_frame.contains(QStringLiteral("LASTROW")),
+		      "a window opened later has the terminal, less the strip's row,"
+		      " and its last row is seen");
+		CHECK(alone_px == QSize(40 * cw, 12 * ch),
+		      "and that row too once it is the only one");
+		CHECK(placed_px == QSize(40 * cw, 21 * ch)
+		      && far_frame.contains(QStringLiteral("Faraway")),
+		      "a window whose widgets were placed by hand is as tall as they"
+		      " reach, so that the last of them can be scrolled to");
+		CHECK(stubborn_px == QSize(300, 150) && stubborn_times < 5,
+		      "and one that sets its own size again is let have it");
 	}
 
 	// ---- a window opened later, the first hidden, as after a login ----

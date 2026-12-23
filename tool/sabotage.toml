@@ -12482,6 +12482,38 @@ count = 1
 check = "leaving the program asks the window the user is in"
 
 [[sabotage]]
+name = "a dialog larger than the terminal keeps its size"
+file = "src/runtime/compositor.cpp"
+find = "\t\tfit_window(w, QSize(out.cols() * cw, out.rows() * ch),\n\t\t           fills_terminal(w));"
+into = ""
+count = 1
+check = "a dialog sized for a desktop is fitted to the terminal"
+
+[[sabotage]]
+name = "a window opened or resized during the run keeps its size"
+file = "src/runtime/compositor.cpp"
+find = "\tif (run_is_driven())\n\t\tfit_window(base"
+into = "\tif (false)\n\t\tfit_window(base"
+count = 1
+check = "a window opened later has the terminal, less the strip's row"
+
+[[sabotage]]
+name = "widgets placed by hand are cut off at the terminal's edge"
+file = "src/runtime/compositor.cpp"
+find = "\tconst QSize floor = want.expandedTo(placed_by_hand(w, asked));"
+into = "\tconst QSize floor = want;"
+count = 1
+check = "a window whose widgets were placed by hand is as tall"
+
+[[sabotage]]
+name = "a window that insists on its size is fought once a frame"
+file = "src/runtime/compositor.cpp"
+find = "\tif (same && was == now.before && now.since.elapsed() < 1000) {"
+into = "\tif (false) {"
+count = 1
+check = "and one that sets its own size again is let have it"
+
+[[sabotage]]
 name = "a press goes to the first window, whichever is shown"
 file = "src/runtime/input_router.cpp"
 find = "\t\t\ttop = cur_ ? cur_.data() : win_.data();"

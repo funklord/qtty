@@ -6,6 +6,7 @@
 #include "qtty/notify.h"
 #include "../render/root_paint.h"
 #include "terminal_owner.h"
+#include "window_fit.h"
 #include "late_font.h"
 #include "early_dialog.h"
 #include <QPointer>
@@ -1165,6 +1166,7 @@ static bool s_tuiActive = false;
 // compositing (overlay.cpp), so the false answer built a GUI twin window for
 // a session whose frames qtty was already drawing.
 bool is_tui_active() { return s_tuiActive || g_backend != nullptr; }
+bool run_is_driven() { return g_session != nullptr; }
 
 // Qtty's own, so grid_style.cpp can ask whether a set_font() call is late.
 // Defined here rather than beside the flag it reads: the flag lives in the
@@ -1622,6 +1624,7 @@ static int drive(QWidget &win, ITerminalBackend &backend,
 	// which is the only kind of assumption a test can be written against,
 	// since a probe at the origin cannot express an origin bug.
 	win.move(0, 0);
+	window_asked(&win, win.size());
 	win.resize(cells.width() * GridMetrics::cw(), cells.height() * GridMetrics::ch());
 	win.show();
 	QCoreApplication::processEvents();
