@@ -12422,3 +12422,11 @@ find = "\tif (moved_to_ && a_key()) {"
 into = "\tif (false && a_key()) {"
 count = 1
 check = "a key typed after the pointer moved is delivered after the move, however it is spelled"
+
+[[sabotage]]
+name = "a film is as fine as itself in any widget"
+file = "src/render/cell_paint.cpp"
+find = "\tconst double k = qMin(4.0, qMax(double(film.width()) / widget.width(),\n\t                                double(film.height()) / widget.height()));"
+into = "\tconst double k = qMax(double(film.width()) / widget.width(),\n\t                      double(film.height()) / widget.height());"
+count = 1
+check = "a film in a widget of one row is a picture of that row, at most four pixels to one of the grid's"

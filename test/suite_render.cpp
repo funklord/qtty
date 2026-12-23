@@ -1,5 +1,6 @@
 // suite_render -- Gate-1 regression as a snapshot (section 9).
 #include <qtty/qtty.h>
+#include "src/render/film.h"
 #include "logged.h"
 #include <QtWidgets>
 #include <QDirIterator>
@@ -6667,6 +6668,32 @@ int suite_render(bool record) {
 		    " and no other, wherever in a row its pane starts";
 		if (wrong == 0) printf("PASS: %s\n", what);
 		else { printf("FAIL: %s\n      condition: %d wrong\n", what, wrong); ++r; }
+	}
+
+	// ---- a film in a widget far from its shape ----------------------------
+	{
+		QImage film(640, 360, QImage::Format_RGB32);
+		film.fill(Qt::red);
+		const QImage low = Qtty::film_in_shape(film, QSize(320, 10),
+		                                       Qt::KeepAspectRatio);
+		const QImage usual = Qtty::film_in_shape(film, QSize(320, 360),
+		                                         Qt::KeepAspectRatio);
+		const auto judge = [&r](bool ok, const char *what, const QImage &got) {
+			if (ok) { printf("PASS: %s\n", what); return; }
+			printf("FAIL: %s\n      condition: %dx%d\n", what, got.width(),
+			       got.height());
+			++r;
+		};
+		judge(low.size() == QSize(1280, 40)
+		          && low.pixel(640, 20) == qRgb(255, 0, 0)
+		          && low.pixel(100, 20) == qRgb(0, 0, 0),
+		      "a film in a widget of one row is a picture of that row, at most"
+		      " four pixels to one of the grid's", low);
+		judge(usual.size() == QSize(640, 720)
+		          && usual.pixel(320, 360) == qRgb(255, 0, 0)
+		          && usual.pixel(320, 20) == qRgb(0, 0, 0),
+		      "and otherwise one as fine as the film, black above and below",
+		      usual);
 	}
 
 	return r;

@@ -1,5 +1,6 @@
 // src/render/cell_paint.cpp -- CellPaintDevice / CellPaintEngine (section 5.4).
 #include "qtty/paint.h"
+#include "film.h"
 #include <QtMath>
 #include <QLoggingCategory>
 #include "qtty/application.h"
@@ -171,13 +172,22 @@ static QImage grab_video(QWidget *w) {
 	const QImage film = frame.d ? image_of(&frame) : QImage();
 	// In its own shape, with black either side, unless the program asked for
 	// it to be stretched or cropped: QVideoWidget's aspectRatioMode.
-	const auto mode = Qt::AspectRatioMode(w->property("aspectRatioMode").toInt());
-	if (film.isNull() || mode == Qt::IgnoreAspectRatio || w->width() <= 0
-	    || w->height() <= 0)
+	return film_in_shape(film, w->size(),
+	                     Qt::AspectRatioMode(w->property("aspectRatioMode").toInt()));
+}
+
+// AT MOST FOUR PIXELS TO ONE OF THE GRID'S, which is more than any terminal
+// has. As fine as the film alone, a film of 1920x1080 in a widget one row high
+// and 160 columns wide was a picture 91000 pixels long, 390 MB of it, made
+// again at every frame.
+QImage film_in_shape(const QImage &film, const QSize &widget,
+                     Qt::AspectRatioMode mode) {
+	if (film.isNull() || mode == Qt::IgnoreAspectRatio || widget.isEmpty())
 		return film;
-	const double k = qMax(double(film.width()) / w->width(),
-	                      double(film.height()) / w->height());
-	QImage framed(QSize(qRound(w->width() * k), qRound(w->height() * k)),
+	const double k = qMin(4.0, qMax(double(film.width()) / widget.width(),
+	                                double(film.height()) / widget.height()));
+	QImage framed(QSize(qMax(1, qRound(widget.width() * k)),
+	                    qMax(1, qRound(widget.height() * k))),
 	              QImage::Format_RGB32);
 	framed.fill(Qt::black);
 	const QSize shown = film.size().scaled(framed.size(), mode);
