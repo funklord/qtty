@@ -2717,11 +2717,54 @@ QRect GridStyle::sub_control_rect(ComplexControl cc,
 	return QProxyStyle::subControlRect(cc, opt, sc, w);
 }
 
+// HOW FAR QT'S MEASURE OF A ONE-LINE LABEL LIES PAST ITS CELLS (8.859,
+// 8.861), in pixels, or 0. Qt measures such a label with the ink of its last
+// glyph, so a `k` or a `w` whose stroke passes its advance makes a word a pixel
+// more than its cells, and a control's width rounded up from Qt's took a cell
+// it never draws in: hull-gui's last tab drew `[Network ]` beside
+// `[Details]`, and Qt Creator's menu bar put four cells after `View` and
+// `Window` and two after the rest, on kitty's 8x16 cell. Only on a grid fitted
+// to the terminal's cell, where the font is a size the ink does not stay
+// inside; at the font's own cell it does. The label is drawn a character to a
+// cell whatever its ink, so this much is taken off before rounding.
+static int ink_past_cells(Q_DECL_UNUSED QStyle::ContentsType t, const QStyleOption *o,
+                          int cw) {
+	QString text;
+	int flags = Qt::TextShowMnemonic;
+	if (const auto *b = qstyleoption_cast<const QStyleOptionButton *>(o))
+		text = b->text;
+	else if (const auto *tb = qstyleoption_cast<const QStyleOptionTab *>(o))
+		text = tb->text;
+	else if (const auto *mi = qstyleoption_cast<const QStyleOptionMenuItem *>(o)) {
+		// A menu bar's item only: a menu's row carries its shortcut after a
+		// tab and is laid out by its own sum below.
+		if (mi->menuItemType != QStyleOptionMenuItem::Normal
+		    && mi->menuItemType != QStyleOptionMenuItem::SubMenu)
+			return 0;
+		if (mi->text.contains(QLatin1Char('\t'))) return 0;
+		text = mi->text;
+	} else if (const auto *hd = qstyleoption_cast<const QStyleOptionHeader *>(o)) {
+		text = hd->text;
+		flags = 0;
+	}
+	if (text.isEmpty() || text.contains(QLatin1Char('\n'))) return 0;
+	const int cells = text_cells(flags ? strip_mnemonic(text) : text);
+	const int over = o->fontMetrics.size(flags, text).width() - cells * cw;
+	return cells > 0 && over > 0 ? over : 0;
+}
+
 QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const QSize &cs,
                                   const QWidget *w) const {
 	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
 	const QSize s = QProxyStyle::sizeFromContents(t, o, cs, w);
-	const int width = ((s.width() + cw - 1) / cw) * cw;
+	const int over = (t == CT_TabBarTab || t == CT_MenuBarItem || t == CT_PushButton
+	                  || t == CT_CheckBox || t == CT_RadioButton
+	                  || t == CT_HeaderSection) ? ink_past_cells(t, o, cw) : 0;
+	const int width = ((s.width() - over + cw - 1) / cw) * cw;
+	if (over > 0 && width < ((s.width() + cw - 1) / cw) * cw)
+		qCDebug(lc_grid, "contents type %d: %d px of Qt's measure lie past the"
+		        " label's cells, so it is %d cells wide and not %d", int(t), over,
+		        width / cw, (s.width() + cw - 1) / cw);
 	const int snapped = ((s.height() + ch - 1) / ch) * ch;
 
 	// WIDE TEXT NEEDS THE CELLS IT WILL BE DRAWN IN, which the proxied
@@ -2833,27 +2876,8 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 		}
 		// A horizontal tab, which took the proxied width and so was short
 		// for a wide label by the same two cells the vertical one counts.
-		//
-		// AND LONG BY A CELL WHERE THE LAST LETTER LEANS OUT. Qt measures a
-		// tab's text with the ink of its last glyph, so a `k` whose stroke
-		// passes its advance makes seven letters a pixel more than seven
-		// cells, and the tab took eight: hull-gui's last tab drew
-		// `[Network ]` beside `[Details]` on kitty's 8x16 cell (8.859). The
-		// label is drawn one character to a cell whatever its ink, so what
-		// Qt measured past those cells is taken off before rounding.
-		if (auto *t = qstyleoption_cast<const QStyleOptionTab *>(o)) {
-			const int cells = text_cells(strip_mnemonic(t->text));
-			const int over = t->fontMetrics.size(Qt::TextShowMnemonic, t->text).width()
-			               - cells * cw;
-			if (cells > 0 && over > 0) {
-				const int kept = ((s.width() - over + cw - 1) / cw) * cw;
-				if (kept < width)
-					qCDebug(lc_grid, "tab \"%s\": %d px of Qt's measure lie past its"
-					        " %d cells, so it is %d cells wide and not %d",
-					        qPrintable(t->text), over, cells, kept / cw, width / cw);
-				return QSize(qMax(kept, label_floor(2)), ch);
-			}
-		}
+		// And long by a cell where its last letter leaned out, which
+		// ink_past_cells() has taken off `width` (8.859).
 		return QSize(qMax(width, label_floor(2)), ch);   // `[label]`
 
 	// Measured from the row CE_ItemViewItem DRAWS, the way CT_TabBarTab and

@@ -7868,8 +7868,8 @@ check = "and none names cells outside the widget it was asked about, which a pos
 # 8.481.
 name = "a measured width is handed out in pixels"
 file = "src/grid/grid_style.cpp"
-find = "\tconst int width = ((s.width() + cw - 1) / cw) * cw;"
-into = "\tconst int width = s.width();"
+find = "\tconst int width = ((s.width() - over + cw - 1) / cw) * cw;"
+into = "\tconst int width = s.width() - over;"
 count = 1
 check = "every size this style measures is a whole number of cells"
 
@@ -12238,10 +12238,10 @@ count = 1
 check = "and deleting it removes it, as it does for Qt's own"
 
 [[sabotage]]
-name = "a tab keeps the ink Qt measured past its last letter"
+name = "a label keeps the ink Qt measured past its last letter"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\tif (cells > 0 && over > 0) {"
-into = "\t\t\tif (false) {"
+find = "\treturn cells > 0 && over > 0 ? over : 0;"
+into = "\treturn 0;"
 count = 1
 check = "four tabs are each their label and two brackets on a fitted 8x16, 7x14 and 9x18 cell, the last as tight as the first"
 
@@ -12276,3 +12276,11 @@ find = "\t\tcase PE_IndicatorItemViewItemDrop: {"
 into = "\t\tcase PE_CustomBase + 77: {"
 count = 1
 check = "a list a drag is held over marks where the drop would land, and every character stays as it was"
+
+[[sabotage]]
+name = "a menu bar title keeps the ink past its last letter"
+file = "src/grid/grid_style.cpp"
+find = "\tconst int over = (t == CT_TabBarTab || t == CT_MenuBarItem || t == CT_PushButton"
+into = "\tconst int over = (t == CT_TabBarTab || t == CT_PushButton"
+count = 1
+check = "and a menu bar's titles take the same cells beside their letters, `View` and `Window` as many as `File`"

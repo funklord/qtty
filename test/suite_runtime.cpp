@@ -330,7 +330,7 @@ int suite_runtime() {
 				return c;
 			}
 		};
-		const auto strip = [](QSize cell, int *leaning) {
+		const auto strip = [](QSize cell, int *leaning, int *spread) {
 			Rep backend(QSize(60, 8));
 			backend.cell = cell;
 			QWidget win;
@@ -339,6 +339,12 @@ int suite_runtime() {
 			for (const char *t : {"&Details", "&Output", "&Usage", "&Network"})
 				tabs->addTab(new QPlainTextEdit, QString::fromUtf8(t));
 			v->addWidget(tabs);
+			// And a menu bar, whose `View` and `Window` end in a `w` that
+			// leans out as the `k` does (8.861).
+			auto *bar = new QMenuBar;
+			for (const char *t : {"&File", "&Edit", "&View", "&Build", "&Window", "&Help"})
+				bar->addMenu(QString::fromUtf8(t));
+			v->setMenuBar(bar);
 			win.setAttribute(Qt::WA_DontShowOnScreen);
 			QString line;
 			int ticks = 0;
@@ -348,7 +354,15 @@ int suite_runtime() {
 				if (++ticks < 4) return;            // fitted, and laid out again
 				CellBuffer b(60, 8);
 				render_once(win, b);
-				for (int x = 0; x < 60; ++x) line += b.at(x, 0).ch;
+				const int row = tabs->mapTo(&win, QPoint(0, 0)).y() / GridMetrics::ch();
+				for (int x = 0; x < 60; ++x) line += b.at(x, row).ch;
+				// Each menu title's item less its letters, which is the same
+				// chrome for every one of them or some took a cell more.
+				QSet<int> chrome;
+				for (QAction *a : bar->actions())
+					chrome << bar->actionGeometry(a).width() / GridMetrics::cw()
+					              - a->text().remove(QLatin1Char('&')).size();
+				*spread = chrome.size();
 				const QFontMetrics fm = tabs->tabBar()->fontMetrics();
 				*leaning = fm.size(Qt::TextShowMnemonic, QStringLiteral("&Network")).width()
 				         - 7 * GridMetrics::cw();
@@ -360,11 +374,16 @@ int suite_runtime() {
 			return line.trimmed();
 		};
 		const QString want = QStringLiteral("[Details][Output][Usage][Network]");
-		int leaning = 0, any = 0;
-		bool all = true;
+		int leaning = 0, any = 0, spread = 0;
+		bool all = true, even = true;
 		for (QSize cell : {QSize(8, 16), QSize(7, 14), QSize(9, 18)}) {
-			const QString got = strip(cell, &leaning);
+			const QString got = strip(cell, &leaning, &spread);
 			if (leaning > 0) ++any;
+			if (spread != 1) {
+				even = false;
+				printf("info: on a %dx%d cell the menu titles had %d different"
+				       " widths of chrome\n", cell.width(), cell.height(), spread);
+			}
 			if (got != want) {
 				all = false;
 				printf("info: on a %dx%d cell the tabs read |%s|\n", cell.width(),
@@ -373,6 +392,8 @@ int suite_runtime() {
 		}
 		CHECK(all, "four tabs are each their label and two brackets on a fitted"
 		      " 8x16, 7x14 and 9x18 cell, the last as tight as the first");
+		CHECK(even, "and a menu bar's titles take the same cells beside their"
+		      " letters, `View` and `Window` as many as `File`");
 		// Qt 5 measures a line by its advances alone, so it never leans out and
 		// the check above is a guard there and not yet a catch.
 		const bool straight = QT_VERSION < QT_VERSION_CHECK(6, 0, 0) && any == 0;

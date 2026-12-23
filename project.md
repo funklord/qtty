@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2924 checks, 0 failures (2026-12-23). **The duration is 8.54 seconds of user time, taken
+2925 checks, 0 failures (2026-12-23). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65517,3 +65517,19 @@ round a one-row item needs the rows above and below it).
 
 A check drags over a `QListWidget` of Qt's own through `exec_drag()`, draws a
 frame while it is held, and finds the mark with every character unchanged.
+
+### 8.861 The same lean, in every one-line label the style rounds (2026-12-23)
+
+8.859's shape, looked for at once: Qt Creator's menu bar put four cells after
+`View` and `Window` and two after every other title, and situ-edit-gui's
+after `View`, on kitty's 8x16 cell -- a `w` leans out as the `k` did. Every
+control whose width the style rounds up from Qt's measure of one line of text
+took the same cell. So the ink is taken off where the width is rounded, once,
+for tabs, menu bar titles, push buttons, check boxes, radio buttons and header
+sections (`ink_past_cells()`), and 8.859's tab-only branch went into it.
+
+Left out on purpose: a menu's rows, which carry a shortcut after a tab and are
+laid out by a sum of their own; a label of more than one line; and anything
+measured by its own cells already -- a tool button, a vertical tab. Nothing
+changes at the font's own cell, where the ink stays inside, so no snapshot
+moved.
