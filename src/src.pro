@@ -50,6 +50,7 @@ HEADERS += \
     backend/ansi/term_caps.h \
     backend/ansi/scroll_settle.h \
     backend/ansi/held_terminal.h \
+    backend/ansi/held_output.h \
     graphics/kitty_diacritics.h \
     render/content_hash.h \
     render/root_paint.h \
@@ -73,6 +74,7 @@ SOURCES += \
     runtime/drag.cpp \
     graphics/graphics.cpp \
     graphics/overlay.cpp \
+    backend/ansi/held_output.cpp \
     backend/ansi/ansi_backend.cpp \
     backend/ansi/term_caps.cpp \
     backend/ansi/shared_pixels.cpp

@@ -8,7 +8,10 @@
 // Driving it needs no tty. The backend decodes from a buffer, so a recording
 // sink plus a way to push bytes in exercises the real code path -- which is
 // also the corpus shape doc/beerssh.md section 4 proposes sharing.
+#include <termios.h>
+#include <QProcess>
 #include <qtty/qtty.h>
+#include "src/backend/ansi/held_output.h"
 #include "logged.h"
 #include "src/qt_compat.h"
 #include "src/backend/ansi/ansi_backend.h"
@@ -8034,6 +8037,13 @@ int suite_backend() {
 		CHECK(killed.contains("\033[?1049h") && kleaves >= 2,
 		      "and a signal the message handler never sees is restored by"
 		      " the emergency path");
+		const QByteArray left = fatal_child(true, [] {
+			Qtty::AnsiBackend backend;
+			::exit(3);
+		});
+		CHECK(left.contains("\033[?1049h") && left.count("\033[?1049l") == 1,
+		      "and a program that calls exit() with its screen up gives the"
+		      " terminal back, once");
 	}
 
 	// A CONTROL CHARACTER ON THE WIRE, THROUGH THE WRITERS THE RULE DID NOT
@@ -9185,6 +9195,143 @@ int suite_backend() {
 // qtty owning the terminal exclusively is the design (section 5.1), so the
 // test respects it rather than the product being widened to a configuration
 // it excludes.
+// What a program, a library in it or a child prints while its screen is up
+// comes when the terminal is given back, and none of it into the frame (8.869).
+static int output_held_back() {
+	int master = -1, slave = -1;
+	if (::openpty(&master, &slave, nullptr, nullptr, nullptr) != 0) {
+		printf("SKIP: no pseudo-terminal, so holding the program's output is"
+		       " untested\n");
+		return 0;
+	}
+	termios plain{};
+	::tcgetattr(slave, &plain);
+	plain.c_oflag &= ~tcflag_t(OPOST);
+	::tcsetattr(slave, TCSANOW, &plain);
+	::fcntl(master, F_SETFL, O_NONBLOCK);
+	const auto read_all = [&] {
+		QByteArray out;
+		char buf[4096];
+		for (ssize_t n; (n = ::read(master, buf, sizeof buf)) > 0; )
+			out.append(buf, int(n));
+		return out;
+	};
+	const int keep[3] = {::dup(0), ::dup(1), ::dup(2)};
+	fflush(stdout);
+	fflush(stderr);
+	for (int fd = 0; fd < 3; ++fd) ::dup2(slave, fd);
+	hold_terminal();
+	QByteArray during, after, alone, again, back;
+	bool refused = false;
+	{
+		AnsiBackend backend;
+		read_all();
+		const ssize_t a = ::write(1, "one\n", 4), b = ::write(2, "two\n", 4);
+		const int child = QProcess::execute(QStringLiteral("/bin/sh"),
+		    {QStringLiteral("-c"), QStringLiteral("echo three; echo four >&2")});
+		backend.set_title(QStringLiteral("T"));
+		during = read_all();
+		if (a != 4 || b != 4 || child != 0) during = "not written";
+		backend.suspend();
+		after = read_all();
+		const ssize_t c = ::write(1, "lent\n", 5);
+		alone = read_all();
+		backend.resume();
+		read_all();
+		if (c == 5) again = "held again";
+		if (::write(2, "five\n", 5) != 5 || !read_all().isEmpty()) again.clear();
+	}
+	back = read_all();
+	// A program that never stops printing is refused, not stopped; and a
+	// standard error sent elsewhere is none of ours.
+	QByteArray much;
+	{
+		AnsiBackend backend;
+		read_all();
+		// Read as it comes, a terminal's buffer being smaller than this, and
+		// from before the first of it: not held, it would stop the program.
+		std::atomic<bool> written{false};
+		std::thread reader([&] {
+			for (int left = 3000; left && !much.contains("the rest is lost"); ) {
+				much += read_all();
+				left -= written;
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+		});
+		const QByteArray line(1000, 'x');
+		for (int i = 0; i < 1200 && !refused; ++i)
+			refused = ::write(1, line.constData(), size_t(line.size())) < 0;
+		backend.suspend();
+		written = true;
+		reader.join();
+	}
+	// A handler of the program's own prints on the terminal, and what comes
+	// after it is held again.
+	QByteArray handler, later;
+	const auto had = ::signal(SIGTERM, [](int) {
+		const ssize_t n = ::write(1, "mine\n", 5);
+		(void)n;
+	});
+	{
+		AnsiBackend backend;
+		read_all();
+		::raise(SIGTERM);
+		handler = read_all();
+		for (int i = 0; i < 200 && !output_held(); ++i) {
+			QCoreApplication::processEvents();
+			usleep(1000);
+		}
+		read_all();
+		if (::write(1, "six\n", 4) == 4) later = read_all();
+	}
+	const bool in_the_end = read_all().contains("six\n");
+	::signal(SIGTERM, had);
+	int taken[2] = {-1, -1};
+	QByteArray elsewhere;
+	if (::pipe(taken) == 0) {
+		::dup2(taken[1], 2);
+		::fcntl(taken[0], F_SETFL, O_NONBLOCK);
+		AnsiBackend backend;
+		char buf[16];
+		if (::write(2, "log\n", 4) == 4)
+			elsewhere = QByteArray(buf, qMax(0, int(::read(taken[0], buf, sizeof buf))));
+	}
+	let_terminal_go();
+	fflush(stdout);
+	fflush(stderr);
+	for (int fd = 0; fd < 3; ++fd) {
+		::dup2(keep[fd], fd);
+		::close(keep[fd]);
+	}
+	for (int fd : {master, slave, taken[0], taken[1]}) if (fd >= 0) ::close(fd);
+
+	int failures = 0;
+	const auto check = [&failures](bool ok, const char *what) {
+		printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
+		if (!ok) ++failures;
+		return ok;
+	};
+	const int left = after.indexOf("\033[?1049l");
+	if (!check(during.contains("T") && !during.contains("one")
+	           && !during.contains("two") && !during.contains("three")
+	           && !during.contains("four") && left >= 0
+	           && after.indexOf("one\ntwo\nthree\nfour\n") > left,
+	           "what a program and its child print while the screen is up is on the"
+	           " terminal when it is given back, in its order, and not in a frame"))
+		printf("info: during %s, after %s\n", during.toPercentEncoding().constData(),
+		       after.toPercentEncoding().constData());
+	check(alone == "lent\n" && !again.isEmpty() && back.contains("five\n"),
+	      "and a program the terminal is lent to prints on it, the next frame's"
+	      " output being held again");
+	check(handler.contains("mine\n") && !later.contains("six") && in_the_end,
+	      "and so does the program's own handler of a signal");
+	check(refused && much.contains("the rest is lost") && much.size() < 1200000,
+	      "and one that never stops printing is refused at a megabyte and told so");
+	check(elsewhere == "log\n",
+	      "while a standard error that is not the terminal is left where it goes");
+	return failures;
+}
+
 // A program that takes its own standard output, for a window with its messages
 // in it, is drawn on the terminal it was started on all the same (8.852).
 static int output_taken() {
@@ -9242,6 +9389,7 @@ static int output_taken() {
 
 int suite_exec() {
 	int fails = output_taken();
+	fails += output_held_back();
 	int master = -1, slave = -1;
 	if (::openpty(&master, &slave, nullptr, nullptr, nullptr) != 0) {
 		printf("FAIL: could not open a pty for the front door\n");

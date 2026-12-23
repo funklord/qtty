@@ -19,6 +19,7 @@
 #include "qtty/theme.h"
 #include "../backend/ansi/ansi_backend.h"
 #include "../backend/ansi/held_terminal.h"
+#include "../backend/ansi/held_output.h"
 #include "../cell_geometry.h"
 #include "platform_probe.h"
 #include <QPluginLoader>
@@ -167,7 +168,7 @@ void deferring_handler(QtMsgType type, const QMessageLogContext &ctx,
 			                          "lines are counted, not printed."));
 		return;
 	}
-	if (!isatty(2)) {                       // nothing to protect
+	if (!isatty(2) && !output_held()) {     // nothing to protect
 		if (g_previous) g_previous(type, ctx, text);
 		return;
 	}

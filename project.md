@@ -44719,7 +44719,8 @@ unmentioned, rather than mentioned but unreachable.**
 
 The guide now has a *Where your output goes* section carrying all three
 facts, and the fourth an implementer actually needs: **a raw `printf` or
-`std::cout` is not interceptable and will corrupt the frame.** Qt's
+`std::cout` is not interceptable and will corrupt the frame** (it is, and is
+held since 8.869). Qt's
 logging is handled; a direct write is not, and in a dual-frontend
 application the identical line is harmless in the GUI build -- which is
 what every trap on that page has in common and is now said once, there,
@@ -65720,3 +65721,30 @@ that calls neither `QApplication`'s constructor nor `exec()` by the dynamic
 linker, and `qtty-run` refuses what links no Qt Widgets. The program's
 children do not inherit the preload. `make test-preload` runs a program built
 against Qt alone, and first makes sure that it holds nothing of qtty's.
+
+### 8.869 What a program prints does not go into its frame (2026-12-23)
+
+Found by running an installed program under `qtty-run`: Qt's own messages were
+held while a frame is up, and a line written by a library with `fprintf`, by
+the program with `printf` or by a child landed in the frame, where nothing
+repaints it. The guide called that "not interceptable". For somebody who
+rebuilt nothing there was no other place to put it right.
+
+Standard output and error are a store in memory while a backend has the
+terminal, wherever they were that terminal, and `src/backend/ansi/held_output.cpp`
+prints it when the terminal is given back: at the end, to a shell-out, before a
+fatal message and from the signal handler. The frames go out on the descriptor
+8.852 keeps, so nothing of qtty's passes through it.
+
+**A sealed `memfd` and not a pipe.** A full pipe stops its writer, which is the
+thread that would read it, and one whose reader has gone kills a browser the
+program started when that prints. The store refuses what is past 1 MB, for
+whoever still has it open. Where there is no `memfd_create()` nothing is held.
+
+### 8.870 A program that calls exit() gives the terminal back (2026-12-23)
+
+The record of 2026-09-02 named two ways past the destructor that gives the
+terminal back, a signal and `exit()`, and handled the first. A program that
+found something wrong in a slot and called `exit(1)` left its user's shell raw,
+on the alternate screen and reporting the mouse. An `atexit` function of the
+backend's gives it back now, before the one that prints held messages.

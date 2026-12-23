@@ -12524,8 +12524,8 @@ check = "a program's own handler for SIGTERM is called each time"
 [[sabotage]]
 name = "a program's own signal handler runs with the terminal still taken"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tleave_terminal();\n\tfor (size_t i = 0;"
-into = "\tfor (size_t i = 0;"
+find = "\tleave_terminal();\n\trelease_output_from_signal();\n\tfor (size_t i = 0;"
+into = "\trelease_output_from_signal();\n\tfor (size_t i = 0;"
 count = 1
 check = "with the terminal given back while the handler runs"
 
@@ -12696,3 +12696,51 @@ find = "\t\tgive_focus(target, target->mapFromGlobal(screen), Qt::WheelFocus);\n
 into = ""
 count = 1
 check = "and the wheel gives it to what takes it from a wheel"
+
+[[sabotage]]
+name = "what the program prints is not held while its screen is up"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tif (tty_out_ && g_out_stream && g_out == g_held) hold_output(g_held);\n"
+into = "\n"
+count = 1
+check = "what a program and its child print while the screen is up"
+
+[[sabotage]]
+name = "what was held stays held when the terminal is lent out"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\trelease_output();\n\t}\n"
+into = "\t}\n"
+count = 1
+check = "and a program the terminal is lent to prints on it"
+
+[[sabotage]]
+name = "a redirected standard error is taken as well"
+file = "src/backend/ansi/held_output.cpp"
+find = "\t\ttheirs[i] = same_terminal(STDOUT_FILENO + i, terminal);"
+into = "\t\ttheirs[i] = true;"
+count = 1
+check = "while a standard error that is not the terminal is left"
+
+[[sabotage]]
+name = "a full store says nothing of what it refused"
+file = "src/backend/ansi/held_output.cpp"
+find = "size > kStoreBytes - kPage"
+into = "size > kStoreBytes"
+count = 1
+check = "and one that never stops printing is refused at a megabyte"
+
+[[sabotage]]
+name = "exit() leaves the terminal as the screen had it"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tif (g_owner_pid != ::getpid()) return;       // a fork: the parent's terminal\n\tleave_terminal();\n"
+into = "\tif (g_owner_pid != ::getpid()) return;\n"
+count = 1
+check = "and a program that calls exit() with its screen up gives the"
+
+[[sabotage]]
+name = "a program's signal handler prints into the store"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tleave_terminal();\n\trelease_output_from_signal();\n"
+into = "\tleave_terminal();\n"
+count = 1
+check = "and so does the program's own handler of a signal"

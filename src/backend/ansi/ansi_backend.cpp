@@ -1,6 +1,7 @@
 #include "ansi_backend.h"
 #include "key_codes.h"
 #include "held_terminal.h"
+#include "held_output.h"
 #include "shared_pixels.h"
 #include <algorithm>
 #include <cstdlib>
@@ -267,7 +268,7 @@ static void choose_out() {
 	if (g_out != g_held || g_out_stream) return;
 	g_out_stream = fdopen(g_held, "w");
 	if (!g_out_stream) g_out = STDOUT_FILENO;
-	else if (!isatty(STDOUT_FILENO))
+	else if (!isatty(STDOUT_FILENO) && !output_held())
 		qCInfo(lc_terminal, "standard output is no longer the terminal this"
 		       " program was started on; the screen is drawn there all the same");
 }
@@ -671,6 +672,9 @@ void AnsiBackend::read_winch() {
 		there_asked_ = false;
 		// kEnter hid the cursor by a raw write(), so the cursor record is
 		// wrong until query_colors() below writes: write_out() drops it.
+		// A signal's handler of the program's gave the output back, to print.
+		if (active_ && tty_out_ && g_out_stream && g_out == g_held)
+			hold_output(g_held);
 		// An empty one is a backend that never put a title on a terminal --
 		// set_title() refuses when stdout is not one -- so there is nothing
 		// of its to put back.
@@ -976,6 +980,7 @@ bool has_own_handler(const struct sigaction &was) {
 // it does return and the signal is one a program may live through.
 extern "C" void qtty_fatal_handler(int sig, siginfo_t *info, void *context) {
 	leave_terminal();
+	release_output_from_signal();
 	for (size_t i = 0; i < sizeof(g_fatal) / sizeof(g_fatal[0]); ++i) {
 		if (g_fatal[i] != sig || !has_own_handler(g_prev[i])) continue;
 		if (g_prev[i].sa_flags & SA_SIGINFO)
@@ -994,6 +999,16 @@ extern "C" void qtty_fatal_handler(int sig, siginfo_t *info, void *context) {
 	// terminal is the only thing this adds; it does not swallow the failure.
 	signal(sig, SIG_DFL);
 	raise(sig);
+}
+
+// And a program that leaves by exit() with its screen up, which runs no
+// destructor of a backend on the stack either: the shell got a raw terminal on
+// the alternate screen, reporting its mouse.
+void leave_at_exit() {
+	if (g_owner_pid != ::getpid()) return;       // a fork: the parent's terminal
+	leave_terminal();
+	g_restore.armed = 0;
+	release_output();
 }
 
 // Ctrl+Z is a key now that ISIG is cleared, but `kill -TSTP` still arrives --
@@ -1237,6 +1252,10 @@ void AnsiBackend::resume() {
 		g_restore.raw = raw_ok_ ? 1 : 0;
 		g_restore.tty = tty_out_ ? 1 : 0;
 		g_restore.armed = 1;
+		// After setup()'s own, so before it: what was held back is said on
+		// the terminal given back.
+		static const int at_exit = std::atexit(leave_at_exit);
+		Q_UNUSED(at_exit);
 
 		// SIGWINCH with the rest, now that there is something that knows
 		// when the last one leaves. The pipe it writes to is process-wide
@@ -1291,6 +1310,8 @@ void AnsiBackend::resume() {
 	// this line only exec() knew, so an application driving its own frame
 	// loop printed onto a frame about to be torn down (terminal_owner.h).
 	take_terminal(this);
+	// Where the frames have a descriptor of their own, setup() having run.
+	if (tty_out_ && g_out_stream && g_out == g_held) hold_output(g_held);
 
 	// A resume may be coming back to a terminal that changed size while this
 	// backend did not have it, and until this line nothing re-measured. The
@@ -1427,6 +1448,7 @@ void AnsiBackend::suspend() {
 			sigaction(SIGWINCH, &g_prev_winch, nullptr);
 			g_winch_saved = false;
 		}
+		release_output();
 	}
 
 	active_ = false;
