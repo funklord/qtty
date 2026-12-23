@@ -1,0 +1,55 @@
+#!/bin/sh
+# qtty-run -- an installed Qt Widgets program in the terminal, as it is.
+#
+# usage: qtty-run [--qt 5|6] PROGRAM [ARG ...]
+#        qtty-run --help
+#
+# The program's own window is drawn in this terminal in character cells; no
+# display is needed. Which Qt it links is read from the program. A script
+# starts one that cannot be read from, so say it: qtty-run --qt 6 ./app.py
+#
+# For a program that links Qt Widgets dynamically. One that has a terminal mode
+# of its own is better started that way.
+set -eu
+say() { echo "qtty-run: $*" >&2; }
+usage() { sed -n '4,13s/^# \{0,1\}//p' "$0"; }
+
+qt=
+while [ $# -gt 0 ]; do
+	case $1 in
+	-h|--help) usage; exit 0 ;;
+	--qt)
+		case ${2:-} in
+		5|6) qt=$2; shift 2 ;;
+		*) say "--qt wants 5 or 6"; exit 2 ;;
+		esac ;;
+	--) shift; break ;;
+	-*) say "unrecognised argument '$1'"; exit 2 ;;
+	*) break ;;
+	esac
+done
+[ $# -gt 0 ] || { usage >&2; exit 2; }
+
+program=$(command -v -- "$1") || { say "no program '$1'"; exit 127; }
+if [ -z "$qt" ]; then
+	case $(ldd "$program" 2>/dev/null || true) in
+	*libQt6Widgets*) qt=6 ;;
+	*libQt5Widgets*) qt=5 ;;
+	*)
+		say "$program does not link Qt Widgets; if it starts a program that" \
+		    "does, say which Qt that has: --qt 5 or --qt 6"
+		exit 1 ;;
+	esac
+fi
+[ -t 0 ] && [ -t 1 ] || { say "needs a terminal"; exit 1; }
+
+here=$(dirname "$(readlink -f "$0")")
+library=${QTTY_RUN_LIBRARY:-$here/../lib/qtty/qtty-preload-qt$qt.so}
+[ -f "$library" ] || {
+	say "this qtty was built without Qt $qt: no $library"
+	exit 1
+}
+shift
+LD_PRELOAD=$(readlink -f "$library")${LD_PRELOAD:+:$LD_PRELOAD}
+export LD_PRELOAD
+exec "$program" "$@"

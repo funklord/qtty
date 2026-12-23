@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""tool/run/check RUN LIBRARY PROGRAM -- does qtty-run put qtty under a program?
+
+RUN is qtty-run, LIBRARY the preload it is to use, PROGRAM tool/run/plain.cpp
+built against Qt alone. Runs it on a pseudo-terminal of its own with no display,
+waits for its window's words, presses Enter on its button, and reads the status
+it leaves with. At most a minute; what it started is dead when it ends.
+"""
+import fcntl
+import os
+import pty
+import select
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+
+LIMIT = 60.0
+
+
+def fail(what, seen=b""):
+	print("test-preload: FAIL: %s" % what)
+	if seen:
+		print("test-preload: the terminal was sent %r" % seen[-600:])
+	return 1
+
+
+def main(argv):
+	if len(argv) != 4:
+		print(__doc__.strip(), file=sys.stderr)
+		return 2
+	run, library, program = (os.path.abspath(a) for a in argv[1:])
+
+	# The control: by itself the program links nothing of qtty's, or what
+	# follows would show nothing about the preload.
+	named = subprocess.run(["nm", "-C", program], stdout=subprocess.PIPE,
+	                       check=True).stdout
+	if b"Qtty::" in named:
+		return fail("%s has qtty in it already" % program)
+
+	with tempfile.TemporaryDirectory(prefix="qtty-preload-") as home:
+		report = os.path.join(home, "report")
+		env = {"HOME": home, "XDG_RUNTIME_DIR": home, "LANG": "C.UTF-8",
+		       "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+		       "TERM": "xterm-256color", "QTTY_RUN_LIBRARY": library,
+		       "PLAIN_REPORT": report}
+		pid, terminal = pty.fork()
+		if pid == 0:
+			time.sleep(0.2)                    # until the size below is set
+			os.execve(run, [run, program], env)
+		fcntl.ioctl(terminal, termios.TIOCSWINSZ,
+		            struct.pack("HHHH", 24, 80, 640, 384))
+		seen, asked, pressed, status = b"", False, False, None
+		end = time.monotonic() + LIMIT
+		try:
+			while time.monotonic() < end:
+				if select.select([terminal], [], [], 0.1)[0]:
+					try:
+						seen += os.read(terminal, 65536)
+					except OSError:            # the program has left
+						pass
+				if not asked and b"\033[c" in seen:
+					os.write(terminal, b"\033[?62;22c")
+					asked = True
+				if not pressed and b"nobody rebuilt this" in seen \
+				   and b"Leave" in seen:
+					os.write(terminal, b"\r")
+					pressed = True
+				done, status_now = os.waitpid(pid, os.WNOHANG)
+				if done:
+					status = status_now
+					break
+		finally:
+			if status is None:
+				os.kill(pid, signal.SIGKILL)
+				os.waitpid(pid, 0)
+			os.close(terminal)
+		if not pressed:
+			return fail("the program's window was not drawn in the terminal",
+			            seen)
+		if status is None:
+			return fail("the program did not leave for Enter on its button", seen)
+		if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 7:
+			return fail("it left with status %d and not with its own 7" % status,
+			            seen)
+		if b"\033[?1049l" not in seen:
+			return fail("the terminal was not given back", seen)
+		after = seen[seen.rindex(b"\033[?1049l"):]
+		if not 0 < after.find(b"printed to stdout") < after.find(b"printed to stderr"):
+			return fail("what the program printed is not on the terminal it was"
+			            " given back", seen)
+		if seen.count(b"printed to") != 2:
+			return fail("what the program printed went into its screen", seen)
+		with open(report, "rb") as f:
+			given = f.read().strip()
+		if given != b"preload=":
+			return fail("a child of the program would be given %r" % given)
+	print("test-preload: a program linked to Qt alone was drawn, answered a key,"
+	      " left with its own status and then said what it had printed")
+	return 0
+
+
+sys.exit(main(sys.argv))

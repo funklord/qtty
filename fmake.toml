@@ -126,3 +126,9 @@ default = false
 # run built nine programs. The two stay because tools-check compares
 # `fmake -n --install` with `make install`, and a declined target is
 # declined there too. fmake builds no libqtty.a; `make` is the library.
+
+# tool/run/plain.cpp, the program qtty-run is tried on. qtty-run itself is a
+# script and a shared object, which `make install` lays down and fmake does not.
+[target.plain]
+install = false
+default = false

@@ -230,6 +230,18 @@ nothing else has to be repeated. `make test-consume` builds and runs a
 program this way against a temporary prefix, so the recipe above is checked
 rather than described.
 
+### A program nobody rebuilt
+
+    qtty-run linguist6
+
+`qtty-run` starts an installed Qt Widgets program in the terminal as it is, no
+source and no display needed: it puts qtty under the program with `LD_PRELOAD`.
+It is the quickest way to see what a program of yours will look like before
+changing a line of it. The program has to link Qt dynamically, and a script
+says which Qt it uses, `qtty-run --qt 6 ./app.py`. `make install` lays it down
+for the Qt it was built with; for a second one,
+`make install-run BUILD_DIR=build-qt5 QMAKE=qmake`.
+
 ### Looking at a screen you already have
 
 `qtty-inspect` shows what a window becomes in a terminal before any of your

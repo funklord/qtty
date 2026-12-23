@@ -42,51 +42,8 @@ case $(ldd "$exe" 2>/dev/null) in
 esac
 [ -f "$lib" ] || { echo "qt-programs: no $lib, build it first" >&2; exit 1; }
 
-cat > "$out/$name.shim.cpp" <<'SHIM'
-#include <QtWidgets>
-#include <dlfcn.h>
-#include <qtty/application.h>
-#include <qtty/unmodified.h>
-extern "C" {
-static void construct(const char *name, void *self, int &c, char **v, int f) {
-	Qtty::prepare_environment();
-	unsetenv("LD_PRELOAD");                        // not for its children
-	reinterpret_cast<void (*)(void *, int &, char **, int)>(
-	    dlsym(RTLD_NEXT, name))(self, c, v, f);
-	Qtty::setup(*static_cast<QApplication *>(self));
-}
-void _ZN12QApplicationC1ERiPPci(void *s, int &c, char **v, int f) {
-	construct("_ZN12QApplicationC1ERiPPci", s, c, v, f);
-}
-void _ZN12QApplicationC2ERiPPci(void *s, int &c, char **v, int f) {
-	construct("_ZN12QApplicationC2ERiPPci", s, c, v, f);
-}
-static int run(const char *name) {
-	static bool running = false;
-	if (running) return reinterpret_cast<int (*)()>(dlsym(RTLD_NEXT, name))();
-	running = true;
-	QWidget *win = nullptr;                        // the largest window shown
-	QElapsedTimer t;
-	t.start();
-	while (!win && t.elapsed() < 90000) {
-		for (QWidget *w : QApplication::topLevelWidgets())
-			if (w->isVisible() && w->windowType() != Qt::Popup
-			    && w->windowType() != Qt::ToolTip
-			    && (!win || w->width() * w->height()
-			                > win->width() * win->height())) win = w;
-		if (!win) QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
-	}
-	const int r = win ? Qtty::exec(*qApp, *win) : 99;
-	running = false;
-	return r;
-}
-int _ZN12QApplication4execEv() { return run("_ZN12QApplication4execEv"); }
-int _ZN15QGuiApplication4execEv() { return run("_ZN15QGuiApplication4execEv"); }
-int _ZN16QCoreApplication4execEv() { return run("_ZN16QCoreApplication4execEv"); }
-}
-SHIM
 # shellcheck disable=SC2046
-g++ -std=c++17 -fPIC -shared -w -o "$out/$name.shim$qt.so" "$out/$name.shim.cpp" \
+g++ -std=c++17 -fPIC -shared -w -o "$out/$name.shim$qt.so" "$root/tool/run/preload.cpp" \
 	-I"$root/include" $(pkg-config --cflags --libs Qt${qt}Widgets) "$lib" -lz -ldl
 
 cat > "$out/$name.inside.sh" <<'INSIDE'

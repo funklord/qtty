@@ -65704,3 +65704,19 @@ nothing could be typed at all with the mouse in use.
 place that takes the focus that way, its focus proxy asked as well, and nobody
 once the widget that has it is met. The field left hears of it, so
 `editingFinished()` follows a press elsewhere as it follows Tab.
+
+### 8.868 qtty-run: a program nobody rebuilt, for its user (2026-12-23)
+
+G1's *unmodified* was met for whoever writes the program: three calls in its
+`main()`. `tool/qt-programs` had put qtty under installed binaries with
+`LD_PRELOAD` since 8.840 to find faults, and nobody but this tree could. It is
+an installed command now, `qtty-run PROGRAM`, and the tool uses the same
+`tool/run/preload.cpp`.
+
+A program and the library must share one Qt, so there is a preload for each
+major version, read from what the program links; `make install-run` adds the
+second. A program linked to Qt statically cannot be reached this way, nor one
+that calls neither `QApplication`'s constructor nor `exec()` by the dynamic
+linker, and `qtty-run` refuses what links no Qt Widgets. The program's
+children do not inherit the preload. `make test-preload` runs a program built
+against Qt alone, and first makes sure that it holds nothing of qtty's.

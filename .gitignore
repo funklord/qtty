@@ -59,6 +59,7 @@ compile_commands.json
 /qtty-replay
 /qtty-tray-check
 /screen-probe
+/plain
 
 # Harness state: agent worktrees and session scratch. Untracked and, until
 # now, unignored -- so `git status --porcelain`, which is the one thing this

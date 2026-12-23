@@ -41,6 +41,7 @@
 #   make fuzz         -- libFuzzer over the capability-reply parser (clang)
 #   make fuzz-input   -- libFuzzer over the live-input decoder (clang)
 #   make test-tray    -- publish a real tray icon on a private D-Bus session
+#   make test-preload -- qtty-run on a program that links Qt alone
 #   make test-overlay-z -- the GUI twin stacks its windows by z (needs Xvfb)
 #   make test-pty     -- the suite on a real pseudo-terminal
 #   make coverage F=x -- line coverage for src/**/x.cpp
@@ -50,7 +51,8 @@
 #   make version-check -- VERSION, qtty.pri and version.h still agree
 #   make run          -- build and run the chat example in TUI mode
 #   make screenshots  -- the README's two pictures, from this build
-#   make install      -- headers, the library, qtty-inspect and qtty-replay
+#   make install      -- headers, the library, qtty-inspect, -replay and -run
+#   make install-run  -- qtty-run alone, for this build's Qt
 #   make uninstall    -- remove what install put there
 #   make clean        -- remove build intermediates, leaving the tree alone
 #   make veryclean    -- clean, plus the build directories
@@ -93,7 +95,7 @@ DESTDIR ?=
 # `coverage` is deliberately absent: it is a measurement, not a pass or a
 # fail, so it has no verdict to record. Everything else outside CHECK_PARTS
 # that can pass or fail is here.
-ARMS = test-screen test-pty test-tray test-negotiate sabotage test-consume \
+ARMS = test-screen test-pty test-tray test-preload test-negotiate sabotage test-consume \
        test-overlay-z test-compilers test-versions test-platforms \
        test-sanitize fuzz fuzz-input test-valgrind test-nolog
 
@@ -314,6 +316,27 @@ $(EXAMPLE): $(LIB) $(BUILD_DIR)/Makefile FORCE
 
 $(RASTER_EXAMPLE): $(LIB) $(BUILD_DIR)/Makefile FORCE
 	$(MAKE) -C $(BUILD_DIR) sub-example-raster
+
+# qtty-run's preload library, for the Qt that $(QMAKE) is of and named after
+# it, so that one for Qt 5 and one for Qt 6 lie side by side. Not one of
+# qmake's subdirs: it links the archive into a shared object, which nothing
+# else here does. --exclude-libs keeps the library's own names inside it, a
+# program that links qtty having its own.
+QT_MAJOR := $(or $(shell $(QMAKE) -query QT_VERSION 2>/dev/null | cut -d. -f1),6)
+QT_HEADERS = $(shell $(QMAKE) -query QT_INSTALL_HEADERS)
+QT_LIBRARIES = $(shell $(QMAKE) -query QT_INSTALL_LIBS)
+QT_PLAIN = $(patsubst %,-I$(QT_HEADERS)/%,. QtWidgets QtGui QtCore QtDBus) \
+           -L$(QT_LIBRARIES) $(patsubst %,-lQt$(QT_MAJOR)%,Widgets Gui DBus Core)
+PRELOAD = $(BUILD_DIR)/run/qtty-preload-qt$(QT_MAJOR).so
+PLAIN   = $(BUILD_DIR)/run/plain
+$(PRELOAD): tool/run/preload.cpp $(LIB)
+	@mkdir -p $(BUILD_DIR)/run
+	$(CXX) -std=gnu++17 -Os -Wall -Wextra -fPIC -shared -I include -o $@ $^ \
+		$(QT_PLAIN) -lz -lutil -ldl -Wl,--exclude-libs,ALL
+
+$(PLAIN): tool/run/plain.cpp $(BUILD_DIR)/Makefile
+	@mkdir -p $(BUILD_DIR)/run
+	$(CXX) -std=gnu++17 -Os -Wall -Wextra -fPIC -o $@ $< $(QT_PLAIN)
 
 # And two names for the groups, for a person who wants them all.
 tools: $(INSPECT) $(REPLAY) $(NEGOTIATE) $(TRAY_CHECK)
@@ -607,6 +630,12 @@ test-tray: $(TRAY_CHECK)
 		echo "          refuse a run that measured nothing"; exit 1; fi
 	@$(DBUS_RUN_SESSION) -- $(TRAY_CHECK) --require-bus
 	@./tool/arm-receipt pass test-tray
+
+# A program that links Qt and nothing of qtty's, on a terminal by qtty-run.
+# Out of `check` as the others that build a program of their own are.
+test-preload: $(PRELOAD) $(PLAIN)
+	@timeout 90 ./tool/run/check tool/run/qtty-run $(PRELOAD) $(PLAIN)
+	@./tool/arm-receipt pass test-preload
 
 # The negotiation the screen check depends on, asked of a second terminal.
 # Out of `check` for the same reason test-screen is: it starts terminals
@@ -966,9 +995,10 @@ INSTALLED_HEADERS = application.h \
 
 INSTALLED_FILES = usr/bin/qtty-inspect usr/bin/qtty-replay usr/lib/libqtty.a \
                   usr/lib/pkgconfig/qtty.pc \
+                  usr/bin/qtty-run usr/lib/qtty/qtty-preload-qt$(QT_MAJOR).so \
                   $(patsubst %,usr/include/qtty/%,$(INSTALLED_HEADERS))
 
-test-install: $(LIB) $(INSPECT) $(REPLAY)
+test-install: $(LIB) $(INSPECT) $(REPLAY) $(PRELOAD)
 	@test -n "$(strip $(BUILD_DIR))" || { \
 		echo "test-install: BUILD_DIR is empty, refusing to stage" >&2; exit 1; \
 	}
@@ -994,7 +1024,7 @@ test-install: $(LIB) $(INSPECT) $(REPLAY)
 	for f in $(INSTALLED_FILES); do \
 		[ -s "$$stage/$$f" ] || { echo "    missing or empty: $$f"; missing=1; }; \
 	done; \
-	for f in usr/bin/qtty-inspect usr/bin/qtty-replay; do \
+	for f in usr/bin/qtty-inspect usr/bin/qtty-replay usr/bin/qtty-run; do \
 		[ -x "$$stage/$$f" ] || { echo "    not executable: $$f"; missing=1; }; \
 	done; \
 	for f in $$(cd "$$stage" && find . -type f | sed 's|^\./||'); do \
@@ -2411,7 +2441,15 @@ $(BUILD_DIR)/qtty.pc: VERSION Makefile FORCE
 	    'Libs: -L$${libdir} -lqtty' \
 	    > $@
 
-install: $(LIB) tools example $(BUILD_DIR)/qtty.pc
+# By itself for the second Qt of a machine, whose library would otherwise take
+# the first one's place:
+#     make install-run BUILD_DIR=build-qt5 QMAKE=qmake
+install-run: $(PRELOAD)
+	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib/qtty
+	install -m 0755 tool/run/qtty-run $(DESTDIR)$(PREFIX)/bin/
+	install -m 0644 $(PRELOAD) $(DESTDIR)$(PREFIX)/lib/qtty/
+
+install: $(LIB) tools example $(BUILD_DIR)/qtty.pc install-run
 	install -d $(DESTDIR)$(PREFIX)/include/qtty
 	install -m 0644 include/qtty/*.h $(DESTDIR)$(PREFIX)/include/qtty/
 	install -d $(DESTDIR)$(PREFIX)/lib
@@ -2426,6 +2464,10 @@ install: $(LIB) tools example $(BUILD_DIR)/qtty.pc
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/qtty-inspect
 	rm -f $(DESTDIR)$(PREFIX)/bin/qtty-replay
+	rm -f $(DESTDIR)$(PREFIX)/bin/qtty-run
+	rm -f $(DESTDIR)$(PREFIX)/lib/qtty/qtty-preload-qt5.so
+	rm -f $(DESTDIR)$(PREFIX)/lib/qtty/qtty-preload-qt6.so
+	[ ! -d $(DESTDIR)$(PREFIX)/lib/qtty ] || rmdir $(DESTDIR)$(PREFIX)/lib/qtty
 	rm -f $(DESTDIR)$(PREFIX)/lib/libqtty.a
 	rm -f $(DESTDIR)$(PREFIX)/lib/pkgconfig/qtty.pc
 	rm -rf $(DESTDIR)$(PREFIX)/include/qtty
@@ -2473,6 +2515,6 @@ help:
 
 .PHONY: all screenshots test test-platforms test-sanitize test-valgrind test-tools test-install count-check tests-build coverage record check style style-source style-tool style-docs layout hooks fuzz fuzz-input fuzz-check profiles-check private-check header-check \
         version-check run install uninstall clean veryclean distclean help \
-        test-screen test-negotiate test-consume test-tray test-pty sabotage \
+        install-run test-preload test-screen test-negotiate test-consume test-tray test-pty sabotage \
         test-overlay-z test-versions test-compilers \
         tools example tools-check sabotage-check FORCE
