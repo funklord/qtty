@@ -3881,9 +3881,30 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 			// modal that was there to block it. Dropped, not redirected: a
 			// click on the blocked window means nothing, and delivering it to
 			// the dialog instead would invent a press the user never made.
+			//
+			// EXCEPT WHAT BEGAN INSIDE IT, which ends wherever the button is
+			// let go. Dropped with the rest, the release never came: a drag
+			// out of a dialog went on for ever, and a slider or a button
+			// pressed in one and let go beside it stayed held.
 			if (!modal->geometry().contains(px)) {
-				if (bare) rest_on(nullptr, QPoint(), px);
-				return;
+				if (drag_active()) {
+					if (m.motion) drag_move_to(nullptr, QPoint(), px);
+					if (m.release) {
+						grab_ = nullptr;
+						drag_drop_at(nullptr, QPoint(), px);
+					}
+					QCoreApplication::processEvents();
+					if (frame_requested) frame_requested();
+					return;
+				}
+				if (!grab_ || grab_->window() != modal
+				    || !(m.motion || m.release)) {
+					// One held since before the dialog opened is let go of
+					// too, and its widget, being blocked, hears nothing.
+					if (m.release) grab_ = nullptr;
+					if (bare) rest_on(nullptr, QPoint(), px);
+					return;
+				}
 			}
 			top = modal;
 		} else {

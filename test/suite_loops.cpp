@@ -1257,7 +1257,10 @@ int suite_loops() {
 		// Under valgrind the keys themselves take longer than a beat.
 		const int beat = qEnvironmentVariableIsEmpty("QTTY_UNDER_VALGRIND")
 		    ? 250 : 20000;
-		QTimer::singleShot(beat, [] {
+		// And it ends with this block: by itself it was still to come, and
+		// closed whatever dialog a later check had open at that moment.
+		QObject within;
+		QTimer::singleShot(beat, &within, [] {
 			for (QWidget *w : QApplication::topLevelWidgets())
 				if (auto *d = qobject_cast<QDialog *>(w))
 					if (d->isVisible()) d->reject();
@@ -1653,6 +1656,68 @@ int suite_loops() {
 		CHECK(gone == Qt::IgnoreAction && !b && !Qtty::drag_active(),
 		      "and one whose next widget is deleted by the last is dropped on"
 		      " nothing");
+	}
+
+	// ---- let go outside the dialog it began in ---------------------------
+	//
+	// A modal dialog has the mouse, and what is outside it was dropped, the
+	// release that ends a gesture included: a drag went on for ever, and a
+	// button stayed down.
+	{
+		struct Source : QWidget {
+			Qt::DropAction did = Qt::CopyAction;
+			using QWidget::QWidget;
+			void mousePressEvent(QMouseEvent *) override {
+				auto *drag = new QDrag(this);
+				auto *mime = new QMimeData;
+				mime->setText(QStringLiteral("item"));
+				drag->setMimeData(mime);
+				did = Qtty::exec_drag(drag, Qt::CopyAction);
+			}
+		};
+		QWidget h;
+		h.setAttribute(Qt::WA_DontShowOnScreen);
+		h.resize(GridMetrics::cells(40, 12));
+		h.show();
+		QDialog d(&h);
+		d.setAttribute(Qt::WA_DontShowOnScreen);
+		d.setModal(true);
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		auto *from = new Source(&d);
+		from->setGeometry(0, 0, 8 * cw, 2 * ch);
+		auto *button = new QPushButton(QStringLiteral("Do"), &d);
+		button->setGeometry(0, 3 * ch, 8 * cw, ch);
+		int clicks = 0;
+		QObject::connect(button, &QPushButton::clicked, [&] { ++clicks; });
+		d.setGeometry(QRect(QPoint(4 * cw, 2 * ch), GridMetrics::cells(12, 5)));
+		d.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&h);
+		bool stuck = false;
+		QTimer::singleShot(0, [&] {
+			r.on_mouse({QPoint(6, 3), 1, false, false, true, 0});
+			r.on_mouse({QPoint(30, 9), 1, false, false, true, 0});
+			r.on_mouse({QPoint(30, 9), 1, false, true, false, 0});
+			QTimer::singleShot(200, qApp, [&] {
+				stuck = Qtty::drag_active();
+				if (stuck) Qtty::drag_cancel();
+			});
+		});
+		r.on_mouse({QPoint(5, 2), 1, true, false, false, 0});
+		QEventLoop settle;
+		QTimer::singleShot(250, &settle, &QEventLoop::quit);
+		settle.exec();
+		CHECK(!stuck && from->did == Qt::IgnoreAction,
+		      "a drag begun in a modal dialog and let go outside it is over");
+		r.on_mouse({QPoint(6, 5), 1, true, false, false, 0});
+		const bool down = button->isDown();
+		r.on_mouse({QPoint(30, 9), 1, false, false, true, 0});
+		r.on_mouse({QPoint(30, 9), 1, false, true, false, 0});
+		printf("info: a button in a dialog went down %d, is down %d, clicked"
+		       " %d\n", down, button->isDown(), clicks);
+		CHECK(down && !button->isDown() && clicks == 0,
+		      "and a button pressed in one and let go outside comes up again,"
+		      " unclicked");
 	}
 
 	// ---- a dialog run before there is a window, or after ----------------

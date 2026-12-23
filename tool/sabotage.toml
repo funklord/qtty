@@ -12358,3 +12358,19 @@ find = "\t\t\tif (!underway(live)) return;\n\t\t\tif (!live->drag) { drag_cancel
 into = ""
 count = 1
 check = "a drag ended by the widget it leaves enters no other"
+
+[[sabotage]]
+name = "a drag let go outside a dialog is dropped"
+file = "src/runtime/input_router.cpp"
+find = "\t\t\t\tif (drag_active()) {\n\t\t\t\t\tif (m.motion) drag_move_to(nullptr"
+into = "\t\t\t\tif (false) {\n\t\t\t\t\tif (m.motion) drag_move_to(nullptr"
+count = 1
+check = "a drag begun in a modal dialog and let go outside it is over"
+
+[[sabotage]]
+name = "a press let go outside a dialog is dropped"
+file = "src/runtime/input_router.cpp"
+find = "\t\t\t\tif (!grab_ || grab_->window() != modal\n\t\t\t\t    || !(m.motion || m.release)) {"
+into = "\t\t\t\tif (true) {"
+count = 1
+check = "and a button pressed in one and let go outside comes up again, unclicked"
