@@ -67,9 +67,18 @@ struct Live {
 	QPointer<QWidget> over;          // the widget the pointer is inside now
 	bool over_accepts = false;       // and whether it took the last event
 	QEventLoop *loop = nullptr;
+	// Dropped or given up, and only its handlers are still running. The
+	// pointer is nobody's then: a drop that asks "Move here, Copy here" does
+	// it from a menu inside dropEvent(), and the menu's clicks went on being
+	// moves of the drag, so that it could be answered by the keys alone.
+	bool finished = false;
 };
 
 Live *g_live = nullptr;
+
+// Whether this drag is still going on, after something that ran a handler of
+// the application's. Compared before it is read: a handler may run a loop.
+bool underway(const Live *live) { return g_live == live && !live->finished; }
 
 // The widget a drop should be offered to: the deepest one under the pointer
 // that accepts drops. Qt walks up from the child on the desktop too -- a
@@ -117,11 +126,12 @@ QPoint between_rows(const QWidget *target, const QPoint &p) {
 
 } // namespace
 
-bool drag_active() { return g_live != nullptr; }
+bool drag_active() { return g_live && !g_live->finished; }
 
 void drag_move_to(QWidget *under, const QPoint &local, const QPoint &screen)
 {
-	if (!g_live) return;
+	if (!drag_active()) return;
+	Live *const live = g_live;
 	// THE QDrag DIED WHILE THE DRAG WAS UP, which is a state this function
 	// can be entered in: the previous move ran the application's
 	// dragMoveEvent, and that handler is allowed to destroy the widget the
@@ -133,7 +143,10 @@ void drag_move_to(QWidget *under, const QPoint &local, const QPoint &screen)
 	// records: a bare return would leave the nested loop in exec_drag() with
 	// nothing to quit it.
 	if (!g_live->drag) { drag_cancel(); return; }
-	QWidget *const target = drop_target(under);
+	// Weakly, and the place in it worked out now: every handler below may
+	// delete either widget.
+	const QPointer<QWidget> target = drop_target(under);
+	const QPoint at = target ? under->mapTo(target.data(), local) : QPoint();
 	Q_UNUSED(screen);
 
 	// Left one widget for another: the old one is told the drag has gone
@@ -142,9 +155,14 @@ void drag_move_to(QWidget *under, const QPoint &local, const QPoint &screen)
 	// the other way round leaves two widgets both looking like the drop
 	// site.
 	if (target != g_live->over) {
-		if (g_live->over) {
+		if (const QPointer<QWidget> left = live->over) {
+			live->over = nullptr;
 			QDragLeaveEvent leave;
-			QApplication::sendEvent(g_live->over, &leave);
+			QApplication::sendEvent(left, &leave);
+			// Which may have ended the drag, or deleted the QDrag and the
+			// payload the next event would carry.
+			if (!underway(live)) return;
+			if (!live->drag) { drag_cancel(); return; }
 		}
 		g_live->over = target;
 		g_live->over_accepts = false;
@@ -169,10 +187,11 @@ void drag_move_to(QWidget *under, const QPoint &local, const QPoint &screen)
 			// SEGFAULTS on Qt 5, walking off the end of a parent chain
 			// that never contains `under`. So the bug was a wrong drag
 			// coordinate on one arm and a crash on the other. 8.629.
-			const QPoint p = between_rows(target, under->mapTo(target, local));
+			const QPoint p = between_rows(target, at);
 			QDragEnterEvent enter(p, g_live->supported, g_live->mime,
 			                      Qt::LeftButton, Qt::NoModifier);
 			QApplication::sendEvent(target, &enter);
+			if (!underway(live)) return;
 			g_live->over_accepts = enter.isAccepted();
 			if (g_live->over_accepts) g_live->preferred = enter.dropAction();
 		}
@@ -181,7 +200,7 @@ void drag_move_to(QWidget *under, const QPoint &local, const QPoint &screen)
 
 	if (!target) return;
 	// The same inversion as above, and the same fix: see there. 8.629.
-	const QPoint p = between_rows(target, under->mapTo(target, local));
+	const QPoint p = between_rows(target, at);
 	QDragMoveEvent move(p, g_live->supported, g_live->mime,
 	                    Qt::LeftButton, Qt::NoModifier);
 	// Accepted already where the last event was, as Qt sends it: "handling
@@ -193,6 +212,7 @@ void drag_move_to(QWidget *under, const QPoint &local, const QPoint &screen)
 		move.accept();
 	}
 	QApplication::sendEvent(target, &move);
+	if (!underway(live)) return;
 	g_live->over_accepts = move.isAccepted();
 	if (g_live->over_accepts) g_live->preferred = move.dropAction();
 }
@@ -201,7 +221,12 @@ QObject *drag_source() { return g_live && g_live->drag ? g_live->drag->source() 
 
 void drag_drop_at(QWidget *under, const QPoint &local, const QPoint &screen)
 {
-	if (!g_live) return;
+	if (!drag_active()) return;
+	Live *const live = g_live;
+	// Where in the target, before the move: its handler may delete the child
+	// the pointer is on, as one that lays its contents out again does.
+	const QWidget *const aim = drop_target(under);
+	const QPoint at = aim ? under->mapTo(aim, local) : QPoint();
 	// The move first, so a target that has never seen this position decides
 	// on it before being asked to take a drop there. Without it a drop
 	// straight after a press -- a click that never moved -- reaches a widget
@@ -215,20 +240,23 @@ void drag_drop_at(QWidget *under, const QPoint &local, const QPoint &screen)
 	// function cannot see that: it has already run. This is the one that
 	// keeps the QDropEvent below from carrying a QMimeData the QDrag freed
 	// on its way out. See drag_move_to(), and `drag` in Live.
-	if (!g_live->drag) { drag_cancel(); return; }
+	if (!underway(live)) return;
+	if (!live->drag) { drag_cancel(); return; }
 
-	QWidget *const target = g_live->over;
-	if (target && g_live->over_accepts) {
+	const QPointer<QWidget> target = live->over;
+	live->over = nullptr;
+	live->finished = true;
+	if (target && live->over_accepts) {
 		// The third site of the inversion above, in the DROP rather than the
 		// move -- so a drop on a child of the drop area carried the wrong
 		// point on Qt 6 and crashed on Qt 5 exactly as a move did. 8.629.
-		QDropEvent drop(QPointF(between_rows(target, under->mapTo(target, local))),
-		                g_live->supported, g_live->mime,
+		QDropEvent drop(QPointF(between_rows(target, at)),
+		                live->supported, live->mime,
 		                Qt::LeftButton, Qt::NoModifier);
-		drop.setDropAction(g_live->preferred);
+		drop.setDropAction(live->preferred);
 		QApplication::sendEvent(target, &drop);
-		g_live->result = drop.isAccepted() ? drop.dropAction()
-		                                   : Qt::IgnoreAction;
+		live->result = drop.isAccepted() ? drop.dropAction()
+		                                 : Qt::IgnoreAction;
 	} else {
 		// Released over nothing that wants it. The target still hears a
 		// leave, because it heard an enter.
@@ -245,22 +273,23 @@ void drag_drop_at(QWidget *under, const QPoint &local, const QPoint &screen)
 			QDragLeaveEvent leave;
 			QApplication::sendEvent(target, &leave);
 		}
-		g_live->result = Qt::IgnoreAction;
+		live->result = Qt::IgnoreAction;
 	}
-	g_live->over = nullptr;
-	if (g_live->loop) g_live->loop->quit();
+	if (live->loop) live->loop->quit();
 }
 
 void drag_cancel()
 {
-	if (!g_live) return;
-	if (g_live->over) {
+	if (!drag_active()) return;
+	Live *const live = g_live;
+	live->finished = true;
+	live->result = Qt::IgnoreAction;
+	if (const QPointer<QWidget> left = live->over) {
+		live->over = nullptr;
 		QDragLeaveEvent leave;
-		QApplication::sendEvent(g_live->over, &leave);
-		g_live->over = nullptr;
+		QApplication::sendEvent(left, &leave);
 	}
-	g_live->result = Qt::IgnoreAction;
-	if (g_live->loop) g_live->loop->quit();
+	if (live->loop) live->loop->quit();
 }
 
 Qt::DropAction exec_drag(QDrag *drag, Qt::DropActions supported,
@@ -271,7 +300,10 @@ Qt::DropAction exec_drag(QDrag *drag, Qt::DropActions supported,
 	// and answering it with a nested event loop would be worse than
 	// refusing. The QDrag is still consumed, so a caller's ownership rule is
 	// the same either way.
-	if (g_live) { drag->deleteLater(); return Qt::IgnoreAction; }
+	// One that is only finishing is not running: a dialog opened by a drop may
+	// have a drag of its own.
+	if (drag_active()) { drag->deleteLater(); return Qt::IgnoreAction; }
+	Live *const outer = g_live;
 
 	Live live;
 	live.drag = drag;
@@ -291,7 +323,7 @@ Qt::DropAction exec_drag(QDrag *drag, Qt::DropActions supported,
 	// running and its moves reach drag_move_to() above.
 	loop.exec();
 
-	g_live = nullptr;
+	g_live = outer;
 	// QDrag::exec() deletes the QDrag, and the header says so, so a caller
 	// porting from it must not be left holding one -- but only if it is
 	// still there to delete. The loop above ran the application, and the

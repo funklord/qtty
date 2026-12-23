@@ -250,7 +250,7 @@ check = "a drag reaches the widget under the pointer"
 [[sabotage]]
 name = "a drop is offered to a widget that refused the drag"
 file = "src/runtime/drag.cpp"
-find = "\tif (target && g_live->over_accepts) {"
+find = "\tif (target && live->over_accepts) {"
 into = "\tif (target && false) {"
 count = 1
 check = "and the drop carries the payload"
@@ -738,16 +738,16 @@ check = "the three numbers nobody ever assigned invent no key"
 [[sabotage]]
 name = "a drag crossing to another widget never tells the one it left"
 file = "src/runtime/drag.cpp"
-find = "\t\tif (g_live->over) {\n\t\t\tQDragLeaveEvent leave;\n\t\t\tQApplication::sendEvent(g_live->over, &leave);\n\t\t}\n\t\tg_live->over = target;"
-into = "\t\tg_live->over = target;"
+find = "\t\t\tQApplication::sendEvent(left, &leave);\n\t\t\t// Which"
+into = "\t\t\t// Which"
 count = 1
 check = "a drag crossing from one widget to another tells the one it left"
 
 [[sabotage]]
 name = "a target that refused a drop never hears the leave"
 file = "src/runtime/drag.cpp"
-find = "\t\tif (target) {\n\t\t\tQDragLeaveEvent leave;\n\t\t\tQApplication::sendEvent(target, &leave);\n\t\t}\n\t\tg_live->result = Qt::IgnoreAction;"
-into = "\t\tg_live->result = Qt::IgnoreAction;"
+find = "\t\t\tQApplication::sendEvent(target, &leave);\n"
+into = ""
 count = 1
 check = "and it still hears the leave, because it heard the enter"
 
@@ -3834,8 +3834,8 @@ expect = "crash"
 # already deleted. 8.247.
 name = "a drag goes on after a move handler destroyed the QDrag"
 file = "src/runtime/drag.cpp"
-find = "\tif (!g_live->drag) { drag_cancel(); return; }\n\tQWidget *const target = drop_target(under);"
-into = "\tQWidget *const target = drop_target(under);"
+find = "\tif (!g_live->drag) { drag_cancel(); return; }\n\t// Weakly"
+into = "\t// Weakly"
 count = 1
 check = "a drag whose source is destroyed while the loop is still running"
 
@@ -3845,8 +3845,8 @@ check = "a drag whose source is destroyed while the loop is still running"
 # before a drop can free the payload that drop carries. 8.247.
 name = "the drop is sent without asking again whether the QDrag lived"
 file = "src/runtime/drag.cpp"
-find = "\tif (!g_live->drag) { drag_cancel(); return; }\n\n\tQWidget *const target = g_live->over;"
-into = "\tQWidget *const target = g_live->over;"
+find = "\tif (!live->drag) { drag_cancel(); return; }\n\n\tconst QPointer"
+into = "\tconst QPointer"
 count = 1
 check = "a source closed by the last move before the button came up"
 
@@ -7339,8 +7339,8 @@ check = "and the colour run is not broken across its continuation"
 # leaves two widgets both looking like the drop site.
 name = "the absence of a target sends no leave"
 file = "src/runtime/drag.cpp"
-find = "\t\tif (g_live->over) {\n\t\t\tQDragLeaveEvent leave;\n\t\t\tQApplication::sendEvent(g_live->over, &leave);\n\t\t}"
-into = "\t\tif (false) {\n\t\t\tQDragLeaveEvent leave;\n\t\t\tQApplication::sendEvent(g_live->over, &leave);\n\t\t}"
+find = "\t\tif (const QPointer<QWidget> left = live->over) {\n\t\t\tlive->over = nullptr;\n\t\t\tQDragLeaveEvent"
+into = "\t\tif (const QPointer<QWidget> left = target ? live->over : nullptr) {\n\t\t\tlive->over = nullptr;\n\t\t\tQDragLeaveEvent"
 count = 1
 check = "background drops nothing, and the area is told it was"
 
@@ -8365,8 +8365,8 @@ check = "a format character takes no column and a letter, a wide cluster and a m
 # 8.534.
 name = "a refused drag is not consumed"
 file = "src/runtime/drag.cpp"
-find = "\tif (g_live) { drag->deleteLater(); return Qt::IgnoreAction; }"
-into = "\tif (g_live) { return Qt::IgnoreAction; }"
+find = "\tif (drag_active()) { drag->deleteLater(); return Qt::IgnoreAction; }"
+into = "\tif (drag_active()) { return Qt::IgnoreAction; }"
 count = 1
 check = "and the QDrag it was handed is consumed anyway, so a caller's ownership rule is the same whether it was refused or run"
 
@@ -11645,7 +11645,7 @@ check = "and what the application placed by hand is in the cells"
 [[sabotage]]
 name = "a drag does not say whose it is"
 file = "include/qtty/qdrag_exec.h"
-find = "\tif (Qtty::drag_active()) return Qtty::drag_source();\n"
+find = "\tif (QObject *const from = Qtty::drag_source()) return from;\n"
 into = ""
 count = 1
 check = "a list reorders by its own drag on a terminal"
@@ -12342,3 +12342,19 @@ find = "\t\tif (!Qtty::terminal_focused()) Qtty::bell();\n"
 into = "\t\tQtty::bell();\n"
 count = 1
 check = "and QApplication::alert(), while the terminal is not the one"
+
+[[sabotage]]
+name = "a drop's handler leaves the drag the mouse's"
+file = "src/runtime/drag.cpp"
+find = "\tlive->finished = true;\n\tif (target && live->over_accepts) {"
+into = "\tif (target && live->over_accepts) {"
+count = 1
+check = "a menu opened by a drop is answered with the mouse, and the drag returns what was chosen"
+
+[[sabotage]]
+name = "a drag ended by a leave goes on"
+file = "src/runtime/drag.cpp"
+find = "\t\t\tif (!underway(live)) return;\n\t\t\tif (!live->drag) { drag_cancel(); return; }\n"
+into = ""
+count = 1
+check = "a drag ended by the widget it leaves enters no other"

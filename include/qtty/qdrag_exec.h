@@ -42,7 +42,8 @@ Qt::DropAction QDrag::exec(Qt::DropActions supported) {
 // Whose drag it is, which is how a view knows a move inside itself and most
 // drop handlers a move from a copy.
 QObject *QDropEvent::source() const {
-	if (Qtty::drag_active()) return Qtty::drag_source();
+	// Not drag_active(), which a drag is no more while its drop is handled.
+	if (QObject *const from = Qtty::drag_source()) return from;
 	using Source = QObject *(*)(const QDropEvent *);
 	static const Source qt = reinterpret_cast<Source>(
 	    dlsym(RTLD_NEXT, "_ZNK10QDropEvent6sourceEv"));

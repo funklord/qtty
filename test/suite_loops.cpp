@@ -1512,6 +1512,149 @@ int suite_loops() {
 		      " after it");
 	}
 
+	// ---- a drop that asks what to do -------------------------------------
+	//
+	// "Move here, Copy here": a file manager opens a menu inside dropEvent().
+	// The drag was still up while it was open, so the mouse was the drag's and
+	// a click on the menu did nothing.
+	{
+		struct Asks : QWidget {
+			QMenu menu;
+			QAction *copy = menu.addAction(QStringLiteral("Copy here"));
+			QAction *move = menu.addAction(QStringLiteral("Move here"));
+			QAction *chosen = nullptr;
+			using QWidget::QWidget;
+			void dragEnterEvent(QDragEnterEvent *e) override {
+				e->acceptProposedAction();
+			}
+			void dropEvent(QDropEvent *e) override {
+				chosen = menu.exec(mapToGlobal(QPoint(0, 0)));
+				e->setDropAction(chosen == move ? Qt::MoveAction
+				                                : Qt::IgnoreAction);
+				e->setAccepted(chosen != nullptr);
+			}
+		};
+		Asks t;
+		t.setAttribute(Qt::WA_DontShowOnScreen);
+		t.setAcceptDrops(true);
+		t.resize(GridMetrics::cells(20, 8));
+		t.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&t);
+		int turns = 0;
+		QTimer user;
+		user.setInterval(5);
+		QObject::connect(&user, &QTimer::timeout, qApp, [&] {
+			if (!t.menu.isVisible()) return;
+			if (++turns > 1) {                  // nothing took the click
+				user.stop();
+				t.menu.close();
+				return;
+			}
+			const QPoint at = t.menu.pos()
+			    + t.menu.actionGeometry(t.move).center();
+			const QPoint cell(at.x() / GridMetrics::cw(),
+			                  at.y() / GridMetrics::ch());
+			r.on_mouse({cell, 1, true, false, false, 0});
+			r.on_mouse({cell, 1, false, true, false, 0});
+		});
+		auto *drag = new QDrag(&t);
+		auto *mime = new QMimeData;
+		mime->setText(QStringLiteral("file"));
+		drag->setMimeData(mime);
+		QTimer::singleShot(0, [&] {
+			user.start();
+			r.on_mouse({QPoint(4, 1), 1, false, false, true, 0});
+			r.on_mouse({QPoint(4, 1), 1, false, true, false, 0});
+		});
+		const Qt::DropAction did = Qtty::exec_drag(drag,
+		                                           Qt::CopyAction | Qt::MoveAction);
+		user.stop();
+		QCoreApplication::processEvents();
+		CHECK(t.chosen == t.move && did == Qt::MoveAction,
+		      "a menu opened by a drop is answered with the mouse, and the drag"
+		      " returns what was chosen");
+	}
+
+	// ---- a handler that takes away what the drag is about ----------------
+	//
+	// The one the drag leaves runs first, and may end the drag or delete the
+	// widget it is about to enter; the one it is dropped on may rebuild its
+	// contents, the child under the pointer with them.
+	{
+		struct Area : QWidget {
+			int enters = 0, drops = 0;
+			QPoint at;
+			std::function<void()> left, moved;
+			using QWidget::QWidget;
+			void dragEnterEvent(QDragEnterEvent *e) override {
+				++enters;
+				e->acceptProposedAction();
+			}
+			void dragLeaveEvent(QDragLeaveEvent *) override { if (left) left(); }
+			void dragMoveEvent(QDragMoveEvent *e) override {
+				e->acceptProposedAction();
+				if (moved) moved();
+			}
+			void dropEvent(QDropEvent *e) override {
+				++drops;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+				at = e->position().toPoint();
+#else
+				at = e->pos();
+#endif
+				e->acceptProposedAction();
+			}
+		};
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		QWidget h;
+		h.setAttribute(Qt::WA_DontShowOnScreen);
+		h.resize(GridMetrics::cells(30, 4));
+		auto *a = new Area(&h);
+		QPointer<Area> b = new Area(&h);
+		a->setGeometry(0, 0, 10 * cw, 4 * ch);
+		b->setGeometry(10 * cw, 0, 10 * cw, 4 * ch);
+		a->setAcceptDrops(true);
+		b->setAcceptDrops(true);
+		h.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&h);
+		QPointer<QDrag> drag;
+		const auto dragged = [&](const QVector<QPoint> &by) {
+			drag = new QDrag(&h);
+			auto *mime = new QMimeData;
+			mime->setText(QStringLiteral("item"));
+			drag->setMimeData(mime);
+			QTimer::singleShot(0, [&] {
+				for (const QPoint &p : by)
+					r.on_mouse({p, 1, false, false, true, 0});
+				r.on_mouse({by.last(), 1, false, true, false, 0});
+			});
+			const Qt::DropAction did = Qtty::exec_drag(drag, Qt::CopyAction);
+			QCoreApplication::processEvents();
+			return did;
+		};
+		a->left = [&] { delete drag.data(); };
+		const Qt::DropAction ended = dragged({QPoint(2, 1), QPoint(12, 1)});
+		CHECK(ended == Qt::IgnoreAction && b->enters == 0,
+		      "a drag ended by the widget it leaves enters no other");
+		a->left = nullptr;
+		auto *label = new QLabel(QStringLiteral("drop here"), b);
+		label->setGeometry(2 * cw, ch, 6 * cw, ch);
+		label->show();
+		b->moved = [&] { delete label; label = nullptr; };
+		const Qt::DropAction rebuilt = dragged({QPoint(14, 1)});
+		CHECK(rebuilt == Qt::CopyAction && b->drops == 1
+		      && b->at.x() / cw == 4 && b->at.y() / ch == 1,
+		      "and one dropped on a child that its parent removes as it comes"
+		      " is dropped where the pointer is");
+		a->left = [&] { delete b.data(); };
+		const Qt::DropAction gone = dragged({QPoint(2, 1), QPoint(12, 1)});
+		CHECK(gone == Qt::IgnoreAction && !b && !Qtty::drag_active(),
+		      "and one whose next widget is deleted by the last is dropped on"
+		      " nothing");
+	}
+
 	// ---- a dialog run before there is a window, or after ----------------
 	//
 	// What an ordinary main() does when its settings cannot be read. Its loop
