@@ -876,6 +876,78 @@ int suite_runtime() {
 		      "which is what an application asking with exec() depends on");
 	}
 
+	// ---- a window opened later, the first hidden, as after a login ----
+	{
+		QVector<QPointer<QWidget>> left;
+		for (QWidget *w : QApplication::topLevelWidgets())
+			if (w->isVisible()) { left.append(w); w->hide(); }
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		NullBackend backend(QSize(40, 12));
+		QWidget login;
+		auto *wrong = new QPushButton(QStringLiteral("Log in"), &login);
+		wrong->setGeometry(0, 0, cw * 20, ch * 4);
+		QWidget main;
+		auto *right = new QPushButton(QStringLiteral("Open"), &main);
+		right->setGeometry(0, ch * 2, cw * 20, ch);
+		auto *field = new QLineEdit(&main);
+		field->setGeometry(0, ch * 4, cw * 20, ch);
+		auto *view = new QTextEdit(QStringLiteral("film"), &main);
+		view->setGeometry(0, ch * 6, cw * 20, ch * 4);
+		int pressed = 0, elsewhere = 0, step = 0;
+		QObject::connect(right, &QPushButton::clicked, [&] { ++pressed; });
+		QObject::connect(wrong, &QPushButton::clicked, [&] { ++elsewhere; });
+		QWidget *after_hide = nullptr;
+		QString whole, back;
+		QTimer steps;
+		steps.setInterval(20);
+		QObject::connect(&steps, &QTimer::timeout, [&] {
+			if (QThread::currentThread()->loopLevel() < 1) return;
+			// Drawn now, whatever the machine's load, so that a step sees
+			// what the one before it did.
+			Qtty::redraw();
+			Qtty::redraw();
+			MouseEvent m;
+			switch (step++) {
+			case 0: main.show(); login.hide(); break;
+			case 1:
+				m.cell = QPoint(3, 2); m.button = 1; m.press = true;
+				backend.sink()->on_mouse(m);
+				m.press = false; m.release = true;
+				backend.sink()->on_mouse(m);
+				break;
+			case 2: field->setFocus(); break;
+			case 3: field->hide(); break;
+			case 4: after_hide = main.focusWidget(); break;
+			case 5: view->setWindowFlags(Qt::Window); view->showFullScreen(); break;
+			case 6: whole = backend.last_frame();
+				view->setWindowFlags(Qt::Widget);
+				view->setGeometry(0, ch * 6, cw * 20, ch * 4);
+				view->showNormal();
+				break;
+			case 7: back = backend.last_frame(); QCoreApplication::exit(0); break;
+			default: break;
+			}
+		});
+		steps.start();
+		exec(*qApp, login, backend);
+		steps.stop();
+		for (const QPointer<QWidget> &w : left) if (w) w->show();
+		printf("info: the press reached the window shown %d time(s) and the"
+		       " hidden one %d\n", pressed, elsewhere);
+		CHECK(pressed == 1 && elsewhere == 0,
+		      "a press in a window opened later reaches it, and not what the"
+		      " first has at that place");
+		CHECK(after_hide && after_hide->isVisible(),
+		      "and has its focus put right when the widget with it goes");
+		CHECK(whole.contains(QStringLiteral("film"))
+		      && !whole.contains(QStringLiteral("<Open>")),
+		      "and a window it opens comes to the front, the first one being"
+		      " hidden");
+		CHECK(back.contains(QStringLiteral("<Open>")),
+		      "a view that filled the screen gives it back once it is a child"
+		      " again");
+	}
+
 	// ---- leaving asks every window, not the one exec() was given ----
 	{
 		struct Asks : QWidget {

@@ -394,6 +394,18 @@ static bool modal_blocks(const QWidget *modal, const QWidget *w) {
 	return false;
 }
 
+// Whether a widget is this router's to answer for: in the window it was made
+// with or in the one now shown, or in a dialog of either. parentWidget() and
+// not isAncestorOf(), which stops at a window's edge. With the first alone, a
+// program whose main window is the second it opened, a login having come
+// before it, had no repair of its focus and no grab.
+static bool belongs_to(const QWidget *w, const QWidget *first,
+                       const QWidget *shown) {
+	for (; w; w = w->parentWidget())
+		if (w == first || w == shown) return true;
+	return false;
+}
+
 QWidget *InputRouter::input_scope() const {
 	QWidget *const mine = cur_ ? cur_.data() : win_.data();
 	// WHICH MODAL BLOCKS THIS WINDOW, rather than whether one exists.
@@ -533,10 +545,8 @@ QWidget *InputRouter::key_target() const {
 	// a menu opened by a program that had grabbed the keyboard still
 	// answers its own arrows. And only for a grabber inside this router's
 	// window, the same ownership rule the focus repairs follow.
-	if (QWidget *g = QWidget::keyboardGrabber()) {
-		for (QWidget *p = g; p; p = p->parentWidget())
-			if (p == win_) return g;
-	}
+	if (QWidget *g = QWidget::keyboardGrabber())
+		if (belongs_to(g, win_, cur_)) return g;
 	QWidget *scope = input_scope();
 	// No window, no target. A router whose window has been destroyed is
 	// answering for nothing, and saying so is the only honest answer -- the
@@ -685,12 +695,7 @@ bool InputRouter::eventFilter(QObject *o, QEvent *e) {
 			// so the fault would have waited for the first program that
 			// opened a second window.
 			//
-			// The walk uses parentWidget() rather than isAncestorOf(),
-			// which stops at a window boundary: a dialog is a window
-			// and is still this router's to answer for.
-			bool mine = false;
-			for (QWidget *p = w; p && !mine; p = p->parentWidget())
-				mine = p == win_;
+			const bool mine = belongs_to(w, win_, cur_);
 			if (mine && had && (had == w || w->isAncestorOf(had))) {
 				// The nearest focusable ANCESTOR, captured NOW while the
 				// chain is still whole -- for an item view's editor that
@@ -794,10 +799,7 @@ bool InputRouter::eventFilter(QObject *o, QEvent *e) {
 					// paging key answered by a widget that should not
 					// have had focus, and PageUp scrolled three rows
 					// where the arrow fallback gives five.
-					bool mine = false;
-					for (QWidget *p = w; p && !mine; p = p->parentWidget())
-						mine = p == win_;
-					if (!mine) return false;
+					if (!belongs_to(w, win_, cur_)) return false;
 					QPointer<QWidget> layer = w;
 					QMetaObject::invokeMethod(this, [this, layer] {
 						if (!layer || !layer->isVisible()) return;
@@ -3956,7 +3958,11 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 			}
 			top = modal;
 		} else {
-			top = win_.data();
+			// THE WINDOW THAT IS SHOWN, as the keys have it from
+			// input_scope(). It was the one this router was made with, so
+			// a press on a button of any other window went to whatever the
+			// first had at that place, seen or not, and hidden or not.
+			top = cur_ ? cur_.data() : win_.data();
 		}
 	}
 	// The ROOT is drawn at -scroll cells when the terminal is too small for
@@ -4045,8 +4051,7 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 	// keyboard grab and the focus repairs follow.
 	if (!m.wheel && !m.wheel_x) {
 		if (QWidget *g = QWidget::mouseGrabber())
-			for (QWidget *p = g; p; p = p->parentWidget())
-				if (p == win_) { target = g; break; }
+			if (belongs_to(g, win_, cur_)) target = g;
 	}
 
 	// From `screen`, not from `px`. The first version of the scroll fix

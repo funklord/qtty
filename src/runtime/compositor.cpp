@@ -160,7 +160,9 @@ bool is_compositable(const QWidget *w) {
 // strip members: every graphics fixture grew a strip row, which moved the
 // damage under three checks that have nothing to do with windows.
 bool strip_member(const QWidget *w) {
-	if (!is_compositable(w)) return false;
+	// Nor what was a window and is a child again: a video view made one for as
+	// long as it filled the screen kept the terminal after it had gone back.
+	if (!w->isWindow() || !is_compositable(w)) return false;
 	if (InputRouter::is_popup_layer(w)) return false;
 	if (w->windowFlags().testFlag(Qt::WindowTransparentForInput)) return false;
 	return !w->isModal();
@@ -878,7 +880,10 @@ QWidget *asked_for(const QVector<QWidget *> &tabs, QWidget *root, bool held)
 		    && !w->testAttribute(Qt::WA_ShowWithoutActivating);
 	};
 	QWidget *pick = nullptr;
-	if (g_had.contains(root))
+	// The first window may have been a login, hidden since.
+	const bool begun = g_had.contains(root)
+	    || (root && !root->isVisible() && g_current && g_had.contains(g_current));
+	if (begun)
 		for (QWidget *w : tabs)
 			if (!g_had.contains(w) && leads(w)) pick = w;
 	// Only one that was open already: Qt restacks a palette as it opens.
