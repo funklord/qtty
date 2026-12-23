@@ -3834,6 +3834,35 @@ static int text_x_for_cell(QWidget *target, const QPoint &pos) {
 	return pos.x();
 }
 
+// THE FOCUS A PRESS GIVES, by QApplication's own rule: the widget pressed, or
+// the nearest one around it, that takes the focus this way, and nobody where
+// the first of them to have it already is met on the way. Qt applies it to
+// events that came from a platform and to no other, so here a press on a field
+// reached the field and what was typed next went where the focus had been.
+void InputRouter::give_focus(QWidget *target, const QPoint &pos, Qt::FocusPolicy how) {
+	const auto end_of = [](QWidget *w) {
+		while (w->focusProxy()) w = w->focusProxy();
+		return w;
+	};
+	QPoint at = pos;
+	for (QWidget *w = target; w; w = w->parentWidget()) {
+		QWidget *const end = end_of(w);
+		if (w->isEnabled() && w->rect().contains(at)
+		    && (w->focusPolicy() & how) == how && (end->focusPolicy() & how) == how) {
+			if (w->window()->focusWidget() == end) return;
+			qCDebug(lc_input, "%s gives the focus to a %s \"%s\"",
+			        how == Qt::ClickFocus ? "a press" : "the wheel",
+			        end->metaObject()->className(), qUtf8Printable(end->objectName()));
+			w->setFocus(Qt::MouseFocusReason);
+			if (QWidget *const scope = input_scope())
+				set_focus_widget(scope->focusWidget(), Qt::MouseFocusReason);
+			return;
+		}
+		if (w->isWindow() || w->window()->focusWidget() == end) return;
+		at += w->pos();
+	}
+}
+
 void InputRouter::on_mouse(const MouseEvent &m) {
 	if (!input_scope()) return;                 // see on_key(), above
 	const QPoint px(m.cell.x() * GridMetrics::cw() + GridMetrics::cw() / 2,
@@ -4156,7 +4185,9 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 		for (QWidget *w = target; w; w = w->parentWidget())
 			if (auto *sa = qobject_cast<QAbstractScrollArea *>(w))
 				snap_scroll_steps(sa);
-		for (QWidget *w = target; w; w = w->parentWidget()) {
+		const QPointer<QWidget> alive(target);
+		give_focus(target, target->mapFromGlobal(screen), Qt::WheelFocus);
+		for (QWidget *w = alive.data(); w; w = w->parentWidget()) {
 			// From `screen`, for the same reason `pos` above is. The comment
 			// there says "two derivations of one position, and only one of
 			// them was fixed" -- this was a THIRD, and it was still reading
@@ -4256,6 +4287,9 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 		}
 		if (alive && m.press) {
 			prime_menu_motion(target, screen, mods);
+			give_focus(target, pos, Qt::ClickFocus);
+		}
+		if (m.press && alive) {
 			grab_ = target;
 			// A second press on the same cell with the same button, inside
 			// the interval Qt itself publishes, is a double click -- and it

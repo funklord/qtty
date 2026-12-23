@@ -667,6 +667,7 @@ private:
 	QPointer<QWidget> grab_;
 	void forget_mouse_state();
 	friend void forget_mouse_state();
+	void give_focus(QWidget *target, const QPoint &pos, Qt::FocusPolicy how);
 	friend class Compositor;                    // input_scope(), for the focus
 	// The widget the pointer is over, so that Enter and Leave can be sent
 	// when it changes. The platform layer normally does this -- the same

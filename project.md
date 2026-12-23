@@ -65689,3 +65689,18 @@ the program's own:
   names. The sheets are taken off, qtty's style put under it, and laid on again.
 - **A dialog shown before `exec()` got a second `showEvent()`**, by which
   lxqt-sudo counts its attempts.
+
+### 8.872 A press gives the focus (2026-12-23)
+
+A press on a field reached the field and what was typed next went where the
+focus had been before. Always, in every program: `QApplication::notify()` moves
+the focus for events a platform sent and for no other, and everything the router
+sends is sent by the program. No check pressed one field and typed in another,
+and no walk of a program by keys could meet it. Found in keditbookmarks, where
+nothing could be typed at all with the mouse in use.
+
+`give_focus()` is Qt's rule for `Qt::ClickFocus` and `Qt::WheelFocus`, walked as
+`giveFocusAccordingToFocusPolicy()` walks it: the nearest widget around the
+place that takes the focus that way, its focus proxy asked as well, and nobody
+once the widget that has it is met. The field left hears of it, so
+`editingFinished()` follows a press elsewhere as it follows Tab.

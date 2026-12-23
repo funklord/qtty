@@ -12672,3 +12672,27 @@ find = "\t\tif (told) return;\n\t\tQVector<QPair<QWidget *, QString>> sheets;"
 into = "\t\treturn;\n\t\tQVector<QPair<QWidget *, QString>> sheets;"
 count = 1
 check = "nor does a style sheet over it bring the desktop's back, in its headings or it"
+
+[[sabotage]]
+name = "a press leaves the focus where it was"
+file = "src/runtime/input_router.cpp"
+find = "\t\t\tgive_focus(target, pos, Qt::ClickFocus);\n"
+into = ""
+count = 1
+check = "a press gives a field, a list and a button the focus"
+
+[[sabotage]]
+name = "a press gives the focus to whatever it is on"
+file = "src/runtime/input_router.cpp"
+find = "\t\t    && (w->focusPolicy() & how) == how && (end->focusPolicy() & how) == how) {"
+into = "\t\t    && w->focusPolicy() != Qt::NoFocus) {"
+count = 1
+check = "and leaves it where it was on a label, a control for the keys alone and one that is off"
+
+[[sabotage]]
+name = "the wheel gives no focus"
+file = "src/runtime/input_router.cpp"
+find = "\t\tgive_focus(target, target->mapFromGlobal(screen), Qt::WheelFocus);\n"
+into = ""
+count = 1
+check = "and the wheel gives it to what takes it from a wheel"

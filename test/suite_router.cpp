@@ -17683,5 +17683,75 @@ int suite_router() {
 		if (!was.isNull()) qputenv("QTTY_ESCAPE", was);
 	}
 
+	// ---- a press gives the focus, as Qt has it for a platform's own ----
+	{
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(GridMetrics::cells(40, 16));
+		const auto put = [&win](QWidget *w, int row, int rows) {
+			w->setParent(&win);
+			w->setGeometry(QRect(QPoint(0, row * GridMetrics::ch()),
+			                     GridMetrics::cells(20, rows)));
+			return w;
+		};
+		auto *const field = new QLineEdit;
+		put(field, 0, 1);
+		auto *const list = new QListWidget;
+		list->addItem(QStringLiteral("row"));
+		auto *const tabbed = new QPushButton(QStringLiteral("keys only"));
+		tabbed->setFocusPolicy(Qt::TabFocus);
+		auto *const off = new QLineEdit;
+		off->setEnabled(false);
+		const QList<QWidget *> takes = {
+			put(new QLineEdit, 1, 1), put(new QTextEdit, 2, 3), put(list, 5, 3),
+			put(new QPushButton(QStringLiteral("b")), 8, 1), put(new QSpinBox, 9, 1),
+		};
+		const QList<QWidget *> leaves = {
+			put(new QLabel(QStringLiteral("words")), 10, 1), put(tabbed, 11, 1),
+			put(off, 12, 1),
+		};
+		win.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&win);
+		const auto click = [&](QWidget *w, int wheel) {
+			field->setFocus();
+			set_focus_widget(field);
+			MouseEvent m;
+			m.cell = QPoint(3, w->y() / GridMetrics::ch());
+			if (wheel) { m.wheel = wheel; r.on_mouse(m); return win.focusWidget(); }
+			m.button = 1;
+			m.press = true;
+			r.on_mouse(m);
+			m.press = false;
+			m.release = true;
+			r.on_mouse(m);
+			return win.focusWidget();
+		};
+		int took = 0, left = 0;
+		for (QWidget *w : takes) {
+			const bool moved = click(w, 0) == w && Qtty::focusWidget() == w;
+			took += moved;
+			if (!moved) printf("info: a press on a %s gave it no focus\n",
+			                   w->metaObject()->className());
+		}
+		for (QWidget *w : leaves) left += click(w, 0) == field;
+		CHECK(took == int(takes.size()),
+		      "a press gives a field, a list and a button the focus");
+		CHECK(left == int(leaves.size()),
+		      "and leaves it where it was on a label, a control for the keys"
+		      " alone and one that is off");
+		int finished = 0;
+		QObject::connect(field, &QLineEdit::editingFinished, [&] { ++finished; });
+		auto *const other = qobject_cast<QLineEdit *>(takes.first());
+		click(other, 0);
+		r.on_key(KeyEvent{0, QStringLiteral("x"), false, false, false});
+		CHECK(other->text() == QStringLiteral("x") && field->text().isEmpty()
+		      && finished == 1,
+		      "so what is typed after it goes where it was, and the field left"
+		      " has been told");
+		CHECK(click(list, 1) == list && click(takes.at(3), 1) == field,
+		      "and the wheel gives it to what takes it from a wheel");
+	}
+
 	return fails;
 }
