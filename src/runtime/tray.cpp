@@ -7,6 +7,7 @@
 #include "qtty/tray.h"
 #include "qtty/notify.h"
 
+#include <QLoggingCategory>
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -76,6 +77,8 @@ static ArgbIcon to_argb(const QIcon &icon, int size) {
 	}
 	return out;
 }
+
+Q_LOGGING_CATEGORY(lc_tray, "qtty.tray", QtInfoMsg)
 
 namespace {
 const char *kWatcherService = "org.kde.StatusNotifierWatcher";
@@ -253,28 +256,39 @@ bool SystemTrayIcon::is_visible() const { return d_->visible; }
 void SystemTrayIcon::show()
 {
 	if (d_->visible) return;
-	QDBusConnection bus = QDBusConnection::sessionBus();
-	if (!bus.isConnected()) return;
+	if (!QDBusConnection::sessionBus().isConnected()) return;
 
 	// The service name the specification prescribes: the interface name, the
 	// process id, and an instance number, so two icons from one program do
 	// not collide.
+	//
+	// AND A CONNECTION OF ITS OWN, as KDE's own items have. A host looks for
+	// every item at the same path, and a connection holds one object at a
+	// path, so a program's second icon was refused there and never seen.
 	if (!d_->registered) {
 		static int instance = 0;
 		d_->service = QStringLiteral("%1-%2-%3")
 		                  .arg(QLatin1String(kItemInterface))
 		                  .arg(QCoreApplication::applicationPid())
 		                  .arg(++instance);
-		if (!bus.registerObject(QLatin1String(kItemPath), &d_->adaptor,
-		                        QDBusConnection::ExportAllContents))
+		QDBusConnection own = QDBusConnection::connectToBus(
+		    QDBusConnection::SessionBus, d_->service);
+		if (!own.registerObject(QLatin1String(kItemPath), &d_->adaptor,
+		                        QDBusConnection::ExportAllContents)
+		    || !own.registerService(d_->service)) {
+			qCWarning(lc_tray, "the tray icon is not shown: the session bus"
+			          " would not have %s (%s)", qPrintable(d_->service),
+			          qPrintable(own.lastError().message()));
+			QDBusConnection::disconnectFromBus(d_->service);
 			return;
-		if (!bus.registerService(d_->service)) return;
+		}
 		d_->registered = true;
 	}
 
 	QDBusInterface watcher(QLatin1String(kWatcherService),
 	                       QLatin1String(kWatcherPath),
-	                       QLatin1String(kWatcherService), bus);
+	                       QLatin1String(kWatcherService),
+	                       QDBusConnection::sessionBus());
 	const QDBusReply<void> reply =
 	    watcher.call(QStringLiteral("RegisterStatusNotifierItem"), d_->service);
 	d_->visible = reply.isValid();
@@ -387,8 +401,14 @@ void SystemTrayIcon::hide()
 	if (!d_->registered) return;
 	// There is no Unregister in the specification -- a host watches for the
 	// service disappearing instead -- so dropping the NAME is how an icon is
-	// taken away. The object stays exported so show() can put it back.
-	QDBusConnection::sessionBus().unregisterService(d_->service);
+	// taken away. Its object goes with the connection, and show() exports it
+	// anew: left exported it could not be, and the icon never came back.
+	{
+		QDBusConnection own(d_->service);
+		own.unregisterObject(QLatin1String(kItemPath));
+		own.unregisterService(d_->service);
+	}
+	QDBusConnection::disconnectFromBus(d_->service);
 	d_->registered = false;
 	d_->visible = false;
 }

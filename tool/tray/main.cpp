@@ -213,13 +213,24 @@ int main(int argc, char **argv) {
 	// Read the properties back over the bus, as a tray host does. This is
 	// the half that proves the icon is USABLE rather than merely announced:
 	// a service can exist and export nothing.
-	QDBusInterface item(w.last_item, QStringLiteral("/StatusNotifierItem"),
-	                    QStringLiteral("org.freedesktop.DBus.Properties"), bus);
+	// ASKED WITHOUT BLOCKING, since the icon is on a connection of its own
+	// and answers from this same thread. Bounded at five seconds.
+	const auto ask = [&bus](const QString &service, const char *name) {
+		QDBusMessage m = QDBusMessage::createMethodCall(
+		    service, QStringLiteral("/StatusNotifierItem"),
+		    QStringLiteral("org.freedesktop.DBus.Properties"),
+		    QStringLiteral("Get"));
+		m << QStringLiteral("org.kde.StatusNotifierItem")
+		  << QString::fromLatin1(name);
+		QDBusPendingCall c = bus.asyncCall(m, 5000);
+		QElapsedTimer t;
+		t.start();
+		while (!c.isFinished() && t.elapsed() < 5000)
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+		return c.reply();
+	};
 	const auto get = [&](const char *name) {
-		const QDBusReply<QDBusVariant> r =
-		    item.call(QStringLiteral("Get"),
-		              QStringLiteral("org.kde.StatusNotifierItem"),
-		              QString::fromLatin1(name));
+		const QDBusReply<QDBusVariant> r = ask(w.last_item, name);
 		return r.isValid() ? r.value().variant().toString() : QString();
 	};
 	printf("info: the desktop reads IconName=%s Status=%s ToolTipTitle=%s\n",
@@ -252,9 +263,7 @@ int main(int argc, char **argv) {
 		QCoreApplication::processEvents();
 
 		const QDBusReply<QDBusVariant> r =
-		    item.call(QStringLiteral("Get"),
-		              QStringLiteral("org.kde.StatusNotifierItem"),
-		              QStringLiteral("IconPixmap"));
+		    ask(w.last_item, "IconPixmap");
 		int count = 0, w22 = 0, h22 = 0;
 		bool bytes_ok = false;
 		// CONST, and the distinction is not style: QDBusArgument's
@@ -497,6 +506,18 @@ int main(int argc, char **argv) {
 	check(!tray.is_visible()
 	      && !bus.interface()->isServiceRegistered(w.last_item).value(),
 	      "hiding takes the icon off the bus");
+	tray.show();
+	check(tray.is_visible() && get("IconName") == QStringLiteral("drive-harddisk"),
+	      "and showing it again puts it back");
+	const QString one_name = w.last_item;
+	Qtty::SystemTrayIcon other;
+	other.set_icon_name(QStringLiteral("network-wired"));
+	other.show();
+	check(other.is_visible() && w.last_item != one_name
+	      && get("IconName") == QStringLiteral("network-wired")
+	      && QDBusReply<QDBusVariant>(ask(one_name, "IconName")).value().variant()
+	             == QStringLiteral("drive-harddisk"),
+	      "and a program's second icon stands beside the first");
 
 	printf("test-tray: %d failure(s)\n", failures);
 	return failures ? 1 : 0;

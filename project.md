@@ -65571,3 +65571,14 @@ through `tool/qt-programs`, headings and colours as they are. Without pictures
 the page is half blocks and its text cannot be read, and the words cannot be
 had another way: on the offscreen platform accessibility stays inactive when
 asked for, so the web engine builds no tree of them.
+
+### 8.864 A tray icon that comes back, and a second one (2026-12-23)
+
+Found by reading `tray.cpp`. A desktop looks for every icon at one path,
+`/StatusNotifierItem`, and a D-Bus connection holds one object at a path. So
+**an icon that had been hidden could not be shown again**, its object being
+there already, and **a program's second icon was never shown**; `show()`
+returned and `is_visible()` was false, with nothing said. Each icon has a
+connection of its own now, as KDE's have, opened by `show()` and closed by
+`hide()`, and a refusal is logged. `test-tray` had hidden an icon as its last
+act, and shows it again and a second beside it now.
