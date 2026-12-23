@@ -2174,6 +2174,16 @@ if (Qtty::SystemTrayIcon::messages_available())
     tray.show_message("Backup", "finished", "drive-harddisk");
 ```
 
+A program that already has a `QSystemTrayIcon` keeps it, icon, menu and
+messages, by one line in one of its source files:
+
+    #include <qtty/qsystemtrayicon_show.h>
+
+A terminal build's icon is then in the desktop's tray through the class
+above, and a click for its menu opens the menu in the terminal. A GUI
+run is Qt's as before. Like `qtty/qdrag_exec.h` it defines functions of
+Qt's in your program, so it is yours to choose.
+
 It is a **second** service rather than part of the tray -- a desktop's
 bubbles come from `org.freedesktop.Notifications` and the
 StatusNotifierItem specification has no notification method -- so ask

@@ -65582,3 +65582,22 @@ returned and `is_visible()` was false, with nothing said. Each icon has a
 connection of its own now, as KDE's have, opened by `show()` and closed by
 `hide()`, and a refusal is logged. `test-tray` had hidden an icon as its last
 act, and shows it again and a second beside it now.
+
+### 8.866 QSystemTrayIcon itself, for a program that asks (2026-12-23)
+
+Section 8.12's tray needed a program to write `Qtty::SystemTrayIcon`, and making
+Qt's own class work was thought to need a platform plugin. It needs what 8.840
+found for `QDrag::exec()`: `qtty/qsystemtrayicon_show.h`, included in one source
+file, defines the calls a program makes on a `QSystemTrayIcon`, and so an
+unmodified program has its icon in the desktop's tray and its `showMessage()`
+as a notification, on the desktop or, over ssh, by the terminal.
+
+Asked of Qt's platform, which has no tray where it is the offscreen one, and
+not of `is_tui_active()`: a program shows its icon from its main window's
+constructor, before `exec()`. A click for the menu opens the program's own menu
+in the terminal, since a menu over D-Bus is a specification of its own.
+
+`isSystemTrayAvailable()` says whether there is a tray, as on a desktop. **So a
+program that closes to its tray does so here**, and leaves an empty terminal
+until its icon is clicked. Answering no would have kept its window, and taken
+the icon from every program that asks first.

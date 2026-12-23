@@ -951,6 +951,7 @@ INSTALLED_HEADERS = application.h \
 	                  overlay.h \
 	                  paint.h \
 	                  qdrag_exec.h \
+	                  qsystemtrayicon_show.h \
 	                  qtty.h \
 	                  raster_widget.h \
 	                  runtime.h \

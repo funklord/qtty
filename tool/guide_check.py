@@ -176,10 +176,10 @@ def umbrella_gaps():
 	program prints. Both were installed, both were listed in src.pro, and
 	neither could be reached by the documented include.
 
-	Except the one that is to be left out: qdrag_exec.h DEFINES two functions
-	of Qt's, so a program includes it once and by its own choice.
+	Except those that are to be left out: they DEFINE functions of Qt's, so a
+	program includes them once and by its own choice.
 	"""
-	by_choice = {"qdrag_exec.h"}
+	by_choice = {"qdrag_exec.h", "qsystemtrayicon_show.h"}
 	inc = os.path.join(ROOT, "include", "qtty")
 	with open(os.path.join(inc, "qtty.h"), encoding="utf-8") as f:
 		included = set(re.findall(r'#include\s+"([^"]+)"', f.read()))

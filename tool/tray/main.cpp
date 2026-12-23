@@ -7,6 +7,7 @@
 // supplies one with dbus-run-session; nothing else in the tree needs it.
 #include <qtty/qtty.h>
 #include <qtty/tray.h>
+#include <qtty/qsystemtrayicon_show.h>
 #include <qtty/notify.h>
 #include <qtty/null_backend.h>
 #include "../../src/runtime/terminal_owner.h"
@@ -518,6 +519,72 @@ int main(int argc, char **argv) {
 	      && QDBusReply<QDBusVariant>(ask(one_name, "IconName")).value().variant()
 	             == QStringLiteral("drive-harddisk"),
 	      "and a program's second icon stands beside the first");
+	other.hide();
+	tray.hide();
+
+	// ---- QSystemTrayIcon as Qt spells it (qtty/qsystemtrayicon_show.h) ---
+	{
+		const QString before = w.last_item;
+		QSystemTrayIcon own;
+		QIcon named(QPixmap(8, 8));
+		own.setIcon(named);
+		own.setToolTip(QStringLiteral("two unread"));
+		QMenu menu;
+		menu.addAction(QStringLiteral("Quit"));
+		own.setContextMenu(&menu);
+		QVector<int> reasons;
+		QObject::connect(&own, &QSystemTrayIcon::activated,
+		                 [&](QSystemTrayIcon::ActivationReason r) {
+			                 reasons.append(int(r));
+		                 });
+		const uint had = daemon.last_id();
+		own.showMessage(QStringLiteral("Mail"), QStringLiteral("too early"));
+		const bool quiet = daemon.last_id() == had && !own.isVisible();
+		own.show();
+		check(quiet && QSystemTrayIcon::isSystemTrayAvailable()
+		          && own.isVisible() && w.last_item != before
+		          && get("ToolTipTitle") == QStringLiteral("two unread"),
+		      "a QSystemTrayIcon is in the desktop's tray, the program having"
+		      " included qtty/qsystemtrayicon_show.h");
+		own.setToolTip(QStringLiteral("three unread"));
+		check(own.toolTip() == QStringLiteral("three unread")
+		          && get("ToolTipTitle") == own.toolTip(),
+		      "and follows what is set on it afterwards");
+		own.showMessage(QStringLiteral("Mail"), QStringLiteral("from Ada"),
+		                QSystemTrayIcon::Warning, 4000);
+		check(QSystemTrayIcon::supportsMessages()
+		          && daemon.summary_of() == QStringLiteral("Mail")
+		          && daemon.body_of() == QStringLiteral("from Ada")
+		          && daemon.icon_of() == QStringLiteral("dialog-warning")
+		          && daemon.timeout_of() == 4000,
+		      "and its message is the desktop's notification");
+		const auto press = [&](const char *what) {
+			QDBusMessage m = QDBusMessage::createMethodCall(
+			    w.last_item, QStringLiteral("/StatusNotifierItem"),
+			    QStringLiteral("org.kde.StatusNotifierItem"),
+			    QLatin1String(what));
+			m << 0 << 0;
+			bus.send(m);
+			const int want = reasons.size() + 1;
+			QElapsedTimer t;
+			t.start();
+			while (reasons.size() < want && t.elapsed() < 5000)
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+		};
+		press("Activate");
+		const bool closed = !menu.isVisible();
+		press("ContextMenu");
+		check(reasons == QVector<int>({QSystemTrayIcon::Trigger,
+		                               QSystemTrayIcon::Context})
+		          && closed && menu.isVisible(),
+		      "and a click on it is activated(), one for its menu opening that"
+		      " menu in the terminal");
+		menu.hide();
+		own.hide();
+		check(!own.isVisible()
+		          && !bus.interface()->isServiceRegistered(w.last_item).value(),
+		      "and hidden it is gone from the tray");
+	}
 
 	printf("test-tray: %d failure(s)\n", failures);
 	return failures ? 1 : 0;

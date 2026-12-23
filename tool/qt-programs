@@ -47,6 +47,7 @@ cat > "$out/$name.shim.cpp" <<'SHIM'
 #include <dlfcn.h>
 #include <qtty/application.h>
 #include <qtty/qdrag_exec.h>
+#include <qtty/qsystemtrayicon_show.h>
 extern "C" {
 static void construct(const char *name, void *self, int &c, char **v, int f) {
 	Qtty::prepare_environment();
