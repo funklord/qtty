@@ -314,6 +314,78 @@ int suite_runtime() {
 		GridGuard::reset();
 	}
 
+	// ---- a tab is its label's cells, whatever its last letter's ink (8.859)
+	// Qt measures a tab's text with the ink of its last glyph, and at some
+	// cells a `k` reaches a pixel past its advance: hull-gui's last tab drew
+	// `[Network ]` beside `[Details]` on kitty's 8x16 cell. The grid has to be
+	// fitted for it to show -- at the font's own cell the ink stays inside --
+	// so the 9x18 run is the control, wide enough at every size.
+	{
+		struct Rep : NullBackend {
+			using NullBackend::NullBackend;
+			QSize cell;
+			Capabilities capabilities() const override {
+				Capabilities c = NullBackend::capabilities();
+				c.cell_px = cell;
+				return c;
+			}
+		};
+		const auto strip = [](QSize cell, int *leaning) {
+			Rep backend(QSize(60, 8));
+			backend.cell = cell;
+			QWidget win;
+			auto *v = new QVBoxLayout(&win);
+			auto *tabs = new QTabWidget;
+			for (const char *t : {"&Details", "&Output", "&Usage", "&Network"})
+				tabs->addTab(new QPlainTextEdit, QString::fromUtf8(t));
+			v->addWidget(tabs);
+			win.setAttribute(Qt::WA_DontShowOnScreen);
+			QString line;
+			int ticks = 0;
+			QTimer quitter;
+			quitter.setInterval(10);
+			QObject::connect(&quitter, &QTimer::timeout, qApp, [&] {
+				if (++ticks < 4) return;            // fitted, and laid out again
+				CellBuffer b(60, 8);
+				render_once(win, b);
+				for (int x = 0; x < 60; ++x) line += b.at(x, 0).ch;
+				const QFontMetrics fm = tabs->tabBar()->fontMetrics();
+				*leaning = fm.size(Qt::TextShowMnemonic, QStringLiteral("&Network")).width()
+				         - 7 * GridMetrics::cw();
+				QCoreApplication::quit();
+			});
+			quitter.start();
+			exec(*qApp, win, backend);
+			quitter.stop();
+			return line.trimmed();
+		};
+		const QString want = QStringLiteral("[Details][Output][Usage][Network]");
+		int leaning = 0, any = 0;
+		bool all = true;
+		for (QSize cell : {QSize(8, 16), QSize(7, 14), QSize(9, 18)}) {
+			const QString got = strip(cell, &leaning);
+			if (leaning > 0) ++any;
+			if (got != want) {
+				all = false;
+				printf("info: on a %dx%d cell the tabs read |%s|\n", cell.width(),
+				       cell.height(), qPrintable(got));
+			}
+		}
+		CHECK(all, "four tabs are each their label and two brackets on a fitted"
+		      " 8x16, 7x14 and 9x18 cell, the last as tight as the first");
+		// Qt 5 measures a line by its advances alone, so it never leans out and
+		// the check above is a guard there and not yet a catch.
+		const bool straight = QT_VERSION < QT_VERSION_CHECK(6, 0, 0) && any == 0;
+		if (straight) {
+			printf("SKIP: and at one of those cells Qt measured `Network` past its"
+			       " seven cells, or the check above had nothing to catch\n"
+			       "      Qt 5 measures the text by its advances, without the"
+			       " last glyph's ink\n");
+		} else {
+			CHECK(any > 0, "and at one of those cells Qt measured `Network` past"
+			      " its seven cells, or the check above had nothing to catch");
+		}
+	}
 	// ---- the grid in the terminal's own cell shape (8.809) ---------------
 	{
 		const int cw0 = GridMetrics::cw(), ch0 = GridMetrics::ch();

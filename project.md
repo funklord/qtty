@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2920 checks, 0 failures (2026-12-21). **The duration is 8.54 seconds of user time, taken
+2922 checks, 0 failures (2026-12-23). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65473,3 +65473,20 @@ window's focus at each frame even under a modal dialog, so a dialog that was
 shown and not exec()ed had the focus taken off its buttons between any two keys:
 nothing was marked, and Qt's default button moved. It reads the focus of the
 window the keys go to now, and the check composes a frame between keys.
+
+### 8.859 A tab is its label's cells, whatever its last letter's ink (2026-12-23)
+
+Found running hull-gui in kitty: its last tab drew `[Network ]` beside
+`[Details]`, both seven letters. Qt measures a tab's text with the ink of its
+last glyph, and on a grid fitted to the terminal's cell (8.809) the font's `k`
+reaches a pixel past its advance at 8x16 and 7x14, so Qt's measure is a pixel
+more than seven cells and rounding up gave eight. At the font's own cell, and
+at 9x18, the ink stays inside, which is why no check had seen it; under
+`QTTY_GRID=font` hull-gui was right.
+
+The style takes off what Qt measured past the label's cells before rounding a
+horizontal tab, since the label is drawn one character to a cell whatever its
+ink. An icon or a close button Qt reserved room for is kept, and the floor
+from 8.486 (wide text, counted in cells) still holds under it. Only tabs: a push
+button or a check box is given cells to spare by Qt's own padding, and a
+label left-aligned before a closing bracket is where a cell too many shows.

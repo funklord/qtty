@@ -12236,3 +12236,11 @@ find = "\tif (s_exit_dialog_settled || !qApp) return s_exit_dialog;"
 into = "\tif (s_exit_dialog || !qApp) return s_exit_dialog;"
 count = 1
 check = "and deleting it removes it, as it does for Qt's own"
+
+[[sabotage]]
+name = "a tab keeps the ink Qt measured past its last letter"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\tif (cells > 0 && over > 0) {"
+into = "\t\t\tif (false) {"
+count = 1
+check = "four tabs are each their label and two brackets on a fitted 8x16, 7x14 and 9x18 cell, the last as tight as the first"

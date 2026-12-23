@@ -2832,6 +2832,27 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 		}
 		// A horizontal tab, which took the proxied width and so was short
 		// for a wide label by the same two cells the vertical one counts.
+		//
+		// AND LONG BY A CELL WHERE THE LAST LETTER LEANS OUT. Qt measures a
+		// tab's text with the ink of its last glyph, so a `k` whose stroke
+		// passes its advance makes seven letters a pixel more than seven
+		// cells, and the tab took eight: hull-gui's last tab drew
+		// `[Network ]` beside `[Details]` on kitty's 8x16 cell (8.859). The
+		// label is drawn one character to a cell whatever its ink, so what
+		// Qt measured past those cells is taken off before rounding.
+		if (auto *t = qstyleoption_cast<const QStyleOptionTab *>(o)) {
+			const int cells = text_cells(strip_mnemonic(t->text));
+			const int over = t->fontMetrics.size(Qt::TextShowMnemonic, t->text).width()
+			               - cells * cw;
+			if (cells > 0 && over > 0) {
+				const int kept = ((s.width() - over + cw - 1) / cw) * cw;
+				if (kept < width)
+					qCDebug(lc_grid, "tab \"%s\": %d px of Qt's measure lie past its"
+					        " %d cells, so it is %d cells wide and not %d",
+					        qPrintable(t->text), over, cells, kept / cw, width / cw);
+				return QSize(qMax(kept, label_floor(2)), ch);
+			}
+		}
 		return QSize(qMax(width, label_floor(2)), ch);   // `[label]`
 
 	// Measured from the row CE_ItemViewItem DRAWS, the way CT_TabBarTab and
