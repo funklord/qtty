@@ -12446,3 +12446,29 @@ find = "\t\t\tagain.has_clip = how.visible != how.cells;\n\t\t\tagain.clip = aga
 into = ""
 count = 1
 check = "and a picture moved inside it is cut where its window ends"
+
+[[sabotage]]
+# A document's table has a few pixels for its border, and the line over a cell
+# is in the row of the cell's words.
+name = "a table's border is drawn as it comes"
+file = "src/render/cell_paint.cpp"
+find = "\t\t    && shows_table(painter())"
+into = "\t\t    && false"
+count = 1
+check = "a table's border leaves the rows its words are in to them"
+
+[[sabotage]]
+name = "a table's lines run through its words"
+file = "src/render/cell_paint.cpp"
+find = "\t\tif (!e.flat || meets_content(buf_, rows.value(e.cells.top()))) continue;"
+into = "\t\tif (!e.flat) continue;"
+count = 1
+check = "a table's border leaves the rows its words are in to them"
+
+[[sabotage]]
+name = "a table with room for its border has no lines"
+file = "src/render/cell_paint.cpp"
+find = "\t\tif (!e.flat || meets_content(buf_, rows.value(e.cells.top()))) continue;"
+into = "\t\tcontinue;"
+count = 1
+check = "and where a row is free for it, the border is a whole box"

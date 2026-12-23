@@ -27,9 +27,14 @@
 #include <QPalette>
 #include <QPainterPath>
 #include <QFontMetricsF>
+#include <QHash>
+#include <QLabel>
 #include <QLCDNumber>
 #include <QGraphicsView>
 #include <QTableView>
+#include <QTextEdit>
+#include <QTextFrame>
+#include <QTextTable>
 #include <QToolButton>
 #include <QLineEdit>
 #include <QAction>
@@ -1073,6 +1078,41 @@ void CellPaintDevice::settle_rules() {
 	rules_.clear();
 }
 
+void CellPaintDevice::table_line(const QRect &cells, bool flat,
+                            const Color &ink) const {
+	const QRect in = cells & QRect(0, 0, buf_.cols(), buf_.rows());
+	if (!in.isEmpty()) table_lines_.append({in, flat, ink});
+}
+
+// Does what this painter is on show a document with a table in it?
+static bool shows_table(const QPainter *p) {
+	const auto *w = p ? dynamic_cast<const QWidget *>(p->device()) : nullptr;
+	if (!w) return false;
+	if (const auto *label = qobject_cast<const QLabel *>(w))
+		return label->text().contains(QLatin1String("<table"),
+		                              Qt::CaseInsensitive);
+	const auto *edit = qobject_cast<const QTextEdit *>(w->parentWidget());
+	if (!edit || edit->viewport() != w) return false;
+	const auto frames = edit->document()->rootFrame()->childFrames();
+	for (const QTextFrame *f : frames)
+		if (qobject_cast<const QTextTable *>(f)) return true;
+	return false;
+}
+
+// The caret of the text this painter is on, which is a rectangle like an
+// upright edge of a table, and as tall as its line.
+static bool is_caret(const QPainter *p, const QRectF &r) {
+	const auto *w = dynamic_cast<const QWidget *>(p->device());
+	const auto *edit = w ? qobject_cast<const QTextEdit *>(w->parentWidget())
+	                     : nullptr;
+	if (!edit || !(edit->textInteractionFlags()
+	               & (Qt::TextEditable | Qt::TextSelectableByKeyboard)))
+		return false;
+	const QRect caret = edit->cursorRect();
+	return qAbs(caret.x() - r.x()) <= 2 && qAbs(caret.y() - r.y()) <= 1
+	    && qAbs(caret.height() - r.height()) <= 1;
+}
+
 // The line is all its widget is: a separator and not part of a drawing.
 static bool is_separator(const QPainter *p) {
 	const auto *w = p ? dynamic_cast<const QWidget *>(p->device()) : nullptr;
@@ -1101,6 +1141,7 @@ static void settle_inks(CellBuffer &buf) {
 
 void CellPaintDevice::settle_placements() {
 	settle_rules();
+	settle_table_lines();
 	// Qt leaves half a cell between a list's bullet and its words, which is
 	// none here: the two touch. It stands in the blank cell on its other side.
 	for (const QPoint &m : std::as_const(marks_)) {
@@ -2597,6 +2638,23 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 		if (fold_into_underline(QPointF(m.left(), mid),
 		                        QPointF(m.right(), mid)))
 			return;
+		if (!outline_only && !fine_fills_ && !brush_cell().erase
+		    && shows_table(painter())
+		    && !is_caret(painter(), m.translated(-QPointF(dev_->origin)))) {
+			const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+			const bool along = m.width() > m.height();
+			const QColor pen = brush_colour(brush_);
+			QRect cells(QPoint(int(std::floor(m.left() / cw)),
+			                   int(std::floor(m.top() / ch))),
+			            QPoint(int(std::ceil(m.right() / cw)) - 1,
+			                   int(std::ceil(m.bottom() / ch)) - 1));
+			if (along) cells.setBottom(cells.top());
+			else       cells.setRight(cells.left());
+			if (clip) cells &= *clip;
+			dev_->table_line(cells, along,
+			            line_for(qRgb(pen.red(), pen.green(), pen.blue())));
+			return;
+		}
 		// A RULE ARRIVES AS A FILL TOO: each edge of a style sheet's
 		// `border: 1px solid` is a rectangle one pixel thick. It coloured the
 		// cells it passed, so a banner of three rows was a grey slab with its
@@ -3136,6 +3194,74 @@ static int rule_arms(const CellBuffer &b, int x, int y) {
 	for (int mask = 1; mask < 16; ++mask)
 		if (u == rule_glyphs[mask]) return mask;
 	return 0;
+}
+
+// A TABLE'S EDGES STAND WHERE ITS WORDS LEAVE ROOM. A document gives a cell a
+// few pixels for its border and its padding, which is no row and no column
+// here, so the line over a cell is in the row of its words: `Open---Ctrl+O`.
+// A row with words in it has none, then, and its uprights where the cell is
+// free; a row without has both, joined.
+void CellPaintDevice::settle_table_lines() {
+	if (table_lines_.isEmpty()) return;
+	struct Mark { int arms = 0; Color ink; };
+	QHash<QPair<int, int>, Mark> marks;
+	// The whole row's words and not this cell's: an empty cell beside a full
+	// one had its box in the row of the other's words.
+	QHash<int, QRect> rows;
+	for (const TableLine &e : std::as_const(table_lines_))
+		if (e.flat) rows[e.cells.top()] |= e.cells;
+	for (const TableLine &e : std::as_const(table_lines_)) {
+		if (!e.flat || meets_content(buf_, rows.value(e.cells.top()))) continue;
+		const int y = e.cells.top();
+		for (int x = e.cells.left(); x <= e.cells.right(); ++x) {
+			Mark &m = marks[qMakePair(x, y)];
+			if (x > e.cells.left())  m.arms |= ArmLeft;
+			if (x < e.cells.right()) m.arms |= ArmRight;
+			m.ink = e.ink;
+		}
+	}
+	// The cell's own edge and its neighbour's are two pixels apart and often
+	// two columns. From the left, one of the two is enough.
+	std::stable_sort(table_lines_.begin(), table_lines_.end(),
+	                 [](const TableLine &a, const TableLine &b) {
+		return a.cells.left() < b.cells.left();
+	});
+	const auto upright = [&marks](int x, int y) {
+		return marks.value(qMakePair(x, y)).arms & (ArmUp | ArmDown);
+	};
+	for (const TableLine &e : std::as_const(table_lines_)) {
+		if (e.flat) continue;
+		const int x = e.cells.left();
+		for (int y = e.cells.top(); y <= e.cells.bottom(); ++y) {
+			if (buf_.at(x, y).ch != QStringLiteral(" ") || upright(x - 1, y))
+				continue;
+			Mark &m = marks[qMakePair(x, y)];
+			if (!(m.arms & (ArmLeft | ArmRight))) m.arms = ArmUp | ArmDown;
+			if (y > e.cells.top())    m.arms |= ArmUp;
+			if (y < e.cells.bottom()) m.arms |= ArmDown;
+			m.ink = e.ink;
+		}
+	}
+	// An upright ends a pixel or two short of the line it meets, which may be
+	// in the next row.
+	const auto places = marks.keys();
+	for (const auto &at : places) {
+		if (!(marks[at].arms & (ArmLeft | ArmRight))) continue;
+		for (const int step : {-1, 1}) {
+			const auto beside = marks.find(qMakePair(at.first, at.second + step));
+			if (beside == marks.end() || !(beside->arms & (ArmUp | ArmDown)))
+				continue;
+			beside->arms |= step < 0 ? ArmDown : ArmUp;
+			marks[at].arms |= step < 0 ? ArmUp : ArmDown;
+		}
+	}
+	for (auto at = marks.cbegin(); at != marks.cend(); ++at) {
+		const int x = at.key().first, y = at.key().second;
+		if (buf_.at(x, y).ch != QStringLiteral(" ")) continue;
+		buf_.set_glyph(x, y, QString(QChar(rule_glyphs[at->arms])));
+		buf_.at(x, y).fg = at->ink;
+	}
+	table_lines_.clear();
 }
 
 // The four quarters of a cell, as bits: upper left, upper right, lower left,

@@ -137,6 +137,9 @@ public:
 	void shaded(int x, int y, const Color &to) const;
 	// A separator's line, drawn in these cells: gone if words join it.
 	void ruled(const QRect &cells) const;
+	// One edge of a table in a document, one cell wide or tall, drawn once
+	// the words are there: a row that has words keeps them and its uprights.
+	void table_line(const QRect &cells, bool flat, const Color &ink) const;
 
 private:
 	struct Under {
@@ -149,6 +152,9 @@ private:
 	mutable QVector<QPoint> marks_;
 	mutable QVector<QRect> rules_;
 	void settle_rules();
+	struct TableLine { QRect cells; bool flat; Color ink; };
+	mutable QVector<TableLine> table_lines_;
+	void settle_table_lines();
 	CellBuffer &buf_;
 	CellPaintEngine *eng_;
 	CellPaintDevice *outer_;                    // restored on destruction

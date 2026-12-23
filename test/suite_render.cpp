@@ -553,6 +553,59 @@ int suite_render(bool record) {
 		      && line_of(1) == QStringLiteral("• two") && line_of(2).isEmpty(),
 		      "an HTML list has a bullet beside each item and nothing left"
 		      " under the list");
+		// A TABLE WITH A BORDER, whose cells leave a few pixels for it.
+		{
+			QTextBrowser keys;
+			keys.setAttribute(Qt::WA_DontShowOnScreen);
+			keys.setFrameShape(QFrame::NoFrame);
+			keys.setHtml(QStringLiteral(
+			    "<table border=1><tr><td>Open</td><td>Ctrl+O</td></tr>"
+			    "<tr><td>Close it</td><td>Ctrl+W</td></tr></table>"));
+			keys.resize(GridMetrics::cells(24, 6));
+			keys.show();
+			QCoreApplication::processEvents();
+			Qtty::CellBuffer tb(24, 6);
+			Qtty::render_once(keys, tb);
+			int crossed = 0, uprights = 0, grounds = 0;
+			QString words;
+			for (int y = 0; y < 6; ++y) {
+				QString line;
+				for (int x = 0; x < 24; ++x) {
+					line += tb.at(x, y).ch;
+					if (tb.at(x, y).bg.kind() != Qtty::Color::Default) ++grounds;
+				}
+				if (line.contains(QStringLiteral("Ctrl"))) {
+					crossed += line.count(QStringLiteral("\u2500"));
+					uprights += line.count(QStringLiteral("\u2502"));
+				}
+				words += line.replace(QStringLiteral("\u2502"),
+				                      QStringLiteral(" ")) + QLatin1Char('\n');
+			}
+			const bool whole = words.contains(QStringLiteral("Open"))
+			    && words.contains(QStringLiteral("Close it"))
+			    && words.contains(QStringLiteral("Ctrl+O"))
+			    && words.contains(QStringLiteral("Ctrl+W"));
+			check(whole && crossed == 0 && uprights >= 3 && grounds == 0,
+			      "a table's border leaves the rows its words are in to them,"
+			      " and stands upright between two of its cells");
+			if (!whole || crossed || uprights < 3 || grounds)
+				printf("info: %d crossed, %d upright, %d ground(s)\n%s\n",
+				       crossed, uprights, grounds, qPrintable(tb.to_text()));
+
+			// And one with room for it has all of it.
+			keys.setHtml(QStringLiteral(
+			    "<table border=1 cellspacing=0 cellpadding=19><tr><td>one"
+			    "</td></tr></table>"));
+			QCoreApplication::processEvents();
+			Qtty::CellBuffer rb(24, 6);
+			Qtty::render_once(keys, rb);
+			const QString box = rb.to_text();
+			check(box.contains(QStringLiteral("\u250c\u2500"))
+			      && box.contains(QStringLiteral("\u2500\u2510"))
+			      && box.contains(QStringLiteral("\u2514\u2500"))
+			      && box.contains(QStringLiteral("\u2500\u2518")),
+			      "and where a row is free for it, the border is a whole box");
+		}
 		br.setHtml(QStringLiteral(
 		    "<ul type=circle><li>one</li></ul><ul type=square><li>two</li></ul>"));
 		QCoreApplication::processEvents();
