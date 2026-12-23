@@ -3001,8 +3001,8 @@ check = "the same event script leaves the same model state in both builds"
 # closeEvent that refuses is never asked and unsaved work goes. 8.227.
 name = "a quit key does not ask the window"
 file = "src/runtime/input_router.cpp"
-find = "\tif (win_ && !win_->close()) return;"
-into = "\tif (false) return;"
+find = "\t\tif (!w->close()) {"
+into = "\t\tif (false) {"
 count = 1
 check = "a quit key asks the window to close, takes no for an answer"
 
@@ -12472,3 +12472,11 @@ find = "\t\tif (!e.flat || meets_content(buf_, rows.value(e.cells.top()))) conti
 into = "\t\tcontinue;"
 count = 1
 check = "and where a row is free for it, the border is a whole box"
+
+[[sabotage]]
+name = "leaving asks only the window exec() was given"
+file = "src/runtime/input_router.cpp"
+find = "\tif (shows(cur_) && !(win_ && win_->isModal())) add(cur_);\n\tif (shows(win_)) add(win_);\n\tconst QWidgetList tops = win_ && win_->isModal()\n\t    ? QWidgetList() : QApplication::topLevelWidgets();"
+into = "\tadd(win_);\n\tconst QWidgetList tops;"
+count = 1
+check = "leaving the program asks the window the user is in"

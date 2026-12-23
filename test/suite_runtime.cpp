@@ -876,6 +876,58 @@ int suite_runtime() {
 		      "which is what an application asking with exec() depends on");
 	}
 
+	// ---- leaving asks every window, not the one exec() was given ----
+	{
+		struct Asks : QWidget {
+			bool saved = false;
+			int asked = 0;
+			void closeEvent(QCloseEvent *e) override {
+				++asked;
+				if (!saved) e->ignore();
+			}
+		};
+		QVector<QPointer<QWidget>> left;
+		for (QWidget *w : QApplication::topLevelWidgets())
+			if (w->isVisible()) { left.append(w); w->hide(); }
+		NullBackend backend(QSize(40, 12));
+		QWidget login;
+		(new QVBoxLayout(&login))->addWidget(new QPushButton(QStringLiteral("In")));
+		Asks document;
+		(new QVBoxLayout(&document))->addWidget(new QPushButton(QStringLiteral("Ok")));
+		int step = 0, asked_first = 0;
+		bool lived = false;
+		QTimer steps;
+		steps.setInterval(20);
+		QObject::connect(&steps, &QTimer::timeout, [&] {
+			if (QThread::currentThread()->loopLevel() < 1) return;
+			// Drawn now, whatever the machine's load, so that a step sees
+			// what the one before it did.
+			Qtty::redraw();
+			Qtty::redraw();
+			const KeyEvent leave{Qt::Key_D, QString(), true, false, false};
+			switch (step++) {
+			case 0: document.show(); login.hide(); break;
+			case 1: backend.sink()->on_key(leave); break;
+			case 2: lived = document.isVisible(); asked_first = document.asked;
+				document.saved = true; backend.sink()->on_key(leave); break;
+			case 5: QCoreApplication::exit(7); break;
+			default: break;
+			}
+		});
+		steps.start();
+		const int rc = exec(*qApp, login, backend);
+		steps.stop();
+		for (const QPointer<QWidget> &w : left) if (w) w->show();
+		printf("info: the document was asked %d time(s) and then %d, and exec()"
+		       " returned %d after %d steps\n", asked_first, document.asked, rc,
+		       step);
+		CHECK(lived && asked_first == 1 && step > 2,
+		      "leaving the program asks the window the user is in, which can"
+		      " refuse, and not only the one exec() was given");
+		CHECK(rc == 0 && document.asked == 2 && !document.isVisible(),
+		      "and leaves once it agrees");
+	}
+
 	// ------------------- the idiom an application actually writes: the
 	// static QMessageBox helpers, which construct, exec() and destroy in
 	// one call. Nothing here had ever run one, and the difference is not

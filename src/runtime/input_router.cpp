@@ -3462,10 +3462,43 @@ void InputRouter::on_key(const KeyEvent &k) {
 	if (frame_requested) frame_requested();
 }
 
-// THROUGH THE WINDOW, as a desktop's close box: one that refuses the close,
-// having asked about unsaved changes, keeps the program.
+// THROUGH EVERY WINDOW, as a desktop's Quit: one that refuses the close,
+// having asked about unsaved changes, keeps the program. It was the one window
+// exec() was given, so a second document, or the main window that a login had
+// opened before it hid, went with what had been typed in it and was never
+// asked. The one in front first, whose question is the one expected.
+//
+// Hidden ones are not asked, as QApplication::closeAllWindows() does not; the
+// first window is, where there is no other to show. Nor are any beside a dialog
+// that is itself what exec() was given, which holds them.
 void InputRouter::leave_program() {
-	if (win_ && !win_->close()) return;
+	QVector<QPointer<QWidget>> open;
+	const auto add = [&open](QWidget *w) {
+		if (w && !open.contains(QPointer<QWidget>(w))) open.append(w);
+	};
+	const auto shows = [](const QWidget *w) { return w && w->isVisible(); };
+	if (shows(cur_) && !(win_ && win_->isModal())) add(cur_);
+	if (shows(win_)) add(win_);
+	const QWidgetList tops = win_ && win_->isModal()
+	    ? QWidgetList() : QApplication::topLevelWidgets();
+	for (QWidget *w : tops)
+		if (shows(w) && !w->isModal() && !is_popup_layer(w)
+		    && w->windowType() != Qt::Desktop
+		    && !w->windowFlags().testFlag(Qt::WindowTransparentForInput))
+			add(w);
+	if (open.isEmpty()) add(win_);
+	const QPointer<InputRouter> alive(this);
+	for (const QPointer<QWidget> &w : std::as_const(open)) {
+		// Closing one may have closed or deleted another.
+		if (!w || (open.size() > 1 && !w->isVisible())) continue;
+		const QString name = w->windowTitle();
+		if (!w->close()) {
+			qCDebug(lc_input, "the program was asked to leave and stays: its"
+			        " window \"%s\" refused to close", qPrintable(name));
+			return;
+		}
+		if (!alive) return;
+	}
 	qApp->quit();
 }
 
