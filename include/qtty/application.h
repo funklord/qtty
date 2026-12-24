@@ -40,6 +40,18 @@ void prepare_environment();
 // measuring the grid.
 void setup(QApplication &app);
 
+// The grid in the shape of the terminal's cell from the start, where the
+// kernel knows it (TIOCGWINSZ on `terminal`). A run asks the terminal itself,
+// and is told only after the program has built its windows: a widget that
+// measured its font once, as a terminal view does, keeps the size it had then
+// and leaves a row blank every few rows.
+//
+// Straight after setup(), and only where the program is going to run on that
+// terminal: a snapshot keeps the font's own cell, whatever it is taken in.
+// True where it changed the grid; false where there is nothing to go by, and
+// then the run fits it as before.
+bool fit_grid_to_terminal(int terminal = 1);
+
 // QTTY_NO_TUI AND QTTY_NO_GUI ARE YOURS, NOT OURS, AND THE PREFIX IS WHY
 // THIS PARAGRAPH EXISTS.
 //

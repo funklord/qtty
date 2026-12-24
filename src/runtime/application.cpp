@@ -26,6 +26,8 @@
 #include <QtWidgets>
 #include "../qt_compat.h"
 #include <cstdlib>
+#include <sys/ioctl.h>
+#include <termios.h>
 #include <unistd.h>
 
 // What setup() and the frame loop find wrong with the application they were handed.
@@ -1312,6 +1314,21 @@ bool fit_grid_to_cell(QSize cell) {
 	    && f.letterSpacing() == qApp->font().letterSpacing())
 		return false;
 	return install_grid_font(f);
+}
+
+bool fit_grid_to_terminal(int terminal) {
+	winsize ws{};
+	if (ioctl(terminal, TIOCGWINSZ, &ws) != 0 || !ws.ws_col || !ws.ws_row
+	    || !ws.ws_xpixel || !ws.ws_ypixel) {
+		qCDebug(lc_application, "descriptor %d gives no size in pixels, so the"
+		        " grid is fitted when the terminal answers", terminal);
+		return false;
+	}
+	// Rounded down: what is left over is the terminal's margin.
+	const QSize cell(ws.ws_xpixel / ws.ws_col, ws.ws_ypixel / ws.ws_row);
+	qCDebug(lc_application, "the kernel gives the terminal's cell as %dx%d",
+	        cell.width(), cell.height());
+	return fit_grid_to_cell(cell);
 }
 
 // WHAT AN APPLICATION PLACED BY HAND STAYS WHERE IT WAS IN CELLS. Its

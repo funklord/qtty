@@ -15,6 +15,9 @@
 #include "src/runtime/placement_paint.h"
 #include "src/runtime/platform_probe.h"
 #include <QSocketNotifier>
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <termios.h>
 #include <unistd.h>
 #include <qtty/qapplication_beep.h>
 #include <qtty/qapplication_state.h>
@@ -706,6 +709,24 @@ int suite_runtime() {
 		qunsetenv("QTTY_GRID");
 		CHECK(grid == QSize(cw0, ch0),
 		      "QTTY_GRID=font keeps the font's own cell");
+		// Before any window, from what the kernel knows of the terminal.
+		const int tty = ::posix_openpt(O_RDWR | O_NOCTTY);
+		winsize ws{};
+		ws.ws_col = 80;
+		ws.ws_row = 24;
+		::ioctl(tty, TIOCSWINSZ, &ws);
+		CHECK(!fit_grid_to_terminal(tty) && GridMetrics::cw() == cw0,
+		      "a terminal whose kernel gives no pixels leaves the grid to be"
+		      " fitted when it answers");
+		ws.ws_xpixel = 80 * 9 + 5;                 // and a margin
+		ws.ws_ypixel = 24 * 18 + 5;
+		::ioctl(tty, TIOCSWINSZ, &ws);
+		CHECK(fit_grid_to_terminal(tty) && GridMetrics::cw() == 9
+		          && GridMetrics::ch() == 18,
+		      "and one that gives them has its cell before the program's"
+		      " first window");
+		run(&grid, &window);                       // which puts it back
+		::close(tty);
 	}
 
 	// ---- a font chosen DURING a run re-lays every window ------------------

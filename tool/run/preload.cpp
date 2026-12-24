@@ -39,6 +39,7 @@ void construct(const char *name, void *self, int &argc, char **argv, int flags) 
 	leave_preload();
 	qt<void(void *, int &, char **, int)>(name)(self, argc, argv, flags);
 	Qtty::setup(*static_cast<QApplication *>(self));
+	Qtty::fit_grid_to_terminal();
 }
 
 // The largest of the windows that are shown, which is the program's own among

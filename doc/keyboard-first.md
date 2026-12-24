@@ -1901,6 +1901,12 @@ pixels holds as many characters as anywhere; pictures are still sent at the
 terminal's own resolution. `grid_font_for_cell()` is the function, and
 `QTTY_GRID=font` keeps the font's own cell. The grid goes back when the run ends.
 
+The answer comes after your windows are built. **Call
+`Qtty::fit_grid_to_terminal()` straight after `setup()`** where the program is
+going to run on the terminal, and what measures its font once, in a
+constructor or a terminal view, measures the grid it will be drawn on. Not in
+a snapshot test, which is to look the same in every terminal.
+
 **And a font need not be installed.** `Qtty::add_font_file(path)`
 registers a file with Qt and returns the family it holds, or an empty
 string when the file could not be read:

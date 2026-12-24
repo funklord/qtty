@@ -12958,3 +12958,11 @@ find = "\t\tfor (int y = all.top(); opaque && y <= all.bottom(); ++y)\n"
 into = "\t\tfor (int y = all.top(); !opaque && y <= all.bottom(); ++y)\n"
 count = 1
 check = "and the row it ends in is its own, with nothing in it of the window behind"
+
+[[sabotage]]
+name = "the kernel's word on the terminal's cell is not taken"
+file = "src/runtime/application.cpp"
+find = "\treturn fit_grid_to_cell(cell);\n"
+into = "\treturn false;\n"
+count = 1
+check = "and one that gives them has its cell before the program's first window"

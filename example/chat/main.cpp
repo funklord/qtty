@@ -110,6 +110,7 @@ int main(int argc, char **argv) {
 	QApplication app(argc, argv);
 #ifndef QTTY_NO_TUI
 	if (tui) Qtty::setup(app);                 // BEFORE any widget
+	if (tui) Qtty::fit_grid_to_terminal();
 #endif
 
 	ChatWindow win;                            // identical in both frontends

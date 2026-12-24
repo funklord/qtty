@@ -224,6 +224,7 @@ int main(int argc, char **argv) {
 	if (tui) Qtty::prepare_environment();
 	QApplication app(argc, argv);
 	if (tui) Qtty::setup(app);
+	if (tui) Qtty::fit_grid_to_terminal();
 
 	QImage backdrop;
 	for (int i = 1; i < argc; ++i)

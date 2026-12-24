@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3022 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3024 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65886,3 +65886,14 @@ times in about 50 runs under load, and not in some 70 since. A tab strip or a
 window left by an earlier check was the theory, and is refuted. The check prints
 what it saw when it fails.
 
+### 8.878 A view that measures its font once (2026-12-24)
+
+qterminal had a blank row in every six and its cursor a cell off. Its view works
+out its row height in `setVTFont()` and never again, on the font's own 10x19,
+and the terminal's 8x17 came after the window was built. Whatever measures in a
+constructor had the same. The kernel knows the cell before that where the
+terminal tells it (kitty, foot, xterm, tmux and ssh pass it on), so
+`fit_grid_to_terminal()` takes it from `TIOCGWINSZ`, and `qtty-run` calls it.
+
+Not inside `setup()`, which cannot tell a run from a snapshot test started in a
+terminal: the test would be laid out in that terminal's cell (G4).
