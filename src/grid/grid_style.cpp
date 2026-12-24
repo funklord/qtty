@@ -1881,6 +1881,17 @@ QStringList text_rows(const QString &text, int cells, int most, bool wrap,
 	return out;
 }
 
+// The pieces a row may be broken between.
+static QStringList words_of(const QString &text) {
+	QStringList out;
+	QTextBoundaryFinder breaks(QTextBoundaryFinder::Line, text);
+	for (int from = 0, to; from >= 0 && from < text.size(); from = to) {
+		to = int(breaks.toNextBoundary());
+		out << text.mid(from, to < 0 ? -1 : to - from).trimmed();
+	}
+	return out;
+}
+
 // How many pixels the cells of a text's wide clusters are past the width the
 // font gives them. Qt measures by the font and a CJK character is narrower in
 // it than the two cells it is drawn in.
@@ -3222,8 +3233,17 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 			if (picture && beside)
 				room -= qMax(1, qRound(vi->decorationSize.width()
 				                       / double(cw))) + 1;
-			const bool wrap = (vi->features & QStyleOptionViewItem::WrapText)
-			               && room > 0;
+			bool wrap = vi->features & QStyleOptionViewItem::WrapText;
+			// Except under an icon, where Qt breaks it at the icon's width
+			// when it is given no other, and no word is broken. LXQt's
+			// settings measure a page's name so and take off the rows that
+			// their own width saves; told of one row, they had one for all.
+			if (wrap && !beside && !vi->rect.isValid()) {
+				room = vi->decorationSize.width() / cw;
+				for (const QString &word : words_of(vi->text))
+					room = qMax(room, text_cells(word));
+			}
+			wrap = wrap && room > 0;
 			const QStringList lines = text_rows(vi->text, wrap ? room : INT_MAX,
 			                                    0, wrap);
 			int longest = 0;

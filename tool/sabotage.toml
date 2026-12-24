@@ -14060,3 +14060,11 @@ find = "\t\tkept_->polish(w);\n"
 into = ""
 count = 1
 check = "a bar the program's own style holds to a height keeps it"
+
+[[sabotage]]
+name = "a caption under an icon is measured in one row"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\tif (wrap && !beside && !vi->rect.isValid()) {\n"
+into = "\t\t\tif (false) {\n"
+count = 1
+check = "a caption under an icon is broken between its words where no"

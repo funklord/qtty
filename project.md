@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3168 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3169 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -66257,3 +66257,12 @@ The kept style's `polish(QWidget *)` is called for each widget as it is polished
 where the style is a class of the program's own over `QProxyStyle`. A height it sets
 becomes the whole rows that fit in it, one at least: 24 pixels are a line and its
 air, not a row and a half. Its drawing and metrics are still not asked.
+
+### 8.895 A caption under an icon, measured with no width to wrap at (2026-12-24)
+
+LXQt's settings cut the names in their list of pages: "User Direct", and Keyboard
+twice for Keyboard and Keyboard Layout. Its delegate asks the style for the size of
+a wrapped item without giving a width. Qt breaks the text at the icon's width then,
+where the icon is above it, and between words only; the delegate measures the rows
+its own width saves and takes them off. This style answered one row, so every name
+had one.

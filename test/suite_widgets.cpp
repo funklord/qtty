@@ -12725,6 +12725,33 @@ int suite_widgets() {
 			{ QLabel any; any.ensurePolished(); }
 		}
 
+		// A caption under an icon, measured with no width given: LXQt's lists
+		// of settings pages.
+		{
+			QStyleOptionViewItem vi;
+			vi.features = QStyleOptionViewItem::HasDisplay
+			              | QStyleOptionViewItem::WrapText;
+			vi.decorationSize = QSize(32, 32);
+			vi.text = QStringLiteral("User Directories");
+			const auto asked = [&](QStyleOptionViewItem::Position at) {
+				vi.decorationPosition = at;
+				return QApplication::style()->sizeFromContents(
+				    QStyle::CT_ItemViewItem, &vi, QSize(), nullptr);
+			};
+			const QSize under = asked(QStyleOptionViewItem::Top);
+			const QSize beside = asked(QStyleOptionViewItem::Left);
+			printf("info: a caption is %dx%d under an icon and %dx%d beside"
+			       " one\n", under.width(), under.height(), beside.width(),
+			       beside.height());
+			CHECK(under.height() == 2 * GridMetrics::ch()
+			      && under.width() >= 11 * GridMetrics::cw()
+			      && under.width() < 16 * GridMetrics::cw()
+			      && beside.height() == GridMetrics::ch()
+			      && beside.width() >= 16 * GridMetrics::cw(),
+			      "a caption under an icon is broken between its words where no"
+			      " width is given, and one beside an icon is not");
+		}
+
 		// A separator whose row its neighbour rounds to, wherever in the row
 		// it stands and whichever of the two is drawn first.
 		{
