@@ -12599,7 +12599,29 @@ int suite_widgets() {
 			Qtty::release_terminal(&terminal);
 			return b.at(0, 0).fg;
 		};
+		// The same ink on an item of a list, with either delegate.
+		const auto item_ink = [](bool delegate) {
+			Told terminal(QSize(10, 1));
+			Qtty::take_terminal(&terminal);
+			QListWidget w;
+			w.setFrameShape(QFrame::NoFrame);
+			w.setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+			auto *item = new QListWidgetItem(QStringLiteral("word"), &w);
+			item->setForeground(QColor(0, 0, 127));
+			if (delegate) w.setItemDelegate(new Qtty::CellItemDelegate(&w));
+			w.setAttribute(Qt::WA_DontShowOnScreen);
+			w.resize(GridMetrics::cells(10, 1));
+			w.show();
+			CellBuffer b(10, 1);
+			Qtty::render_once(w, b);
+			Qtty::release_terminal(&terminal);
+			for (int x = 0; x < 10; ++x)
+				if (b.at(x, 0).ch == QStringLiteral("w")) return b.at(x, 0).fg;
+			return Color();
+		};
 		const Color blue = written(QColor(0, 0, 127), QColor());
+		CHECK(item_ink(false) == blue && item_ink(true) == blue,
+		      "and so it is on an item of a list, whichever delegate draws it");
 		printf("info: dark blue on black is drawn #%06x, kind %d\n",
 		       blue.value() & 0xffffff, int(blue.kind()));
 		CHECK(blue.kind() == Color::Rgb && blue.luminance(true) >= 90

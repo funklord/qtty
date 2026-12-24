@@ -10822,7 +10822,7 @@ file = "src/runtime/application.cpp"
 find = "\tif (s_fitted_cell.isValid()) apply_font_now();\n"
 into = ""
 count = 1
-check = "and the grid goes back when the run ends"
+check = "a size the user chose is kept, and the spacing alone gives the"
 
 [[sabotage]]
 name = "grid from cell: QTTY_GRID=font ignored"
@@ -11446,7 +11446,7 @@ file = "src/render/cell_paint.cpp"
 find = "ink_over(text_on(run.color, under), run.alpha, under)"
 into = "ink_over(run.color, run.alpha, under)"
 count = 1
-check = "text nobody coloured is black or white on a ground"
+check = "dark blue on the terminal's black is a blue that can be read"
 
 [[sabotage]]
 name = "an item's text on its own ground keeps the terminal's colour"
@@ -11454,7 +11454,7 @@ file = "src/grid/grid_style.cpp"
 find = "\t\t\t\t\tfg = text_on(fg, dev->buffer().at(c.left(), c.top()).bg);"
 into = "\t\t\t\t\t;"
 count = 1
-check = "text nobody coloured is black or white on a ground"
+check = "and so it is on an item of a list, whichever delegate draws it"
 
 [[sabotage]]
 name = "a delegate's text on its own ground keeps the terminal's colour"
@@ -11462,7 +11462,7 @@ file = "src/widget/cell_item_delegate.cpp"
 find = "text_on(fg_for(opt.palette.color(QPalette::Text).rgba()), bg)"
 into = "fg_for(opt.palette.color(QPalette::Text).rgba())"
 count = 1
-check = "text nobody coloured is black or white on a ground"
+check = "and so it is on an item of a list, whichever delegate draws it"
 
 [[sabotage]]
 name = "a table's grid strikes its empty rows through"
