@@ -44,7 +44,8 @@ esac
 
 # shellcheck disable=SC2046
 g++ -std=c++17 -fPIC -shared -w -o "$out/$name.shim$qt.so" "$root/tool/run/preload.cpp" \
-	-I"$root/include" $(pkg-config --cflags --libs Qt${qt}Widgets) "$lib" -lz -ldl
+	-I"$root/include" $(pkg-config --cflags Qt${qt}Widgets) "$lib" \
+	$(pkg-config --libs Qt${qt}Widgets Qt${qt}DBus) -lz -ldl
 
 cat > "$out/$name.inside.sh" <<'INSIDE'
 name=$1 shim=$2
