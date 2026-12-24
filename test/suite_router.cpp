@@ -3777,13 +3777,15 @@ int suite_router() {
 			return sc;
 		};
 		shortcut("Ctrl+B", shown, &control);
-		shortcut("Ctrl+Y", hidden, &hidden_alone);
+		// Not Ctrl+Y, nor Ctrl+K below: the focused field takes both, redo and
+		// delete to the end of the line, before any shortcut is looked at.
+		shortcut("Ctrl+G", hidden, &hidden_alone);
 		auto *off = new QWidget(&win);
 		off->setEnabled(false);
 		shortcut("Ctrl+J", off, &disabled_owner);
 
 		auto *on_hidden = new QAction(QStringLiteral("Find again"), hidden);
-		on_hidden->setShortcut(QKeySequence(QStringLiteral("Ctrl+K")));
+		on_hidden->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+K")));
 		QObject::connect(on_hidden, &QAction::triggered, [&] { ++hidden_action; });
 		hidden->addAction(on_hidden);
 
@@ -3816,9 +3818,9 @@ int suite_router() {
 		                   && !off->isEnabled() && !file->isVisible()
 		                   && !buried_host->isVisible();
 		r.on_key({Qt::Key_B, QString(), true, false, false});
-		r.on_key({Qt::Key_Y, QString(), true, false, false});
+		r.on_key({Qt::Key_G, QString(), true, false, false});
 		r.on_key({Qt::Key_J, QString(), true, false, false});
-		r.on_key({Qt::Key_K, QString(), true, false, false});
+		r.on_key({Qt::Key_K, QString(), true, false, true});
 		r.on_key({Qt::Key_S, QString(), true, false, false});
 		r.on_key({Qt::Key_D, QString(), true, false, true});
 		QCoreApplication::processEvents();
@@ -3864,7 +3866,7 @@ int suite_router() {
 		      "and one chord claimed by a visible page and a hidden one is no"
 		      " conflict, only one of them being able to answer");
 		CHECK(listed_keys.contains(QStringLiteral("Ctrl+B"))
-		      && !listed_keys.contains(QStringLiteral("Ctrl+Y"))
+		      && !listed_keys.contains(QStringLiteral("Ctrl+G"))
 		      && !listed_keys.contains(QStringLiteral("Ctrl+J")),
 		      "and the help line carries the chord that can fire and leaves"
 		      " out the ones whose owners cannot");

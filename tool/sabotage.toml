@@ -5175,7 +5175,7 @@ check = "the page lists exactly the audit questions these checks call"
 name = "the grid guard cannot say whether it is watching"
 file = "src/grid/grid_style.cpp"
 find = "bool GridGuard::installed() { return s_guard != nullptr; }"
-into = "bool GridGuard::installed() { return s_violations == 0 ? false : true; }"
+into = "bool GridGuard::installed() { return false; }"
 count = 1
 check = "the grid guard says whether it is watching"
 
@@ -5421,7 +5421,7 @@ file = "src/render/cell_paint.cpp"
 find = "\tconst bool thin_x = m.width() < cw, thin_y = m.height() < ch;"
 into = "\tconst bool thin_x = false, thin_y = false;"
 count = 1
-check = "a mark inside a row lands in that row"
+check = "and one with a row to itself on every side is whole"
 
 [[sabotage]]
 # A SPANNING shape taking the cell its top edge sits in, rather than the
@@ -13698,3 +13698,11 @@ find = "\t\t\tif (opt->palette.color(QPalette::Base).alpha() > 0) {"
 into = "\t\t\tif (true) {"
 count = 1
 check = "and one whose paper is glass has the ground under it"
+
+[[sabotage]]
+name = "a line in dots is drawn over a label"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\tif (!dots && cell.ch != QStringLiteral(\" \")\n\t\t\t    && !rule_arms(buf, x, y)) continue;"
+into = ""
+count = 1
+check = "neither a rule nor a diagonal overwrites a cell that holds a glyph"

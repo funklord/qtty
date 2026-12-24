@@ -5676,7 +5676,20 @@ int suite_render(bool record) {
 			p.drawLine(QLineF(0, 0, cw * 10, ch * 10));
 			p.drawLine(QLineF(0, ch / 2.0, cw * 10, ch / 2.0));
 		}
-		if (over.to_text() == labelled)
+		// And a stroke that is mostly rules, which is drawn by a third road.
+		Qtty::CellBuffer bent(10, 4);
+		bent.text(3, 1, QStringLiteral("##"));
+		{
+			Qtty::CellPaintDevice dev(bent);
+			QPainter p(&dev);
+			const QPointF turns[] = { QPointF(0, ch * 1.5),
+			                          QPointF(cw * 8.5, ch * 1.5),
+			                          QPointF(cw * 8.5, ch * 3.5) };
+			p.drawPolyline(turns, 3);
+		}
+		const QString beside = bent.to_text().split(QLatin1Char('\n')).value(1);
+		if (over.to_text() == labelled && beside.mid(3, 2) == QStringLiteral("##")
+		    && beside.at(2) != QLatin1Char(' ') && beside.at(5) == beside.at(2))
 			printf("PASS: neither a rule nor a diagonal overwrites a cell that"
 			       " holds a glyph\n");
 		else {
