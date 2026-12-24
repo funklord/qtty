@@ -11349,8 +11349,8 @@ check = "and the report of letters claimed twice names the menu first, which is 
 [[sabotage]]
 name = "cut: a picture shows through the window above it"
 file = "src/runtime/compositor.cpp"
-find = "\t\t\tcovers(cells_at(w, at), dev.placements.size());\n"
-into = "\t\t\t(void)cells_at(w, at);\n"
+find = "\t\tif (opaque) covers(all, dev.placements.size());\n"
+into = ""
 count = 1
 check = "nor over a menu"
 
@@ -12950,3 +12950,11 @@ into = "\t\t\tgrab_ = nullptr;\n\t\t}\n\t\tset_focus_widget(input_scope()->focus
 count = 1
 expect = "crash"
 check = "a key or a press that deletes the program's window is survived"
+
+[[sabotage]]
+name = "a dialog that ends inside a row shows the window behind in it"
+file = "src/runtime/compositor.cpp"
+find = "\t\tfor (int y = all.top(); opaque && y <= all.bottom(); ++y)\n"
+into = "\t\tfor (int y = all.top(); !opaque && y <= all.bottom(); ++y)\n"
+count = 1
+check = "and the row it ends in is its own, with nothing in it of the window behind"

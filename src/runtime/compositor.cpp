@@ -1308,8 +1308,23 @@ void Compositor::compose(CellBuffer &out) {
 	auto draw = [&](QWidget *w, QPoint at) {
 		// Not a translucent one, which is drawn to be seen through: a
 		// caption over a film does not blank the film it lies on.
-		if (!w->testAttribute(Qt::WA_TranslucentBackground))
-			covers(cells_at(w, at), dev.placements.size());
+		const QRect all = cells_at(w, at);
+		const bool opaque = !w->testAttribute(Qt::WA_TranslucentBackground);
+		if (opaque) covers(all, dev.placements.size());
+		// A row or a column it only reaches into is its own as well. A fill
+		// takes whole cells, so the window behind stood in the last row of
+		// Mixxx's questions, between the buttons and the frame.
+		const QRect whole(all.topLeft(), QSize(w->width() / cw, w->height() / ch));
+		QVector<QPoint> partial;
+		for (int y = all.top(); opaque && y <= all.bottom(); ++y)
+			for (int x = all.left(); x <= all.right(); ++x)
+				if (!whole.contains(x, y) && out.writable(x, y)) partial << QPoint(x, y);
+		for (const QPoint &c : std::as_const(partial)) {
+			out.set_glyph(c.x(), c.y(), QStringLiteral(" "));
+			Cell &cell = out.at(c.x(), c.y());
+			cell.fg = cell.bg = Color();
+			cell.attrs = Attrs();
+		}
 		dev.origin = at;
 		quiet_effects(w, effects_off_);
 		const RootPrerender root(w);           // a window that is a surface
@@ -1318,6 +1333,13 @@ void Compositor::compose(CellBuffer &out) {
 		          QWidget::RenderFlags(QWidget::DrawWindowBackground | QWidget::DrawChildren));
 		p.end();
 		dev.settle_placements();
+		// In the window's colour, which its first cell has.
+		if (!partial.isEmpty() && out.writable(all.left(), all.top())) {
+			const Color ground = out.at(all.left(), all.top()).bg;
+			for (const QPoint &c : std::as_const(partial))
+				if (out.at(c.x(), c.y()).bg.kind() == Color::Default)
+					out.at(c.x(), c.y()).bg = ground;
+		}
 		// Inside the lambda rather than after the walk, because the origin
 		// is per-window: every top-level is drawn at its own position and
 		// apply_blink() maps a widget rectangle into the buffer through that

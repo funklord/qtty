@@ -15647,8 +15647,19 @@ int suite_router() {
 		uneven.setFixedSize(20 * cw, 4 * ch - 2);
 		uneven.show();
 		QCoreApplication::processEvents();
+		QLabel full(&host);                        // the window behind, full
+		full.setText(QStringList(QVector<QString>(12, QString(50,
+		    QLatin1Char('#'))).toList()).join(QLatin1Char('\n')));
+		full.setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(50, 12)));
+		full.show();
 		CellBuffer whole(50, 12);
 		bc.compose(whole);
+		CHECK(whole.to_text().contains(QStringLiteral("\u2502Cancel")
+		                               + QString(14, QLatin1Char(' '))
+		                               + QStringLiteral("\u2502#")),
+		      "and the row it ends in is its own, with nothing in it of the"
+		      " window behind");
+		full.hide();
 		CHECK(whole.to_text().contains(QStringLiteral("\u2502Cancel")),
 		      "a dialog that ends inside a row has its frame under that row "
 		      "and not through it");

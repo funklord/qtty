@@ -78,17 +78,16 @@ inline bool ours(void *caller) {
 } // namespace state_detail
 } // namespace Qtty
 
-// Not inlined, or the caller would be the caller's caller.
-#define QTTY_FOR_CALLER __attribute__((noinline))
+// `noinline` on those that ask who called, or it would be the caller's caller.
 
-QTTY_FOR_CALLER bool QWidget::hasFocus() const {
+__attribute__((noinline)) bool QWidget::hasFocus() const {
 	using namespace Qtty::state_detail;
 	if (ours(__builtin_return_address(0))) return Qtty::has_focus(this);
 	static auto *const f = qt<bool(const QWidget *)>("_ZNK7QWidget8hasFocusEv");
 	return f && f(this);
 }
 
-QTTY_FOR_CALLER bool QWidget::isActiveWindow() const {
+__attribute__((noinline)) bool QWidget::isActiveWindow() const {
 	using namespace Qtty::state_detail;
 	if (ours(__builtin_return_address(0)))
 		return window() == Qtty::active_window()
@@ -97,7 +96,7 @@ QTTY_FOR_CALLER bool QWidget::isActiveWindow() const {
 	return f && f(this);
 }
 
-QTTY_FOR_CALLER QWidget *QApplication::focusWidget() {
+__attribute__((noinline)) QWidget *QApplication::focusWidget() {
 	using namespace Qtty::state_detail;
 	if (ours(__builtin_return_address(0)))
 		return Qtty::terminal_focused() ? Qtty::focusWidget() : nullptr;
@@ -105,14 +104,14 @@ QTTY_FOR_CALLER QWidget *QApplication::focusWidget() {
 	return f ? f() : nullptr;
 }
 
-QTTY_FOR_CALLER QWidget *QApplication::activeWindow() {
+__attribute__((noinline)) QWidget *QApplication::activeWindow() {
 	using namespace Qtty::state_detail;
 	if (ours(__builtin_return_address(0))) return Qtty::active_window();
 	static auto *const f = qt<QWidget *()>("_ZN12QApplication12activeWindowEv");
 	return f ? f() : nullptr;
 }
 
-QTTY_FOR_CALLER QWidget *QApplication::widgetAt(const QPoint &at) {
+__attribute__((noinline)) QWidget *QApplication::widgetAt(const QPoint &at) {
 	using namespace Qtty::state_detail;
 	if (ours(__builtin_return_address(0))) return Qtty::widget_at(at);
 	static auto *const f = qt<QWidget *(const QPoint &)>(
@@ -120,7 +119,7 @@ QTTY_FOR_CALLER QWidget *QApplication::widgetAt(const QPoint &at) {
 	return f ? f(at) : nullptr;
 }
 
-QTTY_FOR_CALLER QWidget *QApplication::topLevelAt(const QPoint &at) {
+__attribute__((noinline)) QWidget *QApplication::topLevelAt(const QPoint &at) {
 	using namespace Qtty::state_detail;
 	if (ours(__builtin_return_address(0))) {
 		QWidget *const w = Qtty::widget_at(at);
@@ -131,14 +130,13 @@ QTTY_FOR_CALLER QWidget *QApplication::topLevelAt(const QPoint &at) {
 	return f ? f(at) : nullptr;
 }
 
-QTTY_FOR_CALLER void QWidget::activateWindow() {
+__attribute__((noinline)) void QWidget::activateWindow() {
 	using namespace Qtty::state_detail;
 	if (ours(__builtin_return_address(0)) && window()->isVisible()) window()->raise();
 	static auto *const f = qt<void(QWidget *)>("_ZN7QWidget14activateWindowEv");
 	if (f) f(this);
 }
 
-#undef QTTY_FOR_CALLER
 
 Qt::MouseButtons QGuiApplication::mouseButtons() {
 	if (Qtty::is_tui_active()) return Qtty::held_buttons();
