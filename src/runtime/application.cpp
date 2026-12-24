@@ -1325,10 +1325,14 @@ bool fit_grid_to_cell(QSize cell) {
 	return install_grid_font(f);
 }
 
+// What the kernel said of it before any run, for terminal_area().
+static QSize s_cells_before;
+
 bool fit_grid_to_terminal(int terminal) {
 	winsize ws{};
-	if (ioctl(terminal, TIOCGWINSZ, &ws) != 0 || !ws.ws_col || !ws.ws_row
-	    || !ws.ws_xpixel || !ws.ws_ypixel) {
+	if (ioctl(terminal, TIOCGWINSZ, &ws) != 0) ws = winsize{};
+	s_cells_before = QSize(ws.ws_col, ws.ws_row);    // empty where it has none
+	if (!ws.ws_col || !ws.ws_row || !ws.ws_xpixel || !ws.ws_ypixel) {
 		qCDebug(lc_application, "descriptor %d gives no size in pixels, so the"
 		        " grid is fitted when the terminal answers", terminal);
 		return false;
@@ -1577,6 +1581,13 @@ void audio_sync_next_frame(int stream, qint64 sample) {
 QSize terminal_cells() {
 	const ITerminalBackend *b = g_session ? g_session : g_backend;
 	return b ? b->size() : QSize();
+}
+
+QRect terminal_area() {
+	const QSize run = terminal_cells(), cells = run.isEmpty() ? s_cells_before : run;
+	return cells.isEmpty() ? QRect()
+	                       : QRect(QPoint(0, 0), GridMetrics::cells(cells.width(),
+	                                                                cells.height()));
 }
 
 // Whether the terminal has the keyboard focus. application.h carries the

@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3161 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3164 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -66201,3 +66201,20 @@ separator. A dock is on the grid whatever its name.
 A disabled icon is a dark one at half strength, and `icon_on_ground()` passed over
 every pixel under half: Okular's page arrows were dark grey on black. A pixel
 counts by how strongly it is laid on, from a quarter up; below that is a shadow.
+
+### 8.891 A program that asks for its screen is told the terminal (2026-12-24) {#screen-is-terminal}
+
+Qt has a screen of 10000 by 10000 pixels here, or it moves and folds menus that
+fit the terminal (8.466). A program that sizes something by its screen got that
+number: Qt Designer's New Form draws a preview at an eighth of it, and 1344 pixels
+of preview left Create and Close 40 rows under the terminal's last, reachable
+by Return alone.
+
+`QScreen`'s geometry and sizes, and `QDesktopWidget`'s in Qt 5, are defined for the
+program by `qtty/qscreen_geometry.h`, which `unmodified.h` includes and so
+`qtty-run` has: the terminal for a caller outside Qt, Qt's own answer for Qt, told
+apart by the return address as `qapplication_state.h` does (`qt_caller.h` is what
+they share). `Qtty::terminal_area()` is the call without the header. It is known
+before a run where the kernel gives the size, since a window is mostly sized in
+its constructor. Rejected: a screen of the terminal's size for all, which is the
+fault that 8.466 mended.

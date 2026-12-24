@@ -189,6 +189,13 @@ Capabilities capabilities();
 // behind "is this terminal narrow enough that the sidebar should go".
 QSize terminal_cells();
 
+// The same in the pixels of the grid, from 0,0: what a program reads as its
+// screen's geometry to size a window or a preview by. QScreen's own answer is a
+// screen far larger than the terminal (qtty/qscreen_geometry.h gives it this
+// one). Known before a run too where fit_grid_to_terminal() was called; empty
+// where there is no terminal.
+QRect terminal_area();
+
 // Whether the terminal window or tab qtty is drawing into has the keyboard
 // focus, the way QWidget::isActiveWindow() answers for a desktop window.
 // True until something says otherwise.

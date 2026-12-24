@@ -22,6 +22,7 @@
 #include <unistd.h>
 #include <qtty/qapplication_beep.h>
 #include <qtty/qapplication_state.h>
+#include <qtty/qscreen_geometry.h>
 #include <QtWidgets>
 #include <QScreen>
 #include <QProcess>
@@ -736,7 +737,42 @@ int suite_runtime() {
 		CHECK(GridMetrics::cw() == 9 && GridMetrics::ch() == 18,
 		      "which a question asked first, a run of its own, leaves as it was");
 		apply_font_now();
+		const QRect before = QGuiApplication::primaryScreen()->geometry();
+		CHECK(before == QRect(QPoint(0, 0), GridMetrics::cells(80, 24)),
+		      "a program that asks for its screen is given the terminal, before"
+		      " its first window");
 		::close(tty);
+		fit_grid_to_terminal(-1);
+		QWidget shown;
+		QRect full, usable;
+		int menu = 0;
+		QTimer asks;
+		QObject::connect(&asks, &QTimer::timeout, qApp, [&] {
+			asks.stop();
+			full = QGuiApplication::primaryScreen()->geometry();
+			usable = QGuiApplication::screens().first()->availableGeometry();
+			// Forty rows, in Qt's own code: one column on Qt's own screen.
+			QMenu tall;
+			for (int i = 0; i < 40; ++i) tall.addAction(QStringLiteral("Item"));
+			menu = tall.sizeHint().height() / GridMetrics::ch();
+			QCoreApplication::quit();
+		});
+		asks.start(20);
+		{
+			NullBackend small(QSize(40, 12));
+			exec(*qApp, shown, small);
+		}
+		asks.stop();
+		const QRect here(QPoint(0, 0), GridMetrics::cells(40, 12));
+		CHECK(full == here && usable == here,
+		      "and the one it runs in, while it runs");
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		CHECK(menu >= 40, "but Qt is not, or it would fold a menu of forty rows");
+#else
+		(void)menu;
+		printf("SKIP: but Qt is not, or it would fold a menu of forty rows: the"
+		       " screen of Qt 5 is no larger\n");
+#endif
 	}
 
 	// ---- a program that decides at its start, and what it holds ------------

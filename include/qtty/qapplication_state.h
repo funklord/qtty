@@ -30,51 +30,18 @@
 #pragma once
 #include <QApplication>
 #include <QWidget>
-#include <dlfcn.h>
-#include <link.h>
 #include "qtty/application.h"
 #include "qtty/grid.h"
+#include "qtty/qt_caller.h"
 
 namespace Qtty {
 namespace state_detail {
 
-template <typename Function>
-Function *qt(const char *name) {
-	return reinterpret_cast<Function *>(dlsym(RTLD_NEXT, name));
-}
-
-// Where the Widgets library's code is, found once. Not dladdr() for each call:
-// that reads a library's whole symbol table, and Qt asks hasFocus() of every
-// widget it lays out.
-struct Code {
-	quintptr inside = 0, from = 0, to = 0;
-};
-
-inline int find_code(dl_phdr_info *object, size_t, void *into) {
-	Code *const c = static_cast<Code *>(into);
-	for (int i = 0; i < object->dlpi_phnum; ++i) {
-		const auto &part = object->dlpi_phdr[i];
-		const quintptr start = object->dlpi_addr + part.p_vaddr;
-		if (part.p_type != PT_LOAD || c->inside < start
-		    || c->inside - start >= part.p_memsz) continue;
-		c->from = start;
-		c->to = start + part.p_memsz;
-		return 1;
-	}
-	return 0;
-}
-
 // Is the terminal's answer the one to give to who called from here?
 inline bool ours(void *caller) {
 	if (!is_tui_active()) return false;
-	static const Code widgets = [] {
-		Code c;
-		c.inside = quintptr(dlsym(RTLD_NEXT, "_ZNK7QWidget8hasFocusEv"));
-		if (c.inside) dl_iterate_phdr(find_code, &c);
-		return c;
-	}();
-	const quintptr at = quintptr(caller);
-	return at < widgets.from || at >= widgets.to;
+	static const Code widgets = code_of("_ZNK7QWidget8hasFocusEv");
+	return !widgets.has(caller);
 }
 
 } // namespace state_detail

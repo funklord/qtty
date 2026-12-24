@@ -415,7 +415,9 @@ an empty `QSize` when none is -- so a narrow terminal can collapse a
 sidebar, choose a one-column form, or shorten a table, the way the same
 application would against a small window on a desktop. It asks the live
 backend each time rather than handing back something measured at startup,
-because a user resizes a terminal whenever they like.
+because a user resizes a terminal whenever they like. `Qtty::terminal_area()`
+is the same in pixels, for code that sizes a dialog or a preview by its
+screen; `#include <qtty/qscreen_geometry.h>` has `QScreen` answer with it.
 
 **What it is not is the room you have to draw in**, and the difference
 catches people. The window bar takes a row off the top when it is shown,
@@ -2143,7 +2145,8 @@ them, by one line in one of its source files:
 
 or, for these, `QDrag::exec()`, `QSystemTrayIcon`,
 `QPainter::drawGlyphRun()` and what Qt answers about the focus, the active
-window and the buttons held (`qtty/qapplication_state.h`) together,
+window and the buttons held (`qtty/qapplication_state.h`), and the size of the
+screen (`qtty/qscreen_geometry.h`) together,
 `#include <qtty/unmodified.h>`. `alert()` then rings only while the
 terminal is not the one being typed into. Without it both calls, static
 and non-virtual, end at the platform:
