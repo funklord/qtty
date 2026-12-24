@@ -252,9 +252,10 @@ int suite_router() {
 	// top-level widget carrying Qt::Popup, so asking "is this action's widget
 	// in the current window" as w->window() == scope answers with the menu
 	// itself and refuses every menu shortcut in every application. What holds
-	// is the parent chain, and this is what says so.
+	// is where the menu's own action is, and this is what says so.
 	int printed = 0;
 	QMenu *file_menu = new QMenu(QStringLiteral("&File"), &win);
+	win.addAction(file_menu->menuAction());
 	QAction *print_it = file_menu->addAction(QStringLiteral("&Print"));
 	print_it->setShortcut(QKeySequence(QStringLiteral("Ctrl+P")));
 	QObject::connect(print_it, &QAction::triggered, [&] { ++printed; });
@@ -10421,7 +10422,9 @@ int suite_router() {
 			      "and resting there raises its tool tip, which is a layer "
 			      "on the screen");
 			// Over the button, where a tip lies on what it is about.
-			if (label) label->move(hb->mapTo(&win, QPoint(0, 0)));
+			// Under the pointer's own cell, which a short one need not be.
+			if (label) label->move(c.x() * GridMetrics::cw(),
+			                       c.y() * GridMetrics::ch());
 			r.on_mouse({c + QPoint(1, 0), 0, false, false, true, 0});
 			const bool reached = hb->underMouse();
 			int through = 0;
@@ -18047,6 +18050,142 @@ int suite_router() {
 		CHECK(closes(Pressed), "and one that a key's press closes is not asked"
 		      " which keys have run out");
 		qApp->setProperty("qtty.key_releases_active", QVariant());
+	}
+
+	// ---- keys that belong to neither an action nor a plain QShortcut -----
+	{
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		auto *v = new QVBoxLayout(&win);
+		auto *start = new QLineEdit;
+		v->addWidget(start);
+		int ran = 0, greyed = 0, marked = 0;
+		auto *run = new QPushButton(QStringLiteral("Run"));
+		run->setShortcut(QKeySequence(Qt::Key_F5));
+		QObject::connect(run, &QPushButton::clicked, &win, [&] { ++ran; });
+		auto *off = new QPushButton(QStringLiteral("Off"));
+		off->setShortcut(QKeySequence(Qt::Key_F4));
+		off->setEnabled(false);
+		QObject::connect(off, &QPushButton::clicked, &win, [&] { ++greyed; });
+		auto *letter = new QPushButton(QStringLiteral("&Mark"));
+		QObject::connect(letter, &QPushButton::clicked, &win, [&] { ++marked; });
+		for (auto *b : {run, off, letter}) v->addWidget(b);
+		auto *zone = new QGroupBox(QStringLiteral("&Zone"));
+		auto *zv = new QVBoxLayout(zone);
+		auto *one = new QRadioButton(QStringLiteral("1"));
+		auto *two = new QRadioButton(QStringLiteral("2"));
+		two->setChecked(true);
+		zv->addWidget(one);
+		zv->addWidget(two);
+		v->addWidget(zone);
+		auto *extra = new QGroupBox(QStringLiteral("E&xtra"));
+		extra->setCheckable(true);
+		int clicks = 0;
+		QObject::connect(extra, &QGroupBox::clicked, &win, [&] { ++clicks; });
+		(new QVBoxLayout(extra))->addWidget(new QLineEdit);
+		v->addWidget(extra);
+		win.resize(GridMetrics::cells(30, 20));
+		win.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&win);
+		start->setFocus();
+		r.on_key({Qt::Key_F5, QString(), false, false, false});
+		r.on_key({Qt::Key_F4, QString(), false, false, false});
+		r.on_key({0, QStringLiteral("m"), false, true, false});
+		CHECK(ran == 1 && greyed == 0 && marked == 1,
+		      "the key a button was given with setShortcut() clicks it, unless"
+		      " it is disabled");
+		CHECK(Qtty::shortcut_help(&win).contains({QStringLiteral("F5"),
+		                                          QStringLiteral("Run")})
+		      && Qtty::shortcut_conflicts(&win).isEmpty(),
+		      "and is among the keys the window is said to answer");
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		QShortcut both(&win);
+		both.setKeys({QKeySequence(Qt::Key_F7), QKeySequence(Qt::Key_F8)});
+		int fired = 0;
+		QObject::connect(&both, &QShortcut::activated, &win, [&] { ++fired; });
+		r.on_key({Qt::Key_F7, QString(), false, false, false});
+		const int first = fired;
+		r.on_key({Qt::Key_F8, QString(), false, false, false});
+		CHECK(first == 1 && fired == 2,
+		      "a shortcut with two keys answers the second as well");
+#endif
+		r.on_key({0, QStringLiteral("z"), false, true, false});
+		CHECK(win.focusWidget() == two,
+		      "Alt and the letter in a group box's title goes into the group,"
+		      " to the radio button that is on");
+		start->setFocus();
+		r.on_key({0, QStringLiteral("x"), false, true, false});
+		CHECK(win.focusWidget() == extra && !extra->isChecked() && clicks == 1,
+		      "and clicks one that has a check mark of its own");
+	}
+
+	// ---- where a menu's keys answer from ---------------------------------
+	//
+	// From what its own action is on, which is Qt's rule, and not from the
+	// widget that owns the QMenu. A menu that leads back into itself is in it
+	// for the loop.
+	{
+		QMainWindow win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		auto *field = new QLineEdit;
+		win.setCentralWidget(field);
+		QString fired;
+		const auto add = [&](QMenu *menu, int key) {
+			QAction *const a = menu->addAction(QString(QChar(key)));
+			a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key(key)));
+			QObject::connect(a, &QAction::triggered, &win, [&fired, key] {
+				fired += QChar(key);
+			});
+		};
+		QMenu *const edit = win.menuBar()->addMenu(QStringLiteral("Edit"));
+		add(edit, Qt::Key_G);
+		QMenu *const sub = edit->addMenu(QStringLiteral("More"));
+		add(sub, Qt::Key_R);
+		sub->addAction(edit->menuAction());
+		QMenu nobodys(QStringLiteral("Tools"));
+		add(&nobodys, Qt::Key_T);
+		win.menuBar()->addMenu(&nobodys);
+		add(new QMenu(&win), Qt::Key_J);
+		QMenu dropped;
+		add(&dropped, Qt::Key_B);
+		auto *bar = win.addToolBar(QStringLiteral("bar"));
+		auto *button = new QToolButton;
+		button->setMenu(&dropped);
+		bar->addWidget(button);
+		win.resize(GridMetrics::cells(40, 10));
+		win.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&win);
+		field->setFocus();
+		const auto pressed = [&](std::initializer_list<int> keys) {
+			fired.clear();
+			for (const int key : keys)
+				r.on_key({key, QString(), true, false, false});
+			return fired;
+		};
+		const QString open = pressed({Qt::Key_G, Qt::Key_R});
+		edit->setEnabled(false);
+		const QString disabled = pressed({Qt::Key_G, Qt::Key_R});
+		edit->setEnabled(true);
+		edit->menuAction()->setVisible(false);
+		const QString hidden = pressed({Qt::Key_G, Qt::Key_R});
+		edit->menuAction()->setVisible(true);
+		sub->setEnabled(false);
+		const QString half = pressed({Qt::Key_G, Qt::Key_R});
+		CHECK(open == QLatin1String("GR") && disabled.isEmpty()
+		      && hidden.isEmpty() && half == QLatin1String("G"),
+		      "a menu that is disabled or hidden takes the keys of its actions"
+		      " with it, and those of the menus in it");
+		CHECK(pressed({Qt::Key_T}) == QLatin1String("T"),
+		      "a menu with no parent answers its keys once it is in the menu"
+		      " bar");
+		CHECK(pressed({Qt::Key_J}).isEmpty(),
+		      "and one that is in nothing, made for a right click, does not");
+		const QString shown = pressed({Qt::Key_B});
+		bar->hide();
+		CHECK(shown == QLatin1String("B") && pressed({Qt::Key_B}).isEmpty(),
+		      "a tool button's menu answers its keys while the button is there");
 	}
 
 	return fails;

@@ -7067,7 +7067,7 @@ check = "while a wheel does NOT follow the grab, which is Qt's own answer and is
 # inconsistency inside one walk. 8.506.
 name = "a mnemonic claim ignores its action's owner"
 file = "src/runtime/input_router.cpp"
-find = "\t\tif (!owners_can_answer(owners_of(a))) continue;\n\t\tif (counted.contains(a)) continue;"
+find = "\t\tif (!action_can_answer(a)) continue;\n\t\tif (counted.contains(a)) continue;"
 into = "\t\tif (false) continue;\n\t\tif (counted.contains(a)) continue;"
 count = 1
 check = "while an action on a hidden page claims no letter, nor one whose owner is disabled -- which is what this walk already did for a button and did not for an action"
@@ -7078,8 +7078,8 @@ check = "while an action on a hidden page claims no letter, nor one whose owner 
 # fired. 8.503.
 name = "an action's owner state is not read"
 file = "src/runtime/input_router.cpp"
-find = "\t\tif (!owners_can_answer(owners_of(a))) return;"
-into = "\t\tif (false) return;"
+find = "\t\t\tif (widget_can_answer(w)) out->append(w);"
+into = "\t\t\tout->append(w);"
 count = 1
 check = "nor an action on a hidden page, nor one in a menu whose own host is hidden"
 
@@ -7103,8 +7103,8 @@ check = "a shortcut owned by a hidden page does not fire, on a chord no other cl
 # 8.503.
 name = "a closed menu's own visibility decides its actions' shortcuts"
 file = "src/runtime/input_router.cpp"
-find = "\t\tif (w->windowType() == Qt::Popup) continue;"
-into = "\t\tif (false) continue;"
+find = "\t\t\tif (opener->isVisible() && opener->isEnabled())"
+into = "\t\t\tif (menu->isVisible())"
 count = 1
 check = "a shortcut on a visible enabled owner fires, and so does a menu action whose only owner is a CLOSED menu -- a popup's own visibility is not the question"
 
@@ -13173,3 +13173,76 @@ find = "\tif (state.asked && *state.asked == what_it_rests_on()) return;"
 into = "\tif (state.asked && state.asked->term == term) return;"
 count = 1
 check = "until something else on the screen needs less room"
+
+# --- 2026-12-24, eight ways the router's input differed from a desktop's.
+[[sabotage]]
+name = "a button's own key is not looked for"
+file = "src/runtime/input_router.cpp"
+find = "\t\tout.append({key, b, claim_label(b, key)});"
+into = "\t\t;"
+count = 1
+check = "the key a button was given with setShortcut() clicks it, unless it is disabled"
+
+[[sabotage]]
+name = "a button's key is described as a QShortcut's"
+file = "src/runtime/input_router.cpp"
+find = "\tif (button && !button->text().isEmpty()) return button->text();\n"
+into = ""
+count = 1
+check = "and is among the keys the window is said to answer"
+
+[[sabotage]]
+name = "only a shortcut's first key is read"
+file = "src/runtime/input_router.cpp"
+find = "= sc->keys();"
+into = "= {sc->key()};"
+count = 1
+check = "a shortcut with two keys answers the second as well"
+
+[[sabotage]]
+name = "a group box's letter goes to the first in it"
+file = "src/runtime/input_router.cpp"
+find = "\t\t\tif (radio && radio->isChecked()) {"
+into = "\t\t\tif (false) {"
+count = 1
+check = "Alt and the letter in a group box's title goes into the group, to the radio button that is on"
+
+[[sabotage]]
+name = "a group box is not clicked by its letter"
+file = "src/runtime/input_router.cpp"
+find = "\tif (box->isCheckable()) {"
+into = "\tif (false) {"
+count = 1
+check = "and clicks one that has a check mark of its own"
+
+[[sabotage]]
+name = "a menu that cannot be opened keeps its keys"
+file = "src/runtime/input_router.cpp"
+find = "\t\t\tif (opener->isVisible() && opener->isEnabled())"
+into = "\t\t\tif (true)"
+count = 1
+check = "a menu that is disabled or hidden takes the keys of its actions with it, and those of the menus in it"
+
+[[sabotage]]
+name = "the menus an action opens are not gone into"
+file = "src/runtime/input_router.cpp"
+find = "\t\tout += menu->actions();"
+into = "\t\t;"
+count = 1
+check = "a menu with no parent answers its keys once it is in the menu bar"
+
+[[sabotage]]
+name = "a menu answers from the widget that owns it"
+file = "src/runtime/input_router.cpp"
+find = "\t\t\tif (opener->isVisible() && opener->isEnabled())\n\t\t\t\tanswering_widgets(opener, met, out);"
+into = "\t\t\tif (menu->parentWidget()) out->append(menu->parentWidget());\n\t\t\telse if (opener->isVisible() && opener->isEnabled())\n\t\t\t\tanswering_widgets(opener, met, out);"
+count = 1
+check = "and one that is in nothing, made for a right click, does not"
+
+[[sabotage]]
+name = "a tool button's menu answers with the button gone"
+file = "src/runtime/input_router.cpp"
+find = "\treturn w->isVisible() && w->isEnabled();\n}\n\n// WHERE"
+into = "\treturn w->isEnabled();\n}\n\n// WHERE"
+count = 1
+check = "a tool button's menu answers its keys while the button is there"

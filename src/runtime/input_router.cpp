@@ -1048,7 +1048,7 @@ struct MnemonicClaim {
 // is one rule, and a second spelling of it here is what this file's own
 // history says costs months.
 static QVector<const QWidget *> owners_of(const QAction *a);
-static bool owners_can_answer(const QVector<const QWidget *> &owners);
+static bool action_can_answer(const QAction *a);
 
 // Is this what a menu bar has written on it?
 static bool bar_title(const QAction *a) {
@@ -1100,7 +1100,7 @@ static QVector<MnemonicClaim> mnemonic_candidates(QWidget *scope) {
 		// page's action -- measured, "'z': &Zap, &Zoom" -- where only one of
 		// the two can ever answer. That is 8.503's argument for putting the
 		// test in the enumerator rather than in the matcher, arriving again.
-		if (!owners_can_answer(owners_of(a))) continue;
+		if (!action_can_answer(a)) continue;
 		if (counted.contains(a)) continue;
 		counted.insert(a);
 		out.append({mnemonic_of(a->text()), a, a->text(), -1,
@@ -1114,6 +1114,11 @@ static QVector<MnemonicClaim> mnemonic_candidates(QWidget *scope) {
 			QWidget *buddy = l->buddy();
 			if (!buddy || !buddy->isVisible() || !buddy->isEnabled()) continue;
 			out.append({mnemonic_of(l->text()), l, l->text(), -1, 1});
+		} else if (auto *box = qobject_cast<QGroupBox *>(w)) {
+			// Only where it marks a letter: a title without one is a heading,
+			// and mnemonic_missing() would ask for a letter on every group.
+			const QChar letter = mnemonic_of(box->title());
+			if (!letter.isNull()) out.append({letter, box, box->title(), -1, 1});
 		}
 	}
 	return out;
@@ -1214,6 +1219,39 @@ QVector<QPair<QChar, QStringList>> mnemonic_conflicts(QWidget *scope) {
 	return out;
 }
 
+// What Alt and the letter in a group box's title does, which is QGroupBox's
+// own answer to its shortcut: one with a check mark is clicked and has the
+// focus itself, and any other gives it to what in it had it last, else to the
+// radio button that is on, else to the first that takes it by Tab. Qt has no
+// way to ask for it.
+static void enter_group_box(QGroupBox *box) {
+	if (box->isCheckable()) {
+		const QPointer<QGroupBox> alive(box);
+		box->setChecked(!box->isChecked());
+		if (alive) emit box->clicked(box->isChecked());
+		if (alive) box->setFocus(Qt::ShortcutFocusReason);
+		return;
+	}
+	QWidget *to = box->focusWidget();
+	if (!to || to == box) {
+		to = nullptr;
+		QWidget *w = box->nextInFocusChain();
+		for (int guard = 0; w && w != box && guard < 4096;
+		     w = w->nextInFocusChain(), ++guard) {
+			if (!box->isAncestorOf(w) || !w->isVisibleTo(box)
+			    || (w->focusPolicy() & Qt::TabFocus) != Qt::TabFocus)
+				continue;
+			const auto *const radio = qobject_cast<QRadioButton *>(w);
+			if (radio && radio->isChecked()) {
+				to = w;
+				break;
+			}
+			if (!to) to = w;
+		}
+	}
+	if (to) to->setFocus(Qt::ShortcutFocusReason);
+}
+
 bool InputRouter::match_mnemonic(const KeyEvent &k) {
 	// A mnemonic arrives as Alt with text and no Qt::Key: the terminal sends
 	// ESC then the letter. match_shortcut() has been asked first, which knows
@@ -1309,6 +1347,15 @@ bool InputRouter::match_mnemonic(const KeyEvent &k) {
 			b->click();
 			return true;
 		}
+		if (auto *box = qobject_cast<QGroupBox *>(claim.who)) {
+			qCDebug(lc_input, "Alt and its letter %s the group box \"%s\"",
+			        box->isCheckable() ? "click" : "go into",
+			        qUtf8Printable(box->title()));
+			enter_group_box(box);
+			if (QWidget *scope = input_scope())
+				set_focus_widget(scope->focusWidget(), Qt::ShortcutFocusReason);
+			return true;
+		}
 		if (auto *l = qobject_cast<QLabel *>(claim.who)) {
 			// A buddy that has gone since the claim was made: the letter
 			// answers nothing rather than reaching for a null. It cannot
@@ -1391,25 +1438,11 @@ static QVector<QWidget *> other_windows(const QWidget *scope) {
 // context from the day it was written, and the two arms disagreeing is the
 // kind of gap nobody meets until their own binding misbehaves.
 //
-// THE WINDOW CASE IS THE ONE WITH A TRAP IN IT, and the first version of this
-// fell in. A QMenu is a top-level widget carrying Qt::Popup, so "is it in this
-// window" cannot be asked as w->window() == scope -- the answer is the menu
-// itself -- AND IT CANNOT BE ASKED WITH QWidget::isAncestorOf() EITHER, which
-// is what this tried first. Qt's implementation refuses at a window boundary:
-//
-//     while (child) { if (child == this) return true;
-//                     if (child->isWindow()) return false;
-//                     child = child->parentWidget(); }
-//
-// A popup is a window, so it returns false on the first step and every menu
-// action's shortcut in every application stops working. The check written for
-// this case caught it on the first run, which is the only reason the wrong
-// version never left the tree: nothing here had ever bound a shortcut to a
-// menu action, so the whole behaviour rested on a path with no assertion over
-// it.
-//
-// So walk parentWidget() and do not stop at windows. That is the chain Qt
-// itself uses to decide where a popup belongs.
+// THE WINDOW CASE walks parentWidget() and does not stop at windows, as
+// QWidget::isAncestorOf() does: a tool bar torn off, or a dock pulled out of
+// the window, is a window of its own and still belongs to this one. A menu
+// never comes here, being asked about through its action: see
+// answering_widgets().
 static bool context_applies(Qt::ShortcutContext ctx, const QWidget *owner,
                             const QWidget *scope, const QWidget *fw) {
 	switch (ctx) {
@@ -1428,10 +1461,9 @@ static bool context_applies(Qt::ShortcutContext ctx, const QWidget *owner,
 	}
 }
 
-// The widgets an action belongs to, for the purpose above: the ones it was
-// added to, and its parent if it was added to nothing. Qt matches a
-// widget-context shortcut against any of them, so this answers as a list
-// rather than picking one.
+// The widgets an action was added to, a menu counting as one, and its parent
+// if it was added to nothing: what it is NEAR, and which buttons it keys.
+// Whether it may answer at all is answering_widgets()'s question.
 static QVector<const QWidget *> owners_of(const QAction *a) {
 	QVector<const QWidget *> out;
 	const auto associated = Qtty::associated_objects(a);
@@ -1464,49 +1496,62 @@ static QVector<const QWidget *> owners_of(const QAction *a) {
 // merely failing to, which is what the context comment above says of the same
 // fault in its own arm.
 //
-// A POPUP'S OWN VISIBILITY IS NOT THE QUESTION, and writing this as
-// `w->isVisible()` would have disabled every menu shortcut in every
-// application. A QAction in a menu is associated with the QMenu and nothing
-// else -- measured, `associatedObjects()` is one QMenu -- and a closed QMenu
-// is hidden. Qt fires that shortcut anyway:
-//
-//     closed File menu, Ctrl+S      Qt fires, the menu isVisible() false
-//     QMenu under a hidden widget   Qt refuses
-//
-// So a popup is stepped over and the question is put to what it belongs to.
-// That is the same chain the window arm walks and for the same reason: Qt
-// uses parentWidget() to decide where a popup belongs, and a popup is a
-// window, so no ancestor test that stops at a window boundary can see it.
+// Whether a menu that is CLOSED can answer is not asked here but of what opens
+// it: see answering_widgets(), below.
 static bool widget_can_answer(const QWidget *w) {
-	for (; w; w = w->parentWidget()) {
-		if (w->windowType() == Qt::Popup) continue;
-		return w->isVisible() && w->isEnabled();
-	}
-	// Nothing above it that is not a popup. Left alone rather than refused,
-	// for the reason owners_of() gives below: there is nothing to judge it
-	// by, and refusing would silently disable a binding that works today.
-	return true;
+	return w->isVisible() && w->isEnabled();
 }
 
-static bool owners_can_answer(const QVector<const QWidget *> &owners) {
-	// An action belonging to no widget has nothing to scope it by, which is
-	// the case action_context_applies() already allows through.
-	if (owners.isEmpty()) return true;
-	for (const QWidget *w : owners)
-		if (widget_can_answer(w)) return true;
-	return false;
+// WHERE AN ACTION ANSWERS FROM: the widgets it was added to that can, and for a menu
+// those that the menu's own action is on, through as many menus as there are.
+// It is QShortcutMap's walk, correctActionContext(), and every step of it is a
+// thing a program does:
+//
+//     a closed File menu             answers, though the menu is hidden
+//     setEnabled(false) on it, or
+//     its menuAction() made hidden   does not: nobody can open it
+//     addMenu(new QMenu("Tools"))    answers, having no parent at all
+//     setMenu() on a tool button     answers while the button is there
+//     new QMenu(window), for a
+//     right click or a tray icon     does not: it is on nothing
+//
+// This asked the menu's parentWidget() instead, which is who deletes it and
+// not where it is, and was wrong in the last five.
+//
+// Each action is looked at once, so a menu that leads back into itself ends.
+static void answering_widgets(const QAction *a, QSet<const QAction *> *met,
+                              QVector<const QWidget *> *out) {
+	if (met->contains(a)) return;
+	met->insert(a);
+	const auto associated = Qtty::associated_objects(a);
+	for (QObject *o : associated) {
+		if (auto *menu = qobject_cast<QMenu *>(o)) {
+			const QAction *const opener = menu->menuAction();
+			if (opener->isVisible() && opener->isEnabled())
+				answering_widgets(opener, met, out);
+		} else if (auto *w = qobject_cast<QWidget *>(o)) {
+			if (widget_can_answer(w)) out->append(w);
+		}
+	}
+}
+
+static QVector<const QWidget *> answering_widgets(const QAction *a) {
+	QVector<const QWidget *> out;
+	QSet<const QAction *> met;
+	answering_widgets(a, &met, &out);
+	return out;
+}
+
+static bool action_can_answer(const QAction *a) {
+	return !answering_widgets(a).isEmpty();
 }
 
 static bool action_context_applies(const QAction *a, const QWidget *scope,
                                    const QWidget *fw) {
 	const Qt::ShortcutContext ctx = a->shortcutContext();
 	if (ctx == Qt::ApplicationShortcut) return true;
-	const QVector<const QWidget *> owners = owners_of(a);
-	// An action belonging to no widget at all is left alone rather than
-	// refused: there is nothing to scope it by, and refusing would silently
-	// disable a binding that works today.
-	if (owners.isEmpty()) return true;
-	for (const QWidget *w : owners)
+	const QVector<const QWidget *> from = answering_widgets(a);
+	for (const QWidget *w : from)
 		if (context_applies(ctx, w, scope, fw)) return true;
 	return false;
 }
@@ -1526,7 +1571,8 @@ static bool shortcut_context_applies(const QShortcut *sc, const QWidget *fw) {
 
 // Everything that claims a chord, in THE ORDER match_shortcut() tries them:
 // actions in the scope, application-context actions in other windows, the
-// scope's QShortcuts, and application-context QShortcuts elsewhere. Four
+// scope's QShortcuts, application-context QShortcuts elsewhere, and the
+// scope's buttons that were given a key. Five
 // populations, named here once, because a report that knows three of them
 // tells an application its chords are unique when they are not -- which is
 // 8.155 exactly, and it cost a day the first time.
@@ -1546,12 +1592,35 @@ static QString claim_label(const QObject *who, const QKeySequence &key) {
 		if (!a->objectName().isEmpty()) return a->objectName();
 		return QStringLiteral("a QAction");
 	}
+	const auto *const button = qobject_cast<const QAbstractButton *>(who);
+	if (button && !button->text().isEmpty()) return button->text();
 	if (!who->objectName().isEmpty()) return who->objectName();
+	if (button)
+		return QStringLiteral("a ")
+		    + QString::fromLatin1(button->metaObject()->className());
 	const QObject *const owner = who->parent();
 	return QStringLiteral("a QShortcut(%1) on %2")
 	    .arg(key.toString(),
 	         owner ? QString::fromLatin1(owner->metaObject()->className())
 	               : QStringLiteral("nothing"));
+}
+
+// The actions on a window and on everything in it, WITH THE MENUS THEY OPEN. A
+// menu given to a menu bar or a button need be nobody's child -- Qt's own
+// addMenu(QMenu *) says that it takes no ownership -- and the children were all
+// that was looked through. Each menu is gone into once.
+static QList<QAction *> actions_within(QWidget *top) {
+	QList<QAction *> out = top->actions();
+	const auto children = top->findChildren<QWidget *>();
+	for (QWidget *c : children) out += c->actions();
+	QSet<const QMenu *> met;
+	for (int i = 0; i < int(out.size()); ++i) {
+		const QMenu *const menu = out.at(i)->menu();
+		if (!menu || met.contains(menu)) continue;
+		met.insert(menu);
+		out += menu->actions();
+	}
+	return out;
 }
 
 static QVector<ShortcutClaim> shortcut_claims(QWidget *scope) {
@@ -1572,7 +1641,7 @@ static QVector<ShortcutClaim> shortcut_claims(QWidget *scope) {
 		// is up, and a key that cannot fire is worse in a help line than an
 		// absent one, which is what that table already says of a disabled
 		// action.
-		if (!owners_can_answer(owners_of(a))) return;
+		if (!action_can_answer(a)) return;
 		if (app && a->shortcutContext() != Qt::ApplicationShortcut) return;
 		if (counted.contains(a)) return;
 		counted.insert(a);
@@ -1580,16 +1649,14 @@ static QVector<ShortcutClaim> shortcut_claims(QWidget *scope) {
 		for (const QKeySequence &s : keys)
 			if (!s.isEmpty()) out.append({s, a, claim_label(a, s), app});
 	};
-	QList<QAction *> actions = scope->actions();
-	for (QWidget *c : scope->findChildren<QWidget *>()) actions += c->actions();
-	for (QAction *a : std::as_const(actions)) add_action(a, false);
+	const QList<QAction *> actions = actions_within(scope);
+	for (QAction *a : actions) add_action(a, false);
 	for (QWidget *w : other_windows(scope)) {
-		QList<QAction *> theirs = w->actions();
-		for (QWidget *c : w->findChildren<QWidget *>()) theirs += c->actions();
-		for (QAction *a : std::as_const(theirs)) add_action(a, true);
+		const QList<QAction *> theirs = actions_within(w);
+		for (QAction *a : theirs) add_action(a, true);
 	}
 	const auto add_shortcut = [&out, &counted](QShortcut *sc, bool app) {
-		if (!sc->isEnabled() || sc->key().isEmpty()) return;
+		if (!sc->isEnabled()) return;
 		// A QShortcut's owner is its parent, where that is a widget. A
 		// non-widget parent leaves nothing to judge by and is allowed
 		// through, as an ownerless action is.
@@ -1598,13 +1665,34 @@ static QVector<ShortcutClaim> shortcut_claims(QWidget *scope) {
 		if (app && sc->context() != Qt::ApplicationShortcut) return;
 		if (counted.contains(sc)) return;
 		counted.insert(sc);
-		out.append({sc->key(), sc, claim_label(sc, sc->key()), app});
+		// EVERY KEY IT HAS. Qt 6 gives a QShortcut a list of them, and the
+		// platform's for a standard one: only the first was read, so that
+		// QKeySequence::ZoomIn answered one of its two or three.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		const QList<QKeySequence> keys = sc->keys();
+#else
+		const QList<QKeySequence> keys = {sc->key()};
+#endif
+		for (const QKeySequence &key : keys)
+			if (!key.isEmpty()) out.append({key, sc, claim_label(sc, key), app});
 	};
 	for (QShortcut *sc : scope->findChildren<QShortcut *>())
 		add_shortcut(sc, false);
 	for (QWidget *w : other_windows(scope))
 		for (QShortcut *sc : w->findChildren<QShortcut *>())
 			add_shortcut(sc, true);
+	// AND A BUTTON'S OWN, QAbstractButton::setShortcut(), which is neither of
+	// the two above. The one that Qt takes from the `&` in the text is the
+	// mnemonic table's, and claiming it here too would have the button collide
+	// with itself. Last, so that where two claim a key what a program bound by
+	// name comes first.
+	for (QAbstractButton *b : scope->findChildren<QAbstractButton *>()) {
+		const QKeySequence key = b->shortcut();
+		if (key.isEmpty() || !widget_can_answer(b)
+		    || key == QKeySequence::mnemonic(b->text()))
+			continue;
+		out.append({key, b, claim_label(b, key)});
+	}
 	return out;
 }
 
@@ -1669,7 +1757,8 @@ static bool claim_applies(const ShortcutClaim &c, QWidget *scope,
 		return action_context_applies(a, scope, fw);
 	if (const auto *sc = qobject_cast<const QShortcut *>(c.who))
 		return shortcut_context_applies(sc, fw);
-	return false;
+	// A button's key is the window's, which is where it was found.
+	return qobject_cast<const QAbstractButton *>(c.who) != nullptr;
 }
 
 // The chords more than one thing answers, and who answers -- first the one
@@ -2588,6 +2677,14 @@ bool InputRouter::match_shortcut(const KeyEvent &k) {
 			// and was ignored.
 			if (popup_owns_input) return true;   // swallowed (a QShortcut)
 			return fire(sc);
+		}
+		if (auto *button = qobject_cast<QAbstractButton *>(claim.who)) {
+			if (popup_owns_input) return true;   // swallowed (a button)
+			qCDebug(lc_input, "%s, the key given to a %s, clicks it",
+			        qUtf8Printable(claim.key.toString()),
+			        button->metaObject()->className());
+			button->click();
+			return true;
 		}
 	}
 	// The first chord of a longer one is held for the next, whichever that is:
