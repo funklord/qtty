@@ -23,4 +23,7 @@ void fill_empty_clipboard();
 // input_router.cpp's: a window that opens is drawn here and nowhere else.
 void stamp_offscreen(QWidget *w);
 
+// compositor.cpp's: a window that opens is next in the strip.
+void window_opened(QWidget *w);
+
 } // namespace Qtty

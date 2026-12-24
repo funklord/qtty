@@ -6498,6 +6498,146 @@ int suite_runtime() {
 		      "where no terminal is driven the answers are Qt's own");
 	}
 
+	// ---- the strip of windows, a dialog's place, and what each is called --
+	{
+		QVector<QPointer<QWidget>> left;
+		for (QWidget *w : QApplication::topLevelWidgets())
+			if (w->isVisible()) { left.append(w); w->hide(); }
+		const auto named = [](const QString &title) {
+			auto w = std::make_unique<QWidget>();
+			w->setAttribute(Qt::WA_DontShowOnScreen);
+			w->setWindowTitle(title);
+			w->resize(GridMetrics::cells(30, 4));
+			w->show();
+			return w;
+		};
+		std::vector<std::unique_ptr<QWidget>> windows;
+		for (int i = 0; i < 9; ++i)
+			windows.push_back(named(QStringLiteral("%1 has a long name").arg(i)));
+		QCoreApplication::processEvents();
+		InputRouter r(windows[0].get());
+		Compositor c(windows[0].get(), &r);
+		const auto row = [&](int cols) {
+			CellBuffer b(cols, 6);
+			c.compose(b);
+			return b.to_text().section(QLatin1Char('\n'), 0, 0);
+		};
+		row(140);
+		const QVector<QWidget *> tabs = window_tabs();
+		bool in_order = tabs.size() == 9;
+		for (int i = 0; i < tabs.size() && in_order; ++i)
+			in_order = tabs[i] == windows[size_t(i)].get();
+		CHECK(in_order, "windows opened before the first frame are in the strip"
+		      " in the order they were opened");
+
+		const QString even = row(110);
+		int shown = 0;
+		for (int i = 0; i < 9; ++i)
+			shown += even.contains(QStringLiteral("%1 has a").arg(i));
+		printf("info: nine windows in 110 cells |%s|\n", qPrintable(even));
+		CHECK(shown == 9 && even.count(QChar(0x2026)) == 9,
+		      "windows that do not fit have their names shortened alike, and"
+		      " are all there");
+		int seen = 0, reached = 0, asked = 0;
+		for (int cols : { 9, 12, 20, 40, 80 })
+			for (int i = 0; i < 9; ++i) {
+				set_current_window(windows[size_t(i)].get());
+				const QString at = row(cols);
+				++asked;
+				seen += at.contains(QStringLiteral("[%1").arg(i));
+				if (i == 4 && cols == 40)
+					printf("info: the fifth of nine in 40 cells |%s|\n",
+					       qPrintable(at));
+				const int before = at.indexOf(QChar(0x25c2));
+				const int after = at.indexOf(QChar(0x25b8));
+				QWidget *const back = before < 0 ? nullptr
+				    : window_tab_at(QPoint(before, 0));
+				QWidget *const on = after < 0 ? nullptr
+				    : window_tab_at(QPoint(after, 0));
+				// The one a mark goes to is not in the row, and is nearer
+				// than any other that is not.
+				const auto away = [&](QWidget *w) {
+					return w ? int(tabs.indexOf(w)) : -1;
+				};
+				reached += (before < 0 || (away(back) >= 0 && away(back) < i
+				            && !at.contains(QStringLiteral("%1 h").arg(away(back)))))
+				        && (after < 0 || (away(on) > i
+				            && !at.contains(QStringLiteral("%1 h").arg(away(on)))))
+				        && (before >= 0 || after >= 0);
+			}
+		printf("info: of %d strips too short for nine, %d had the current one and"
+		       " %d marks that led to the rest\n", asked, seen, reached);
+		CHECK(seen == asked, "the window that is shown is in the strip however"
+		      " many there are");
+		CHECK(reached == asked, "and a mark at the end is a press away from the"
+		      " ones that are not");
+
+		// A document window's title, as a desktop writes it.
+		while (windows.size() > 2) windows.pop_back();
+		windows[1]->setWindowTitle(QStringLiteral("notes[*]"));
+		windows[1]->setWindowModified(true);
+		set_current_window(windows[0].get());
+		const QString dirty = row(60);
+		windows[1]->setWindowModified(false);
+		const QString clean = row(60);
+		CHECK(dirty.trimmed().endsWith(QStringLiteral(" notes*"))
+		      && clean.trimmed().endsWith(QStringLiteral(" notes")),
+		      "the strip says a document is modified as a desktop's title does");
+		windows.pop_back();
+
+		{
+			QDialog over(windows[0].get());
+			over.setModal(true);
+			over.setAttribute(Qt::WA_DontShowOnScreen);
+			over.setWindowTitle(QStringLiteral("edit[*]"));
+			over.setWindowModified(true);
+			over.resize(GridMetrics::cells(20, 5));
+			windows[0]->resize(GridMetrics::cells(80, 24));
+			over.show();
+			QCoreApplication::processEvents();
+			QVector<QPoint> at;
+			QString framed;
+			for (const QSize &size : { QSize(80, 24), QSize(24, 7), QSize(80, 24) }) {
+				CellBuffer b(size.width(), size.height());
+				c.compose(b);
+				c.compose(b);
+				at.append(over.geometry().topLeft());
+				framed = b.to_text();
+			}
+			printf("info: a dialog over its window at %d,%d, in a small terminal"
+			       " %d,%d and then %d,%d\n", at[0].x(), at[0].y(), at[1].x(),
+			       at[1].y(), at[2].x(), at[2].y());
+			CHECK(at[1] != at[0] && at[2] == at[0],
+			      "a dialog a small terminal moved is back in its place when the"
+			      " terminal is large again");
+			CHECK(framed.contains(QStringLiteral(" edit* ")),
+			      "and its frame says it is modified");
+		}
+
+		// The first cell of a right-to-left line, at the terminal's edge.
+		QTextEdit rtl(QStringLiteral("\u0633\u0644\u0627\u0645"));
+		rtl.setFrameShape(QFrame::NoFrame);
+		rtl.setAttribute(Qt::WA_DontShowOnScreen);
+		rtl.resize(GridMetrics::cells(14, 3));
+		windows.clear();
+		rtl.show();
+		QCoreApplication::processEvents();
+		{
+			InputRouter er(&rtl);
+			Compositor ec(&rtl, &er);
+			rtl.setFocus();
+			set_focus_widget(&rtl);
+			CellBuffer b(14, 3);
+			ec.compose(b);
+			CHECK(ec.cursor_cell() == std::optional<QPoint>(QPoint(13, 0)),
+			      "a line that starts at the terminal's right edge has its caret"
+			      " in the last cell");
+		}
+		rtl.hide();
+		for (const QPointer<QWidget> &w : left) if (w) w->show();
+		GridGuard::reset();
+	}
+
 	return fails;
 }
 

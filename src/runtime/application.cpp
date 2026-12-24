@@ -1783,10 +1783,11 @@ class EarlyDialogs : public QObject {
 public:
 	explicit EarlyDialogs(QObject *parent) : QObject(parent) {}
 	bool eventFilter(QObject *o, QEvent *e) override {
-		if ((e->type() != QEvent::Show && e->type() != QEvent::Polish)
-		    || is_tui_active()) return false;
+		if (e->type() != QEvent::Show && e->type() != QEvent::Polish) return false;
 		auto *const w = qobject_cast<QWidget *>(o);
-		if (!w || !w->isWindow() || !w->isModal()) return false;
+		if (!w || !w->isWindow()) return false;
+		if (e->type() == QEvent::Show) window_opened(w);
+		if (is_tui_active() || !w->isModal()) return false;
 		stamp_offscreen(w);                    // before it is mapped, as the router
 		if (e->type() == QEvent::Polish) return false;
 		const QPointer<QWidget> dialog = w;

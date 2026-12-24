@@ -1146,7 +1146,10 @@ why.
 **What you get for free, once there is more than one window**: qtty draws
 a window strip along the top row, every window named, the current one in
 brackets -- so a person can see which one they are in and click a tab to
-change it, as well as pressing `F6`. This is the terminal's answer to a
+change it, as well as pressing `F6`. Where the names do not fit they are
+shortened alike, and where that leaves too little of them the row holds as
+many as it can with the current one among them, and an arrow at each end to
+click for the rest. This is the terminal's answer to a
 task bar, and it is better than the window title for the purpose, since
 it names all of them rather than only the one you are looking at.
 

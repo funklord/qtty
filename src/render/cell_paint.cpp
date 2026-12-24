@@ -1292,7 +1292,7 @@ void CellPaintDevice::settle_placements() {
 	QHash<int, QVector<CellImage>> cut;
 	for (const Under &u : std::as_const(under_)) {
 		QVector<QRect> over;
-		int i = 0;
+		int i = 0, ruled = 0;
 		for (int y = u.cells.top(); y <= u.cells.bottom(); ++y) {
 			QRect run;
 			const auto keep = [&] {
@@ -1312,6 +1312,7 @@ void CellPaintDevice::settle_placements() {
 				if (now.bg == was.bg && (now.ch == was.ch || now.ch == blank)
 				    && !u.cleared.contains(QPoint(x, y)))
 					continue;
+				if (now.bg == was.bg && rule_arms(buf_, x, y)) ++ruled;
 				// A space or two between words is part of the text.
 				if (!run.isNull() && x - run.right() > 3) keep();
 				if (run.isNull()) run = QRect(x, y, 1, 1);
@@ -1326,6 +1327,10 @@ void CellPaintDevice::settle_placements() {
 			over = {all};
 		}
 		if (over.isEmpty()) continue;
+		// A FRAME IS ROUND A PICTURE AND NOT OVER IT. One of a single column
+		// has the frame's side in its own cells, and nothing was left of it:
+		// the lightness strip of QColorDialog, thirteen pixels wide.
+		if (ruled == u.was.size()) continue;
 		QVector<CellImage> pieces{placements.at(u.index)};
 		for (const QRect &r : std::as_const(over))
 			cut_placements(pieces, 0, int(pieces.size()), r);
@@ -2101,12 +2106,23 @@ void CellPaintEngine::drawLines(const QLine *l, int n)  { if (segment_sink_) ret
 // none is a rectangle a pixel square, and a rectangle's ground is a cell: one
 // red pixel was a red block, and the dotted grid of designer's form was a slab
 // with stripes in it. As wide as the pen, which is how a scatter is drawn.
+//
+// ONE IN THE COLOUR OF WHAT IT STANDS ON is no mark. QWizard ends its ruler
+// with a pixel of the palette's Base, to round the line off, and a line's
+// colours are the terminal's own: each page had a dot at its right edge.
 void CellPaintEngine::drawPoints(const QPointF *points, int count) {
 	if (segment_sink_) return;
 	const std::optional<QRect> clip = clip_cells();
 	if (clip && clip->isEmpty()) return;
+	const QColor pen = pen_ink();
+	const Color ground = bg_for(qRgb(pen.red(), pen.green(), pen.blue()));
+	const CellBuffer &buf = dev_->buffer();
 	for (int i = 0; i < count; ++i) {
 		const QPointF at = xf_.map(points[i]) + QPointF(dev_->origin);
+		const QPoint cell(int(std::floor(in_reach(at.x() / GridMetrics::cw()))),
+		                  int(std::floor(in_reach(at.y() / GridMetrics::ch()))));
+		if (QRect(0, 0, buf.cols(), buf.rows()).contains(cell)
+		    && buf.at(cell.x(), cell.y()).bg == ground) continue;
 		dash_begin(0);
 		stroke_dots(at, at + QPointF(0.5, 0), clip);
 	}

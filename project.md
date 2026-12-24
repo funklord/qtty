@@ -66112,3 +66112,38 @@ answers for the same control:
 
 Left: Qt 5's wrapping list can leave a blank row under an item where its scroll bar
 comes as needed, measuring as if the bar were there.
+
+### 8.887 Windows beside each other, and cells of another size (2026-12-24)
+
+What a reader of a52298d found in the windows, the dialogs and the replay tool:
+
+- **The strip always has the window that is shown.** Names were laid from the left
+  at full length, so of eight in eighty columns five were there, and the one F6
+  had gone to might not be. They are shortened alike, down to eight cells; below
+  that the row holds as many as fit around the current one, and `◂` and `▸` are
+  pressed for the rest. Windows opened before the first frame are in the order
+  they were opened, which `topLevelWidgets()` does not know.
+- **A title is what a desktop shows.** `[*]` was resolved for the terminal's title
+  only (8.230); `displayed_title()` is asked by the strip, a dialog's frame and an
+  MDI window's border too.
+- A dialog that a small terminal moved goes back to its place when the terminal is
+  large again, as a popup does.
+- **An MDI window's border has its own cells.** Qt's four pixels were no cell at ten
+  wide and one, on the left only, at eight: a label stood on the border, and no
+  press was near enough to the edge to resize the window. The border is a cell on
+  each side, the buttons are a cell each, and the corners are not cut by a pixel
+  mask, whose slivers were a rule across the area at 5x10. The cost: a framed
+  editor in one shows both frames, which is two columns and a row.
+- A tool box's heading is one row, where eight pixels of Qt's made it two at 16.
+- A point in the colour of what it stands on is not drawn: QWizard's ruler ends in
+  one. A picture one column wide is not hidden by the side of its frame, which was
+  QColorDialog's lightness strip.
+- The caret of a right-to-left line at the terminal's edge is in the last cell; it
+  was nowhere.
+- `qtty-replay` refuses a word it does not know instead of reading it as zero, off
+  or nothing, and types a space and a capital.
+
+**Left as it is**: a selection that starts inside a lam-alef. Qt fills half a cell
+to one side of where its own caret positions are, and half a cell rounds either
+way. A dialog with a parent, opened in a small terminal, keeps the place Qt gave it
+there.

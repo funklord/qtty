@@ -39,6 +39,7 @@ HEADERS += \
     backend/ansi/key_codes.h \
     qt_compat.h \
     standard_icons.h \
+    window_title.h \
     runtime/hover.h \
     runtime/input_state.h \
     runtime/stand_down.h \

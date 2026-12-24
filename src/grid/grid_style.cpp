@@ -9,6 +9,7 @@
 #include "../cell_geometry.h"
 #include "../core/bidi.h"
 #include "../type_name.h"
+#include "../window_title.h"
 #include "../standard_icons.h"
 #include "../runtime/input_state.h"
 #include "../runtime/late_font.h"
@@ -2003,6 +2004,13 @@ int GridStyle::pixelMetric(PixelMetric m, const QStyleOption *o, const QWidget *
 	// window whose whole point is being one of several. One row, like every
 	// other thing here that holds a line of text.
 	case PM_TitleBarHeight:                                return ch;
+	// And its border has a cell on each side. Qt's four pixels round to none
+	// where a cell is ten wide, and what was in the window stood on the
+	// border; at eight they were a cell on the left and none on the right.
+	// Nor was a press in those cells within four pixels of the edge, so no
+	// window could be made larger. No more than half a row, since the top's
+	// are taken from the title and a press there is to move the window.
+	case PM_MdiSubWindowFrameWidth:                        return qMin(cw, ch / 2);
 	case PM_MenuHMargin:                                   return 0;
 	// The vertical half of a popup's frame, which PM_MenuPanelWidth cannot
 	// supply: it is one number and a cell is not square. A panel of `cw` is a
@@ -2493,6 +2501,28 @@ QRect GridStyle::sub_control_rect(ComplexControl cc,
                                   const QStyleOptionComplex *opt,
                                   SubControl sc, const QWidget *w) const {
 	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+	// AN MDI WINDOW'S BUTTONS ARE A CELL EACH, inside the border's corner. Qt
+	// spaces them by pixels, which put two in neighbouring cells at one cell
+	// size and a gap between them at another. Its answer still says whether
+	// the window has the button at all.
+	if (cc == CC_TitleBar && opt
+	    && (sc == SC_TitleBarCloseButton || sc == SC_TitleBarMaxButton
+	        || sc == SC_TitleBarNormalButton || sc == SC_TitleBarMinButton)) {
+		const auto had = [&](SubControl of) {
+			return !QProxyStyle::subControlRect(cc, opt, of, w).isEmpty();
+		};
+		if (!had(sc)) return QRect();
+		int from_end = 1;                      // the corner
+		for (SubControl of : { SC_TitleBarCloseButton, SC_TitleBarMaxButton,
+		                       SC_TitleBarNormalButton, SC_TitleBarMinButton }) {
+			if (of == sc) break;
+			if (had(of)) ++from_end;
+		}
+		const QRect r = opt->rect;
+		return visualRect(opt->direction, r,
+		                  QRect(r.left() + (r.width() / cw - 1 - from_end) * cw,
+		                        r.top(), cw, r.height()));
+	}
 	if (cc == CC_SpinBox && opt) {
 		// The same fault as the combo below, in the same place, and it cost
 		// more: the spin box's internal QLineEdit came out 280x13+3+3 inside a
@@ -3593,6 +3623,10 @@ void GridStyle::polish(QWidget *w) {
 		    && width % GridMetrics::cw())
 			button->setFixedWidth((width / GridMetrics::cw() + 1)
 			                      * GridMetrics::cw());
+	// A TOOL BOX'S HEADING IS ONE ROW. Qt makes it eight pixels taller than
+	// its words, which rounds to one row where a cell is 19 pixels tall and to
+	// two at 16, with nothing in the second. Its class is Qt's own.
+	if (w->inherits("QToolBoxButton")) w->setFixedHeight(GridMetrics::ch());
 	// A TABLE'S GRID IS TAKEN OVER RATHER THAN LEFT TO QT, because Qt's
 	// costs a pixel and a terminal cannot spend a pixel.
 	//
@@ -3762,7 +3796,7 @@ void GridStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPai
 			if (pe == PE_FrameWindow && w && !w->windowTitle().isEmpty()
 			    && c.width() > 6) {
 				const QString name =
-				    elide_to_cells(w->windowTitle(), c.width() - 6);
+				    elide_to_cells(displayed_title(w), c.width() - 6);
 				int x = c.left() + 2;
 				// The current one of several is bold, as its bar is coloured on
 				// a desktop.
@@ -5969,6 +6003,11 @@ int GridStyle::styleHint(StyleHint hint, const QStyleOption *opt, const QWidget 
 		// terminal program is routinely run over ssh, where the machine
 		// holding the desktop theme is not the machine anybody is looking at.
 		return 0;                                  // QDialogButtonBox::WinLayout
+	case SH_WindowFrame_Mask:
+		// The corners of an MDI window have no pixels cut off here, so what is
+		// behind it has no slivers beside them to paint: at a cell of 5x10
+		// they were a rule across the whole area on the row of its title.
+		return 0;
 	case SH_ToolButtonStyle:
 		// QToolBar defaults to Qt::ToolButtonIconOnly, and a terminal draws no
 		// icon -- so a toolbar rendered as an empty strip. Measured: two
@@ -6467,6 +6506,16 @@ bool GridSnap::eventFilter(QObject *obj, QEvent *event) {
 		return false;
 
 	QRect want = snap(w->geometry());
+	// WHAT IS IN AN MDI WINDOW HAS THE CELLS ITS BORDER LEAVES. One width is
+	// the border's on all four sides, and half a row rounds to none.
+	if (const auto *sub = qobject_cast<const QMdiSubWindow *>(w->parentWidget());
+	    sub && sub->widget() == w) {
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		const QRect g = w->geometry();
+		want.setLeft(qCeil(double(g.left()) / cw) * cw);
+		want.setWidth(qMax(0, qFloor(double(g.right() + 1) / cw) * cw - want.left()));
+		want.setHeight(qMax(0, qFloor(double(g.bottom() + 1) / ch) * ch - want.top()));
+	}
 	// A SEPARATOR HAS THE ROW IT IS IN. Three pixels tall, it rounded to
 	// nothing at sixteen positions of nineteen and to a whole row at the other
 	// three, so the lines a form is divided by were mostly not there. Where

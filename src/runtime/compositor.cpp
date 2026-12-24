@@ -18,6 +18,7 @@
 #include "qtty/graphics.h"
 #include "qtty/overlay.h"
 #include "title_keeper.h"
+#include "../window_title.h"
 #include "window_fit.h"
 #include "placement_paint.h"
 #include "../cell_geometry.h"
@@ -910,7 +911,8 @@ static void frame_layer(CellBuffer &out, const QRect &cells,
 
 QString window_name(const QWidget *w, int index)
 {
-	if (!w->windowTitle().isEmpty()) return w->windowTitle();
+	const QString title = displayed_title(w);
+	if (!title.isEmpty()) return title;
 	// A window with no title still needs something to click. Its class is
 	// more use than a number on its own, and an application that cares sets
 	// a title -- which is the same thing a desktop would show.
@@ -1233,6 +1235,14 @@ void previous_window()
 	enter_window(t.at((i <= 0 ? t.size() : i) - 1));
 }
 
+// Said by setup()'s filter as each window opens. The windows a program opens
+// before its first frame are otherwise all first seen in it, in whatever order
+// Qt's list has: one, two, three came out as one, three, two.
+void window_opened(QWidget *w)
+{
+	if (strip_member(w)) remember(w);
+}
+
 // The window a press in the strip selects, or null for a press anywhere
 // else. The router asks before it does anything with the event, because a
 // click on the strip belongs to no widget at all.
@@ -1264,13 +1274,52 @@ static void draw_window_tabs(CellBuffer &out, const QVector<QWidget *> &tabs,
 	// clip in force this row does not reach both edges, and a two-column
 	// cluster across the clip's boundary would lose half of itself.
 	out.fill(QRect(0, 0, out.cols(), 1), Cell());
-	int x = 0;
+	// EVERY NAME SHORTENED ALIKE until all of them fit, and where they would
+	// be stumps, as many as fit with the current one among them. Laid from the
+	// left at full length, the windows past the edge were not there: eight in
+	// eighty columns showed five, and the one somebody had just gone to with
+	// F6 was none of them.
+	QVector<QString> names;
+	int longest = 0;
 	for (int i = 0; i < tabs.size(); ++i) {
+		names.append(window_name(tabs[i], i));
+		longest = qMax(longest, text_cells(names.last()));
 		g_tabs.append(tabs[i]);
-		const bool here = tabs[i] == shown;
-		const int room = out.cols() - x;
-		if (room <= 2) { g_tab_spans.append({out.cols(), out.cols() - 1}); continue; }
-		QString name = window_name(tabs[i], i);
+		g_tab_spans.append({out.cols(), out.cols() - 1});
+	}
+	// Two cells for the brackets, and one at the end of the row so that the
+	// last tab is not flush against the edge.
+	const int row = out.cols() - 1;
+	const auto wide = [&](int first, int last, int most) {
+		int sum = 0;
+		for (int i = first; i <= last; ++i)
+			sum += qMin(text_cells(names.at(i)), most) + 2;
+		return sum;
+	};
+	const int end = int(tabs.size()) - 1;
+	const int here = qMax(0, int(tabs.indexOf(const_cast<QWidget *>(shown))));
+	const int stump = 8;                       // cells a name is worth reading in
+	int most = qMin(longest, qMax(stump, row));
+	while (most > stump && wide(0, end, most) > row) --most;
+	int first = 0, last = end;
+	if (wide(first, last, most) > row) {
+		// A mark at each end for the windows past it.
+		const int room = row - 2;
+		while (first < here && wide(first, here, most) > room) ++first;
+		last = here;
+		while (last < end && wide(first, last + 1, most) <= room) ++last;
+		most = qMax(0, qMin(most, room - 2));  // a terminal of ten columns
+	}
+	// A press on a mark goes to the first window it stands for, and that one
+	// is then the one shown.
+	const auto more = [&](int x, int index, const QString &mark) {
+		if (x >= out.cols()) return;
+		out.text(x, 0, mark, Color(), Color(), Attrs());
+		g_tab_spans[index] = {x, x};
+	};
+	int x = 0;
+	if (first > 0) more(x++, first - 1, QStringLiteral("\u25c2"));
+	for (int i = first; i <= last && out.cols() - x > 2; ++i) {
 		// IN CELLS AND NOT IN QChars, which this measured and cut by the
 		// wrong unit in both directions. A QString's size counts code
 		// units: a CJK title of four characters is four units and EIGHT
@@ -1280,16 +1329,16 @@ static void draw_window_tabs(CellBuffer &out, const QVector<QWidget *> &tabs,
 		// the strip ran past the row it is drawn on, and `left()` cut an
 		// emoji title between its two surrogates.
 		//
-		// Two cells for the brackets, one so the next tab is not flush
-		// against this one. elide_to_cells() puts the marker in itself, by
-		// the mode, so the budget here is the whole name field rather than
-		// the name field less an ellipsis.
-		if (text_cells(name) > room - 3)
-			name = elide_to_cells(name, qMax(0, room - 3));
-		const QString text = (here ? QStringLiteral("[") : QStringLiteral(" "))
+		// elide_to_cells() puts the marker in itself, by the mode, so the
+		// budget here is the whole name field rather than the name field
+		// less an ellipsis.
+		QString name = names.at(i);
+		if (text_cells(name) > most) name = elide_to_cells(name, most);
+		const bool current = i == here;
+		const QString text = (current ? QStringLiteral("[") : QStringLiteral(" "))
 		                   + name
-		                   + (here ? QStringLiteral("]") : QStringLiteral(" "));
-		const int first = x;
+		                   + (current ? QStringLiteral("]") : QStringLiteral(" "));
+		const int from = x;
 		// Through text(), which writes one CLUSTER per cell, gives a
 		// two-column cluster its continuation, and returns the cells it
 		// used rather than the characters it was handed. Writing QChar by
@@ -1297,9 +1346,10 @@ static void draw_window_tabs(CellBuffer &out, const QVector<QWidget *> &tabs,
 		// no terminal can decode -- and gave a wide cluster width 1, so the
 		// row claimed twenty columns and held twenty-four.
 		x += out.text(x, 0, text, Color(), Color(),
-		              here ? Attrs(Attr::Reverse) : Attrs());
-		g_tab_spans.append({first, x - 1});
+		              current ? Attrs(Attr::Reverse) : Attrs());
+		g_tab_spans[i] = {from, x - 1};
 	}
+	if (last < end) more(x, last + 1, QStringLiteral("\u25b8"));
 }
 
 Compositor::~Compositor()
@@ -1604,16 +1654,27 @@ void Compositor::compose(CellBuffer &out) {
 	// position we last placed it at is remembered, and a geometry that no
 	// longer matches means the application has spoken and we stop. That is
 	// the popup stack's `placed` trick, for the same reason.
-	QHash<QWidget *, QPoint> mine;
+	QHash<QWidget *, ModalPlace> mine;
 	for (QWidget *w : std::as_const(modals)) {
 		QPoint at;
 		fit_message_box(w, out.cols() * cw, ch);
 		fit_window(w, QSize(out.cols() * cw, out.rows() * ch),
 		           fills_terminal(w));
-		const bool ours = modal_place_.contains(w)
-		    ? modal_place_.value(w) == w->geometry().topLeft()
-		    : (!w->parentWidget() && !w->testAttribute(Qt::WA_Moved));
+		//
+		// And one Qt or the application placed is remembered by where it
+		// was asked to be, as a popup is. What is written to it is where it
+		// fits, and read back that was its place: a dialog over its window
+		// went to the corner of a small terminal and stayed in the corner of
+		// the large one it grew to.
+		const auto had = modal_place_.constFind(w);
+		const bool still = had != modal_place_.constEnd()
+		    && had->placed == w->geometry().topLeft();
+		const bool ours = still ? had->ours
+		    : had == modal_place_.constEnd() && !w->parentWidget()
+		      && !w->testAttribute(Qt::WA_Moved);
 		QRect want = w->geometry();
+		if (still) want.moveTopLeft(had->anchor);
+		const QPoint anchor = want.topLeft();
 		if (ours)
 			want.moveTopLeft(centred_in(w->size(), out.cols(), out.rows(),
 			                            cw, ch));
@@ -1650,7 +1711,7 @@ void Compositor::compose(CellBuffer &out) {
 			at = placed_at(want, out.cols(), out.rows(), cw, ch, false);
 			place_window(w, at);
 		}
-		if (ours) mine.insert(w, at);
+		mine.insert(w, {anchor, at, ours});
 		// With the ring frame_layer() draws around it.
 		covers(cells_at(w, at).adjusted(-1, -1, 1, 1), dev.placements.size());
 		draw(w, at);
@@ -1661,7 +1722,7 @@ void Compositor::compose(CellBuffer &out) {
 		// Around every cell the dialog draws in. Counted in whole rows only,
 		// one 26.9 rows tall had its ring through its last: the row with OK
 		// and Cancel in it, in okular's settings.
-		frame_layer(out, cells_at(w, at), w->windowTitle());
+		frame_layer(out, cells_at(w, at), displayed_title(w));
 		if (w == active_modal) { cursor_layer = w; cursor_origin = at; }
 	}
 	// Only what is still up, so a closed dialog's record cannot dangle -- the
@@ -1960,6 +2021,9 @@ void Compositor::compose(CellBuffer &out) {
 			// caret before its first digit stood on cell 13. A caret is
 			// the boundary BEFORE a character, so down is still a floor.
 			QPoint cell(qRound(g.x() / double(cw)), g.y() / ch);
+			// The start of a right-to-left line is the terminal's very
+			// edge, and the cell after the last is none: it had no caret.
+			if (cell.x() == out.cols()) --cell.rx();
 			if (cell.x() >= 0 && cell.y() >= 0
 			    && cell.x() < out.cols() && cell.y() < out.rows()) {
 				cursor_ = cell;

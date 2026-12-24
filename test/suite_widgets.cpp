@@ -13208,6 +13208,159 @@ int suite_widgets() {
 	controls_reviewed();
 	GridGuard::reset();
 
+	// ---- an MDI window and a tool box, whatever a cell measures ------------
+	{
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		int framed = 0, headed = 0, sized = 0, moved = 0, asked = 0;
+		for (const QSize &cell : { QSize(cw, ch), QSize(8, 16), QSize(7, 15),
+		                           QSize(6, 13), QSize(5, 10), QSize(12, 24) }) {
+			GridMetrics::set(cell.width(), cell.height());
+			++asked;
+			{
+				QMdiArea area;
+				area.setAttribute(Qt::WA_DontShowOnScreen);
+				auto *const body = new QLabel(QStringLiteral("body"));
+				body->setAlignment(Qt::AlignLeft | Qt::AlignBottom);
+				auto *const sub = area.addSubWindow(body);
+				sub->setWindowTitle(QStringLiteral("doc[*]"));
+				sub->setWindowModified(true);
+				area.resize(GridMetrics::cells(40, 12));
+				area.show();
+				sub->setGeometry(QRect(QPoint(2 * cell.width(), cell.height()),
+				                       GridMetrics::cells(20, 5)));
+				QCoreApplication::processEvents();
+				CellBuffer b(40, 12);
+				Qtty::render_once(area, b);
+				const QStringList rows = b.to_text().split(QLatin1Char('\n'));
+				const QString title = rows.value(1).trimmed();
+				bool whole = title.size() == 20
+				    && title.contains(QStringLiteral(" doc* "))
+				    && title.mid(16, 3) == QStringLiteral("_\u25a1\u2715")
+				    && rows.value(5).trimmed().size() == 20
+				    && rows.value(4).contains(QStringLiteral("body"));
+				for (int y = 2; y < 5; ++y) {
+					const QString side = rows.value(y).trimmed();
+					whole = whole && side.size() == 20
+					    && side.at(0) == side.at(19) && side.at(0) != QLatin1Char('b');
+				}
+				framed += whole;
+				if (!whole)
+					printf("info: at %dx%d\n%s", cell.width(), cell.height(),
+					       qPrintable(b.to_text()));
+				InputRouter mr(&area);
+				const auto drag = [&](const QPoint &from, const QPoint &to) {
+					Qtty::test::mouse_press(mr, from);
+					Qtty::test::mouse_move(mr, to, 1);
+					Qtty::test::mouse_release(mr, to);
+					QCoreApplication::processEvents();
+				};
+				drag({21, 5}, {25, 7});
+				sized += sub->size() == GridMetrics::cells(24, 7);
+				drag({9, 1}, {11, 2});
+				moved += sub->pos() == QPoint(4 * cell.width(), 2 * cell.height())
+				    && sub->size() == GridMetrics::cells(24, 7);
+			}
+			{
+				QToolBox box;
+				box.setAttribute(Qt::WA_DontShowOnScreen);
+				box.addItem(new QListWidget, QStringLiteral("One"));
+				box.addItem(new QLabel(QStringLiteral("x")), QStringLiteral("Two"));
+				box.resize(GridMetrics::cells(30, 8));
+				box.show();
+				QCoreApplication::processEvents();
+				CellBuffer b(30, 8);
+				Qtty::render_once(box, b);
+				const QStringList rows = b.to_text().split(QLatin1Char('\n'));
+				headed += rows.value(0).contains(QStringLiteral("One"))
+				    && rows.value(1).startsWith(QChar(0x250c))
+				    && rows.value(7).contains(QStringLiteral("Two"));
+			}
+		}
+		GridMetrics::set(cw, ch);
+		GridGuard::reset();
+		printf("info: of %d cell sizes an MDI window was whole at %d, made larger"
+		       " at %d and moved at %d, and a tool box's headings one row at %d\n",
+		       asked, framed, sized, moved, headed);
+		CHECK(framed == asked, "an MDI window has its border, its name and its"
+		      " buttons in the same cells whatever a cell measures");
+		CHECK(sized == asked, "and is made larger by its corner");
+		CHECK(moved == asked, "and moved by its title");
+		CHECK(headed == asked, "a tool box's heading is one row whatever a cell"
+		      " measures");
+	}
+
+	// ---- a wizard's page has no stray dot ----------------------------------
+	{
+		int dots = 0;
+		for (QWizard::WizardStyle style : { QWizard::ClassicStyle,
+		                                    QWizard::ModernStyle }) {
+			QWizard wizard;
+			wizard.setAttribute(Qt::WA_DontShowOnScreen);
+			wizard.setWizardStyle(style);
+			auto *const page = new QWizardPage;
+			page->setTitle(QStringLiteral("Title"));
+			page->setSubTitle(QStringLiteral("and more"));
+			wizard.addPage(page);
+			wizard.resize(GridMetrics::cells(60, 16));
+			wizard.show();
+			QCoreApplication::processEvents();
+			CellBuffer b(60, 16);
+			Qtty::render_once(wizard, b);
+			for (const QChar c : b.to_text())
+				dots += c.unicode() > 0x2800 && c.unicode() <= 0x28ff;
+		}
+		// The other half: white on a ground of its own is a star.
+		struct Night : QWidget {
+			void paintEvent(QPaintEvent *) override {
+				QPainter p(this);
+				p.fillRect(rect(), QColor(0, 0, 40));
+				p.setPen(Qt::white);
+				p.drawPoint(QPointF(3 * GridMetrics::cw() + 2, 2));
+			}
+		} night;
+		night.setAttribute(Qt::WA_DontShowOnScreen);
+		night.resize(GridMetrics::cells(8, 2));
+		night.show();
+		CellBuffer sky(8, 2);
+		Qtty::render_once(night, sky);
+		CHECK(dots == 0, "a point in the colour of what it stands on is not"
+		      " drawn, as a wizard's ruler ends in");
+		CHECK(sky.at(3, 0).ch != QStringLiteral(" "),
+		      "and in that colour on another ground it is");
+		GridGuard::reset();                        // a wizard's own labels
+	}
+
+	// ---- a frame's side does not take a picture of one column --------------
+	{
+		const bool pictures = Qtty::pixel_surfaces();
+		Qtty::set_pixel_surfaces(true);
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		QPixmap strip(cw, 4 * ch);
+		strip.fill(Qt::red);
+		int kept = 0, hidden = 0;
+		for (int covered = 0; covered < 2; ++covered) {
+			CellBuffer b(12, 8);
+			CellPaintDevice dev(b);
+			QPainter p(&dev);
+			p.drawPixmap(3 * cw, 2 * ch, strip);
+			if (covered) p.fillRect(QRect(3 * cw, 2 * ch, cw, 4 * ch), Qt::blue);
+			else {
+				p.setPen(Qt::darkGray);
+				p.drawLine(3 * cw + cw / 2, ch + ch / 2, 3 * cw + cw / 2,
+				           6 * ch + ch / 2);
+			}
+			p.end();
+			dev.settle_placements();
+			(covered ? hidden : kept) = int(dev.placements.size());
+		}
+		Qtty::set_pixel_surfaces(pictures);
+		printf("info: a picture of one column has %d piece(s) beside a line and %d"
+		       " under a fill\n", kept, hidden);
+		CHECK(kept == 1, "a line in the cells of a picture one column wide does"
+		      " not hide all of it");
+		CHECK(hidden == 0, "and what is drawn over it does");
+	}
+
 	return fails;
 }
 

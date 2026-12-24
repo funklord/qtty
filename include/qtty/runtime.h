@@ -809,12 +809,14 @@ private:
 	// The effects that are off while this draws the program (effects.h).
 	QVector<QPointer<QGraphicsEffect>> effects_off_;
 	QHash<QWidget *, PopupPlace> popup_place_;
-	// The modals this compositor placed itself, and where it put them. A
-	// dialog Qt positioned against its fictional 800x800 screen is centred in
-	// the terminal instead; one the application moved is left alone, and an
-	// entry disappears the moment its dialog's geometry stops matching what
-	// was written here.
-	QHash<QWidget *, QPoint> modal_place_;
+	// The same for the modals, and whether the place is this compositor's
+	// own. A dialog Qt positioned against its fictional 800x800 screen is
+	// centred in the terminal instead; one the application moved is left
+	// where it was asked to be, as far as the terminal has room for that, and
+	// an entry is made anew the moment its dialog's geometry stops matching
+	// what was written here.
+	struct ModalPlace { QPoint anchor, placed; bool ours; };
+	QHash<QWidget *, ModalPlace> modal_place_;
 	// A QPointer, for the reason InputRouter::win_ is one: EXEC() BUILDS THE
 	// THREE OF THEM OVER THE SAME BORROWED WINDOW, and the router was the only
 	// one of the three that survived losing it (8.237, 8.246).

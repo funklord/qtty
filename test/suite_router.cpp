@@ -5416,7 +5416,7 @@ int suite_router() {
 		    QStringLiteral("\u4f60\u597d\u4e16\u754c\u4f60\u597d\u4e16"
 		                   "\u754c\u4f60\u597d");
 		int unmarked = 0, widths = 0;
-		for (int cols : { 24, 30, 36, 44, 60 }) {
+		for (int cols : { 16, 20, 30, 44, 60 }) {
 			QWidget host2;
 			host2.setWindowTitle(QStringLiteral("H"));
 			host2.resize(GridMetrics::cells(10, 3));

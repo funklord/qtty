@@ -590,7 +590,7 @@ check = "a window's existing title reaches the backend when the keeper is"
 # literally and a tab read "notes.txt[*]" for the life of the program.
 name = "the keeper publishes the caption with its [*] unresolved"
 file = "src/runtime/title_keeper.h"
-find = "\t\tpublish(resolve_modified_marker(target_->windowTitle(),\n\t\t                                target_->isWindowModified()));"
+find = "\t\tpublish(displayed_title(target_));"
 into = "\t\tpublish(target_->windowTitle());"
 count = 1
 check = "an unmodified document window puts no placeholder on the terminal"
@@ -612,9 +612,9 @@ check = "and marking it modified reaches the terminal as an asterisk"
 # correctly, and only a DOUBLED one -- an application writing a literal
 # "[*]" -- comes out wrong.
 name = "a doubled placeholder does not collapse to a literal"
-file = "src/runtime/title_keeper.h"
-find = "\t\tcap.replace(QStringLiteral(\"[*][*]\"), mark);"
-into = "\t\t;"
+file = "src/window_title.h"
+find = "\tcap.replace(QStringLiteral(\"[*][*]\"), mark);"
+into = "\t;"
 count = 1
 check = "a doubled placeholder is one literal [*] and takes no asterisk"
 
@@ -624,9 +624,9 @@ check = "a doubled placeholder is one literal [*] and takes no asterisk"
 # implementation that merely searched for "[*]" would leave out, and the
 # run of three is where the two answers part company.
 name = "the run of consecutive placeholders is never counted"
-file = "src/runtime/title_keeper.h"
-find = "\t\t\twhile (cap.indexOf(mark, index) == index) {"
-into = "\t\t\twhile (false) {"
+file = "src/window_title.h"
+find = "\t\twhile (cap.indexOf(mark, index) == index) {"
+into = "\t\twhile (false) {"
 count = 1
 check = "a run of three spends its last one and collapses the pair"
 
@@ -1368,7 +1368,7 @@ check = "a dialog nobody placed is centred in the terminal"
 # application's move(), so dropping it silently overrides the application.
 name = "the compositor centres a dialog the application placed"
 file = "src/runtime/compositor.cpp"
-find = "\t\t    : (!w->parentWidget() && !w->testAttribute(Qt::WA_Moved));"
+find = "\t\t    : had == modal_place_.constEnd() && !w->parentWidget()\n\t\t      && !w->testAttribute(Qt::WA_Moved);"
 into = "\t\t    : true;"
 count = 1
 check = "a dialog the application placed itself stays where it was put"
@@ -2819,8 +2819,8 @@ check = "and the focus is back in the widget F10 took it from"
 # columns of the window behind it and its title is drawn nowhere. 8.216.
 name = "a modal is drawn with no box around it"
 file = "src/runtime/compositor.cpp"
-find = "\t\tframe_layer(out, cells_at(w, at), w->windowTitle());"
-into = "\t\tif (false) frame_layer(out, cells_at(w, at), w->windowTitle());"
+find = "\t\tframe_layer(out, cells_at(w, at), displayed_title(w));"
+into = "\t\tif (false) frame_layer(out, cells_at(w, at), displayed_title(w));"
 count = 1
 check = "a modal gets a box with its title in the top rule"
 
@@ -7920,8 +7920,8 @@ check = "every write path across a two-column cluster leaves the pair whole -- n
 # 8.483.
 name = "a window tab's title is measured in code units"
 file = "src/runtime/compositor.cpp"
-find = "\t\tif (text_cells(name) > room - 3)"
-into = "\t\tif (name.size() > room - 3)"
+find = "\t\tif (text_cells(name) > most) name"
+into = "\t\tif (name.size() > most) name"
 count = 1
 check = "and a title too wide for its tab is elided rather than cut, the budget being counted in cells and not in code units"
 
@@ -7930,8 +7930,8 @@ check = "and a title too wide for its tab is elided rather than cut, the budget 
 # cells and gives a two-column cluster width 1. 8.483.
 name = "a window tab's title is written one code unit per cell"
 file = "src/runtime/compositor.cpp"
-find = "\t\tx += out.text(x, 0, text, Color(), Color(),\n\t\t              here ? Attrs(Attr::Reverse) : Attrs());"
-into = "\t\tfor (const QChar qc : text) { Cell v; v.ch = QString(qc); if (here) v.attrs |= Attr::Reverse; if (out.writable(x, 0)) out.at(x, 0) = v; ++x; }"
+find = "\t\tx += out.text(x, 0, text, Color(), Color(),\n\t\t              current ? Attrs(Attr::Reverse) : Attrs());"
+into = "\t\tfor (const QChar qc : text) { Cell v; v.ch = QString(qc); if (current) v.attrs |= Attr::Reverse; if (out.writable(x, 0)) out.at(x, 0) = v; ++x; }"
 count = 1
 check = "a window tab strip lays out its titles in cells, so a wide or an astral title neither overflows the row nor splits a cluster across two cells"
 
@@ -11884,8 +11884,8 @@ check = "and one it gives a border has the border, in one row of it"
 [[sabotage]]
 name = "a dialog's frame goes through its last row"
 file = "src/runtime/compositor.cpp"
-find = "\t\tframe_layer(out, cells_at(w, at), w->windowTitle());"
-into = "\t\tframe_layer(out, QRect(at.x() / cw, at.y() / ch, w->width() / cw, w->height() / ch), w->windowTitle());"
+find = "\t\tframe_layer(out, cells_at(w, at), displayed_title(w));"
+into = "\t\tframe_layer(out, QRect(at.x() / cw, at.y() / ch, w->width() / cw, w->height() / ch), displayed_title(w));"
 count = 1
 check = "a dialog that ends inside a row has its frame under that row"
 
@@ -13706,3 +13706,132 @@ find = "\t\t\tif (!dots && cell.ch != QStringLiteral(\" \")\n\t\t\t    && !rule_
 into = ""
 count = 1
 check = "neither a rule nor a diagonal overwrites a cell that holds a glyph"
+
+# The strip of windows, dialogs, MDI windows and small pictures: 8.887.
+[[sabotage]]
+name = "the windows of a start are in Qt's own order"
+file = "src/runtime/application.cpp"
+find = "\t\tif (e->type() == QEvent::Show) window_opened(w);\n"
+into = ""
+count = 1
+check = "windows opened before the first frame are in the strip in the order"
+
+[[sabotage]]
+name = "the names in the strip are never shortened alike"
+file = "src/runtime/compositor.cpp"
+find = "\twhile (most > stump && wide(0, end, most) > row) --most;\n"
+into = ""
+count = 1
+check = "windows that do not fit have their names shortened alike, and"
+
+[[sabotage]]
+name = "the strip starts at the first window whatever is shown"
+file = "src/runtime/compositor.cpp"
+find = "\t\twhile (first < here && wide(first, here, most) > room) ++first;\n"
+into = ""
+count = 1
+check = "the window that is shown is in the strip however"
+
+[[sabotage]]
+name = "a mark at the end of the strip takes no press"
+file = "src/runtime/compositor.cpp"
+find = "\t\tg_tab_spans[index] = {x, x};\n"
+into = ""
+count = 1
+check = "and a mark at the end is a press away from the"
+
+[[sabotage]]
+name = "the strip shows a document's placeholder"
+file = "src/runtime/compositor.cpp"
+find = "\tconst QString title = displayed_title(w);"
+into = "\tconst QString title = w->windowTitle();"
+count = 1
+check = "the strip says a document is modified as a desktop"
+
+[[sabotage]]
+name = "a dialog's frame shows its placeholder"
+file = "src/runtime/compositor.cpp"
+find = "cells_at(w, at), displayed_title(w));"
+into = "cells_at(w, at), w->windowTitle());"
+count = 1
+check = "and its frame says it is modified"
+
+[[sabotage]]
+name = "a dialog stays where a small terminal put it"
+file = "src/runtime/compositor.cpp"
+find = "\t\tif (still) want.moveTopLeft(had->anchor);\n"
+into = ""
+count = 1
+check = "a dialog a small terminal moved is back in its place when the"
+
+[[sabotage]]
+name = "the caret at the terminal's right edge is off it"
+file = "src/runtime/compositor.cpp"
+find = "\t\t\tif (cell.x() == out.cols()) --cell.rx();\n"
+into = ""
+count = 1
+check = "a line that starts at the terminal"
+
+[[sabotage]]
+name = "an MDI window's border has Qt's four pixels"
+file = "src/grid/grid_style.cpp"
+find = "return qMin(cw, ch / 2);"
+into = "return 4;"
+count = 1
+check = "and is made larger by its corner"
+
+[[sabotage]]
+name = "what is in an MDI window stands on its lower border"
+file = "src/grid/grid_style.cpp"
+find = "\t    sub && sub->widget() == w) {"
+into = "\t    false && sub && sub->widget() == w) {"
+count = 1
+check = "an MDI window has its border, its name and its"
+
+[[sabotage]]
+name = "an MDI window's buttons are spaced in pixels"
+file = "src/grid/grid_style.cpp"
+find = "\tif (cc == CC_TitleBar && opt\n"
+into = "\tif (false && cc == CC_TitleBar && opt\n"
+count = 1
+check = "an MDI window has its border, its name and its"
+
+[[sabotage]]
+name = "an MDI window's border shows its placeholder"
+file = "src/grid/grid_style.cpp"
+find = "elide_to_cells(displayed_title(w), c.width() - 6)"
+into = "elide_to_cells(w->windowTitle(), c.width() - 6)"
+count = 1
+check = "an MDI window has its border, its name and its"
+
+[[sabotage]]
+name = "a tool box's heading is as tall as Qt makes it"
+file = "src/grid/grid_style.cpp"
+find = "\tif (w->inherits(\"QToolBoxButton\")) w->setFixedHeight(GridMetrics::ch());\n"
+into = ""
+count = 1
+check = "a tool box's heading is one row whatever a cell"
+
+[[sabotage]]
+name = "an MDI window's corners are cut by pixels"
+file = "src/grid/grid_style.cpp"
+find = "\tcase SH_WindowFrame_Mask:"
+into = "\tcase StyleHint(-1):"
+count = 1
+check = "an MDI window has its border, its name and its"
+
+[[sabotage]]
+name = "a point in the ground's colour is a dot"
+file = "src/render/cell_paint.cpp"
+find = "\t\t    && buf.at(cell.x(), cell.y()).bg == ground) continue;"
+into = "\t\t    && false) continue;"
+count = 1
+check = "a point in the colour of what it stands on is not"
+
+[[sabotage]]
+name = "a frame's side hides a picture of one column"
+file = "src/render/cell_paint.cpp"
+find = "\t\tif (ruled == u.was.size()) continue;\n"
+into = ""
+count = 1
+check = "a line in the cells of a picture one column wide does"
