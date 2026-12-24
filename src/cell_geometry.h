@@ -443,6 +443,18 @@ inline QRect decoration_rect(const QRect &box, const QPixmap &pixmap,
 	             w * cw, h * ch);
 }
 
+// THE PICTURE AS IT CAN BE SEEN ON THE GROUND IT GOES ON. An icon is drawn for a
+// light button or a light list, and a black arrow on nothing is nothing on a black
+// terminal: it gets the button's colour behind it where it needs it. `under` is
+// the cell it begins in, after its ground is drawn; none is the terminal's own.
+QPixmap icon_on_ground(const QPixmap &pm, const QPalette &palette,
+                       const Cell *under = nullptr);
+inline QPixmap icon_on_ground(const QPixmap &pm, const QPalette &palette,
+                              const CellBuffer &buf, int x, int y) {
+	const bool there = x >= 0 && y >= 0 && x < buf.cols() && y < buf.rows();
+	return icon_on_ground(pm, palette, there ? &buf.at(x, y) : nullptr);
+}
+
 // A TABLE'S COLUMN SEPARATOR, AND THE CELL IT COSTS. Shared because this
 // tree has two writers of an item's layout -- GridStyle's CE_ItemViewItem
 // and CellItemDelegate -- and the suite asserts they agree. The file that

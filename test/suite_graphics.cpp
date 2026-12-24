@@ -4065,6 +4065,29 @@ int suite_graphics() {
 			if (ci.pixmap.toImage().pixelColor(0, 0) == light) ++grounds;
 		CHECK(grounds == 1, "a black icon on a black terminal has the button's"
 		      " colour behind it, and only that one");
+		const auto listed = [&](bool delegate) {
+			QListWidget list;
+			list.setAttribute(Qt::WA_DontShowOnScreen);
+			if (delegate) list.setItemDelegate(new Qtty::CellItemDelegate(&list));
+			for (const char *name : { "one", "two", "three" })
+				new QListWidgetItem(QIcon(arrow), QLatin1String(name), &list);
+			list.resize(GridMetrics::cells(20, 6));
+			list.setCurrentRow(1);
+			list.show();
+			QCoreApplication::processEvents();
+			images.clear();
+			Qtty::CellBuffer b(20, 6);
+			Qtty::render_once(list, b, &images);
+			QString has;
+			for (const Qtty::CellImage &ci : std::as_const(images))
+				has += ci.pixmap.toImage().pixelColor(0, 0) == light
+				    ? QLatin1Char('+') : QLatin1Char('-');
+			return has;
+		};
+		CHECK(listed(false) == QStringLiteral("+-+"),
+		      "and one in a list has it but for the row that is selected");
+		CHECK(listed(true) == QStringLiteral("+-+"),
+		      "as one drawn by the delegate has");
 		Qtty::release_terminal(&t);
 		Qtty::set_pixel_surfaces(pictures);
 	}

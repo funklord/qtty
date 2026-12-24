@@ -42,6 +42,7 @@
 #include <QPainter>
 #include <QHash>
 #include <QIconEngine>
+#include <QPixmapCache>
 #include <QAbstractItemView>
 #include <QItemDelegate>
 #include <QComboBox>
@@ -575,15 +576,23 @@ static QSize icon_cells(const QSize &given) {
 	             qMax(1, qRound(asked.height() / double(GridMetrics::ch()))));
 }
 
-// The picture as it can be seen on this terminal's ground. An icon is drawn
-// for a light button, and a black arrow on nothing is nothing on a black
-// terminal: it gets the button's colour behind it where it needs it.
-static QPixmap icon_on_ground(const QPixmap &pm, const QPalette &palette) {
+QPixmap icon_on_ground(const QPixmap &pm, const QPalette &palette, const Cell *cell) {
 	const Capabilities can = capabilities();
 	if (pm.isNull() || !can.background_known || !pm.hasAlphaChannel()) return pm;
+	int under = qGray(can.background.rgb());
+	if (cell && cell->attrs.testFlag(Attr::Reverse))
+		under = cell->fg.kind() == Color::Default && can.foreground_known
+		    ? qGray(can.foreground.rgb()) : cell->fg.luminance(true);
+	else if (cell && cell->bg.kind() != Color::Default)
+		under = cell->bg.luminance(false);
+	const QColor ground = palette.color(QPalette::Button);
+	// Kept, since a list asks this of each picture in each frame.
+	const QString key = QStringLiteral("qtty-icon-%1-%2-%3")
+	    .arg(pm.cacheKey()).arg(under).arg(ground.rgba());
+	QPixmap out;
+	if (QPixmapCache::find(key, &out)) return out;
 	const QImage img = pm.toImage().scaled(16, 16)
 	                     .convertToFormat(QImage::Format_ARGB32);
-	const int under = qGray(can.background.rgb());
 	int seen = 0, inked = 0;
 	for (int y = 0; y < img.height(); ++y)
 		for (int x = 0; x < img.width(); ++x) {
@@ -592,11 +601,17 @@ static QPixmap icon_on_ground(const QPixmap &pm, const QPalette &palette) {
 			++inked;
 			if (qAbs(qGray(v) - under) >= 48) ++seen;
 		}
-	if (seen * 4 >= inked) return pm;
-	QPixmap out(pm.size());
-	out.setDevicePixelRatio(pm.devicePixelRatio());
-	out.fill(palette.color(QPalette::Button));
-	QPainter(&out).drawPixmap(0, 0, pm);
+	out = pm;
+	if (seen * 4 < inked) {
+		qCDebug(lc_grid, "an icon of %dx%d pixels, %d of 256 seen on the ground"
+		        " it is on, gets %s behind it", pm.width(), pm.height(), seen,
+		        qPrintable(ground.name()));
+		out = QPixmap(pm.size());
+		out.setDevicePixelRatio(pm.devicePixelRatio());
+		out.fill(ground);
+		QPainter(&out).drawPixmap(0, 0, pm);
+	}
+	QPixmapCache::insert(key, out);
 	return out;
 }
 
@@ -4803,11 +4818,13 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 					                   vi->direction)
 					    : leading_edge(c.left(), c.right(), 0, dw,
 					                   vi->direction);
-					const QPixmap pm = vi->icon.pixmap(vi->decorationSize);
 					const QRect box(opt->rect.left() + (at - c.left()) * dcw,
 					                opt->rect.top()
 					                + (beside && dh == 1 ? one_row - c.top() : 0)
 					                  * dch, dw * dcw, dh * dch);
+					const QPixmap pm = icon_on_ground(
+					    vi->icon.pixmap(vi->decorationSize), opt->palette,
+					    dev->buffer(), at, c.top());
 					// Inside the item, as QCommonStyle has it: a picture
 					// taller than its row lay over the rows below.
 					p->save();

@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3157 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3159 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -66182,3 +66182,11 @@ A review of the graphics, the clipboard, the notifications and the tray:
 
 Left: a translucent overlay over a sixel terminal's last row looks opaque, being
 half blocks there. iTerm2's pictures at the last row were not tried.
+
+### 8.889 A dark icon in a list has a ground it can be seen on (2026-12-24)
+
+A black icon on nothing got the button's colour behind it on a button and not in a
+view: in Qt Creator's New File only the selected row, light behind its icon, had
+one. `icon_on_ground()` is asked by both writers of an item now, of the cell the
+picture begins in, so a selected row keeps the icon as it is. The answer is kept
+in the pixmap cache, a list asking it of every picture in every frame.
