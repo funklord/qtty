@@ -213,7 +213,7 @@ static volatile sig_atomic_t g_motion_wanted = 0;
 static const char kMotionOn[] = "\033[?1003h";
 static const char kMotionOff[] = "\033[?1003l\033[?1002h";
 static const char kKbdReleasesOn[] = "\033[=31;1u";
-static const char kKbdReleasesOff[] = "\033[=1;1u";
+static const char kKbdReleasesOff[] = "\033[=5;1u";
 
 // xterm's modifyOtherKeys at level 2, where the terminal answered for it and
 // not for the kitty protocol (project.md 8.805): every key with a modifier
@@ -388,7 +388,7 @@ AnsiBackend::AnsiBackend() {
 	if (tty_out_ && raw_ok_ && caps_.kbd_protocol) {
 		g_kbd_wanted = true;
 		if (!pushed) {
-			write_out("\033[>1u");
+			write_out("\033[>5u");
 			if (g_kbd_releases) write_out(kKbdReleasesOn);
 		}
 	} else if (tty_out_ && raw_ok_ && caps_.modify_other_keys) {
@@ -954,7 +954,7 @@ void enter_terminal() {
 		// Ctrl+Z and an fg would silently take Ctrl+Shift+letter away for
 		// the rest of the run.
 		if (g_kbd_wanted) {
-			write_from_signal("\033[>1u");
+			write_from_signal("\033[>5u");
 			if (g_kbd_releases) write_from_signal(kKbdReleasesOn);
 		}
 		if (g_mok_wanted) write_from_signal(kMokOn);
@@ -1150,8 +1150,9 @@ void AnsiBackend::resume() {
 	// would leave whatever this process chose in place for whoever came
 	// next.
 	//
-	// FLAG 1 ALONE, "disambiguate escape codes", which is the conservative
-	// member of the set. It sends the keys a legacy encoding cannot express
+	// FLAG 1, "disambiguate escape codes", which is the conservative member
+	// of the set, and 4, which has such a key say what Shift makes of it:
+	// where `/` is Shift and 7, Ctrl+/ came as Ctrl+Shift+7. Flag 1 sends the keys a legacy encoding cannot express
 	// -- Ctrl+Shift+letter, and a lone Escape that no longer has to be told
 	// from the start of a sequence by a timer -- and leaves ordinary typing
 	// as ordinary bytes. The louder flags report every key press and release
@@ -1164,7 +1165,7 @@ void AnsiBackend::resume() {
 	// the way out is not: popping a stack that was never pushed is the one
 	// half that could do harm.
 	if (tty_out_ && g_kbd_wanted) {
-		write_out("\033[>1u");
+		write_out("\033[>5u");
 		if (g_kbd_releases) write_out(kKbdReleasesOn);
 	}
 	if (tty_out_ && g_mok_wanted) write_out(kMokOn);
@@ -4084,7 +4085,7 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 				g_mok_wanted = false;
 			}
 			g_kbd_wanted = true;
-			write_out("\033[>1u");
+			write_out("\033[>5u");
 			if (g_kbd_releases) write_out(kKbdReleasesOn);
 		}
 		return true;
@@ -4155,6 +4156,13 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 			// text, so the key code is all that ties it to its press.
 			k.qt_key = code == ' ' ? int(Qt::Key_Space)
 			                       : int(QChar::toUpper(uint(code)));
+			// xterm's modifyOtherKeys has no second field and sends the
+			// shifted character as the key.
+			if (k.shift) {
+				const int with = csi_field(0, 1, g_kbd_wanted ? 0 : code);
+				if (with > 0x20 && with <= 0x10ffff)
+					k.shifted_key = int(QChar::toUpper(uint(with)));
+			}
 			// THE TYPED TEXT, flag 16's third parameter, codepoints joined
 			// by ':'. It is pushed only with releases on, and is what makes
 			// a printable in this form safe to deliver: the key code is the

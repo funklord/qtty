@@ -143,6 +143,9 @@ struct KeyEvent {
 	// QKeyEvent::nativeScanCode(), 0 where the terminal did not say
 	// (src/backend/ansi/key_codes.h).
 	quint32 native_scan_code = 0;
+	// What the key gives with Shift, as Qt names it, where the terminal said:
+	// `qt_key` is the key without, 7 for the `/` of a Swedish keyboard.
+	int shifted_key = 0;
 };
 // The modifiers are spelled as KeyEvent spells them, and they are here for the
 // same reason they are there: a widget cannot tell an extend-select from a

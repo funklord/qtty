@@ -1195,6 +1195,11 @@ int suite_backend() {
 	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_C
 	      && rec.keys[0].ctrl && rec.keys[0].shift,
 	      "a sub-parameter is skipped rather than swallowing the parser");
+	feed("\033[55:47;6u");
+	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_7
+	      && rec.keys[0].shifted_key == Qt::Key_Slash,
+	      "and says what Shift makes of the key, a slash of a Swedish 7");
+	feed("\033[99:67;6u");
 	// AND THE KEY AFTER IT ARRIVES, which is the half that says the wedge
 	// is gone rather than that one sequence was read.
 	feed("\033[99:67;6u\033[A");
@@ -2474,7 +2479,7 @@ int suite_backend() {
 				"\033]10;rgb:d0d0/d0d0/d0d0\033\\",
 				"\033]4;3;rgb:aaaa/bbbb/cccc\033\\",
 				"\033[?62;4c", "\033[4;304;760t", "\033[6;19;10t",
-				"\033P1+r524742=31\033\\", "\033[?2026;1$y", "\033[>1u",
+				"\033P1+r524742=31\033\\", "\033[?2026;1$y", "\033[>5u",
 			};
 			int prefixes = 0, taught_more = 0;
 			for (const char *r : replies) {
@@ -7654,7 +7659,7 @@ int suite_backend() {
 			CHECK(spoke.contains("KBD[1]"),
 			      "a terminal that answers CSI ? u is reported as speaking "
 			      "the keyboard protocol");
-			CHECK(spoke.contains("\033[>1u"),
+			CHECK(spoke.contains("\033[>5u"),
 			      "and qtty pushes the disambiguating flag onto its stack");
 			// THE WHOLE LOOP ON A REAL TERMINAL: a handover asks for the
 			// ground again, the answer arrives late, and the backend
@@ -7755,7 +7760,7 @@ int suite_backend() {
 				       " <u %d\n",
 				       at < 0 ? "no marker at all"
 				              : late.mid(at, 26).constData(),
-				       int(late.contains("\033[>1u")),
+				       int(late.contains("\033[>5u")),
 				       int(late.contains("\033[<u")));
 				// THE CONTROL FIRST, and it is two things at once: that the
 				// reply really was late -- not yet seen when resume()
@@ -7767,7 +7772,7 @@ int suite_backend() {
 				      "a keyboard-protocol reply arriving after the"
 				      " negotiation is not seen by it and is seen"
 				      " afterwards");
-				CHECK(late.contains("\033[>1u"),
+				CHECK(late.contains("\033[>5u"),
 				      "and the flags are pushed when it lands, which"
 				      " neither the constructor nor a resume could do -- the"
 				      " one reads a capability that was false and the other"
@@ -7777,7 +7782,7 @@ int suite_backend() {
 				// that terminal inherits. The pop is leave_terminal()'s and
 				// it reads the same `g_kbd_wanted` this sets, so pushing
 				// without setting it would leave them on the terminal.
-				CHECK(late.indexOf("\033[<u") > late.indexOf("\033[>1u"),
+				CHECK(late.indexOf("\033[<u") > late.indexOf("\033[>5u"),
 				      "and popped again afterwards, the pop reading the same"
 				      " flag the late push sets");
 			}
@@ -7785,7 +7790,7 @@ int suite_backend() {
 			// AND POPS IT, which is the half that could do harm if it were
 			// missing: flags left pushed are flags the next program in that
 			// terminal inherits.
-			CHECK(spoke.indexOf("\033[<u") > spoke.indexOf("\033[>1u"),
+			CHECK(spoke.indexOf("\033[<u") > spoke.indexOf("\033[>5u"),
 			      "and pops it again afterwards, in that order");
 			// THE CONTROL, and it is the half that matters: a terminal that
 			// says nothing must be left alone. Pushing flags at one that
@@ -7801,7 +7806,7 @@ int suite_backend() {
 				}
 				::_exit(0);
 			}, QByteArrayLiteral("\033[?62;4c"));
-			CHECK(silent.contains("KBD[0]") && !silent.contains("\033[>1u"),
+			CHECK(silent.contains("KBD[0]") && !silent.contains("\033[>5u"),
 			      "and a terminal that answered the fence and not the "
 			      "keyboard query is left alone");
 
@@ -7816,7 +7821,7 @@ int suite_backend() {
 				}
 				::_exit(0);
 			}, QByteArrayLiteral("\033[>4;0m\033[?62;4c"));
-			CHECK(mok.contains("\033[>4;2m") && !mok.contains("\033[>1u")
+			CHECK(mok.contains("\033[>4;2m") && !mok.contains("\033[>5u")
 			          && mok.lastIndexOf("\033[>4m") > mok.indexOf("\033[>4;2m"),
 			      "a terminal answering XTQMODKEYS and not the kitty query gets"
 			      " modifyOtherKeys 2, and its own value back on the way out");
@@ -9816,7 +9821,7 @@ static int terminal_shared() {
 	::dup2(keep_in, 0);
 	::dup2(keep_out, 1);
 	for (int fd : {keep_in, keep_out, master, slave}) ::close(fd);
-	const int pushes = int(screen.count("\033[>1u")), pops = int(screen.count("\033[<u"));
+	const int pushes = int(screen.count("\033[>5u")), pops = int(screen.count("\033[<u"));
 	printf("info: %d of 60000 bytes written, %d time(s) lost, %d push(es) and %d"
 	       " pop(s), chords %s, controls %s, the dialog had %s\n", wide, heard.lost,
 	       pushes, pops, qPrintable(after_chords.join(QStringLiteral(" | "))),
@@ -12657,7 +12662,7 @@ int suite_exec() {
 			fflush(stdout);
 			::dup2(kb_out, 1);
 			::dup2(kb_in, 0);
-			CHECK(kb_got.contains("\033[>1u"),
+			CHECK(kb_got.contains("\033[>5u"),
 			      "a terminal that answers the keyboard query before the"
 			      " fence is pushed the protocol flags by the"
 			      " constructor, not only by the late path");

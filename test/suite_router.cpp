@@ -12734,6 +12734,31 @@ int suite_router() {
 		CHECK(held && both == 1 && h.isVisible(),
 		      "a shortcut of two chords answers at the second, though it is"
 		      " a quit key by itself");
+		// Ctrl+/ where the slash is Shift and 7, and a chord written with the
+		// 7 itself, which comes first.
+		int slash = 0, seven = 0;
+		auto *s = new QShortcut(QKeySequence(QStringLiteral("Ctrl+/")), &h);
+		QObject::connect(s, &QShortcut::activated, &h, [&slash] { ++slash; });
+		KeyEvent above;
+		above.qt_key = Qt::Key_7;
+		above.ctrl = above.shift = true;
+		above.shifted_key = Qt::Key_Slash;
+		r.on_key(above);
+		QCoreApplication::processEvents();
+		const int alone = slash;
+		auto *t = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+7")), &h);
+		QObject::connect(t, &QShortcut::activated, &h, [&seven] { ++seven; });
+		r.on_key(above);
+		QCoreApplication::processEvents();
+		CHECK(alone == 1 && slash == 1 && seven == 1,
+		      "Ctrl+/ answers where the slash is above another key, unless a"
+		      " shortcut names that key");
+		delete s;
+		delete t;
+		r.on_key(above);
+		QCoreApplication::processEvents();
+		CHECK(!keys->down.isEmpty() && keys->down.last() == Qt::Key_Slash,
+		      "and a widget is told of the slash, as on a desktop");
 		const int heard = keys->down.size();
 		chord(Qt::Key_B);
 		typed("w");

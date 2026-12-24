@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3171 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3174 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -66281,3 +66281,13 @@ other plain black rectangle stays black: a swatch or a letterbox is meant so.
 **Left as it is**: beerssh's own font is a pixel wider than the grid's cell, so its
 cursor stands a cell further for each eight columns or so of text before it. Its font
 is its own, and `cell_font()` there is where it would be asked for the grid's.
+
+### 8.897 Ctrl+/ on a keyboard whose slash is Shift and 7 (2026-12-24)
+
+Under kitty's protocol a chord is the key without its Shift, so an editor's Ctrl+/ on
+a Swedish or a German keyboard came as Ctrl+Shift+7 and nothing answered it. Flag 4
+is asked for beside flag 1, and the terminal says what the Shift makes of the key
+(`CSI 55:47;6u`); `KeyEvent::shifted_key` carries it. A shortcut is looked for as
+Qt's own mapper has it on a desktop: Ctrl+Shift+7, then Ctrl+/, then Ctrl+Shift+/.
+A widget is told of the slash. xterm's modifyOtherKeys sends the slash itself as the
+key, and only the Shift has to go. A letter is left alone: its Shift is its own.

@@ -8312,7 +8312,7 @@ check = "a capability arriving after the negotiation is negotiated again, rather
 # was false and resume() reads a flag only the constructor sets. 8.527.
 name = "a late keyboard reply never pushes the flags"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\t\tg_kbd_wanted = true;\n\t\t\twrite_out(\"\\033[>1u\");\n\t\t\tif (g_kbd_releases) write_out(kKbdReleasesOn);\n"
+find = "\t\t\tg_kbd_wanted = true;\n\t\t\twrite_out(\"\\033[>5u\");\n\t\t\tif (g_kbd_releases) write_out(kKbdReleasesOn);\n"
 into = ""
 count = 1
 check = "and the flags are pushed when it lands, which neither the constructor nor a resume could do -- the one reads a capability that was false and the other a flag only the one sets"
@@ -9016,8 +9016,8 @@ check = "menu at the right edge flips left of its anchor (section 8.1)"
 [[sabotage]]
 name = "a chord is matched without its modifiers"
 file = "src/runtime/input_router.cpp"
-find = "\tconst QKeySequence pressed(Qtty::combined_key(mods, Qt::Key(key)));"
-into = "\tconst QKeySequence pressed(Qtty::combined_key(Qt::NoModifier, Qt::Key(key)));"
+find = "\tQVector<int> pressed { chord(mods, key) };"
+into = "\tQVector<int> pressed { chord(Qt::NoModifier, key) };"
 count = 1
 check = "router resolves Ctrl+S to QAction (F3)"
 
@@ -14084,3 +14084,19 @@ find = "\t\tf.cell.attrs |= Attr::Reverse;\n\t\tc.setWidth(1);"
 into = "\t\tc.setWidth(1);"
 count = 1
 check = "and the block it draws for one, black on its paper, is in"
+
+[[sabotage]]
+name = "Ctrl+/ is Ctrl+Shift+7 where the slash is above the 7"
+file = "src/runtime/input_router.cpp"
+find = "\t\tpressed.append(chord(mods & ~Qt::ShiftModifier, shifted));\n"
+into = ""
+count = 1
+check = "Ctrl+/ answers where the slash is above another key, unless a"
+
+[[sabotage]]
+name = "the terminal is not heard on what Shift makes of a key"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\t\t\tk.shifted_key = int(QChar::toUpper(uint(with)));"
+into = "\t\t\t\t\t(void)with;"
+count = 1
+check = "and says what Shift makes of the key, a slash of a Swedish 7"

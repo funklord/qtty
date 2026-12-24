@@ -2557,11 +2557,24 @@ bool InputRouter::match_shortcut(const KeyEvent &k) {
 	if (key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Meta
 	    || key == Qt::Key_Alt || key == Qt::Key_AltGr)
 		return false;
-	const QKeySequence pressed(Qtty::combined_key(mods, Qt::Key(key)));
+	// THE KEY WITH ITS SHIFT, and then what the Shift makes of it: Ctrl+/ is
+	// written so and pressed Ctrl+Shift+7 where `/` is above the 7. In Qt's
+	// order, which is the desktop's. Not for a letter, whose Shift is its own.
+	const auto chord = [](Qt::KeyboardModifiers m, int with) {
+		return Qtty::combined_of(
+		    QKeySequence(Qtty::combined_key(m, Qt::Key(with))), 0);
+	};
+	QVector<int> pressed { chord(mods, key) };
+	const int shifted = k.shifted_key;
+	if ((mods & Qt::ShiftModifier) && shifted
+	    && int(QChar::toLower(uint(shifted))) == shifted) {
+		pressed.append(chord(mods & ~Qt::ShiftModifier, shifted));
+		if (shifted != key) pressed.append(chord(mods, shifted));
+	}
 	// WITH THE CHORDS BEFORE IT, where a shortcut of several has been begun.
 	// "Ctrl+K, Ctrl+C" was compared whole with one chord and never fired.
 	QVector<int> chords = begun_;
-	chords.append(Qtty::combined_of(pressed, 0));
+	chords.append(pressed.first());
 	const auto starts_with = [&chords](const QKeySequence &seq) {
 		if (int(seq.count()) < chords.size()) return false;
 		for (int i = 0; i < chords.size(); ++i)
@@ -2632,17 +2645,21 @@ bool InputRouter::match_shortcut(const KeyEvent &k) {
 	const ShortcutClaim *best = nullptr;
 	int best_distance = 0;
 	bool more = false;
-	for (const ShortcutClaim &claim : claims) {
-		if (!starts_with(claim.key)) continue;
-		if (!claim_applies(claim, scope, focusWidget())) continue;
-		if (int(claim.key.count()) > chords.size()) {
-			more = true;
-			continue;
-		}
-		const int d = claim_distance(claim, focusWidget());
-		if (!best || d < best_distance) {
-			best = &claim;
-			best_distance = d;
+	for (const int as : std::as_const(pressed)) {
+		if (best || more) break;
+		chords.last() = as;
+		for (const ShortcutClaim &claim : claims) {
+			if (!starts_with(claim.key)) continue;
+			if (!claim_applies(claim, scope, focusWidget())) continue;
+			if (int(claim.key.count()) > chords.size()) {
+				more = true;
+				continue;
+			}
+			const int d = claim_distance(claim, focusWidget());
+			if (!best || d < best_distance) {
+				best = &claim;
+				best_distance = d;
+			}
 		}
 	}
 	// ONLY WHERE ONE WOULD FIRE, since the answer matters nowhere else. Not
@@ -2827,6 +2844,8 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	// As Qt names it to a widget: see the Tab in on_key(). Not in
 	// desktop_key(), since a shortcut is written "Ctrl+Shift+Tab".
 	if (key == Qt::Key_Tab && k.shift) key = Qt::Key_Backtab;
+	// And as what the key gives with its Shift, a slash and not a 7.
+	else if (k.shift && k.shifted_key) key = k.shifted_key;
 	// NO TEXT when Alt is held, which is what a desktop delivers and what
 	// this did not. A terminal sends Alt+Z as ESC then 'z', so the decoder
 	// sets alt with the letter still in `text` -- and a QLineEdit reads
