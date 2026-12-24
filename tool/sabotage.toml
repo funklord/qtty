@@ -1368,8 +1368,8 @@ check = "a dialog nobody placed is centred in the terminal"
 # application's move(), so dropping it silently overrides the application.
 name = "the compositor centres a dialog the application placed"
 file = "src/runtime/compositor.cpp"
-find = "\t\t    : had == modal_place_.constEnd() && !w->parentWidget()\n\t\t      && !w->testAttribute(Qt::WA_Moved);"
-into = "\t\t    : true;"
+find = "had == modal_place_.constEnd() && !w->testAttribute(Qt::WA_Moved)\n"
+into = "had == modal_place_.constEnd()\n"
 count = 1
 check = "a dialog the application placed itself stays where it was put"
 
@@ -14148,3 +14148,11 @@ find = "\t                   : k.text.isEmpty() ? control_text(key, mods) : k.te
 into = "\t                   : k.text;"
 count = 1
 check = "and the keys that print nothing have the text a desktop gives them"
+
+[[sabotage]]
+name = "a dialog over a window out of sight is put in the corner"
+file = "src/runtime/compositor.cpp"
+find = "\t    || !QRect(0, 0, width, height).intersects(parent->window()->geometry());"
+into = "\t    || false;"
+count = 1
+check = "a dialog over a window that is nowhere on the terminal is in the"

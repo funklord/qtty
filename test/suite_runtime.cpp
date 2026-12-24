@@ -6710,6 +6710,23 @@ int suite_runtime() {
 			      " terminal is large again");
 			CHECK(framed.contains(QStringLiteral(" edit* ")),
 			      "and its frame says it is modified");
+			over.hide();
+			QWidget elsewhere;
+			elsewhere.setGeometry(4760, 4800, 400, 300);
+			QDialog error(&elsewhere);
+			error.setModal(true);
+			error.setAttribute(Qt::WA_DontShowOnScreen);
+			error.resize(GridMetrics::cells(20, 5));
+			error.show();
+			QCoreApplication::processEvents();
+			const QPoint put = error.geometry().topLeft();
+			CellBuffer b(80, 24);
+			c.compose(b);
+			const QPoint seen = error.geometry().topLeft();
+			CHECK(put.x() > 80 * GridMetrics::cw()
+			      && seen == QPoint(GridMetrics::cw() * 30, GridMetrics::ch() * 9),
+			      "a dialog over a window that is nowhere on the terminal is in the"
+			      " middle of it");
 		}
 
 		// The first cell of a right-to-left line, at the terminal's edge.

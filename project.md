@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3180 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3181 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -66323,3 +66323,11 @@ none of Qt's editors: Ctrl+D ended qterminal with its shell still running.
 What is left to end such a program is its own menu, as on a desktop, or the quit key
 it has not named. Rejected: no quit key at all in an unmodified program, since one
 with no menu, or a full-screen one, could then not be left from the keyboard.
+
+### 8.900 A dialog over a window that is not in sight (2026-12-24)
+
+pcmanfm-qt asks "Cannot copy a directory into itself!" over its "Copy Files" window,
+which waits on the strip at 4765,4812 of the offscreen platform's screen, ten thousand
+pixels wide. Qt centres the question over that, and the terminal's edge stopped it: a
+small box in the far corner, which I looked for and did not see. A dialog whose parent
+is nowhere on the terminal is put in the middle, as one with no parent is.

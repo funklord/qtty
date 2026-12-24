@@ -546,11 +546,22 @@ bool fills_terminal(const QWidget *w) {
 // 80x24 Qt asked for +326+325 and the clamp gave +320+304; at 40x12 it asked
 // for the same and the clamp gave +192+112, which is flush against both far
 // edges. A dialog WITH a parent is already right, Qt centring it over the
-// parent, and that parent is inside the terminal.
+// parent, where that parent is inside the terminal: over_nothing_shown().
 QPoint centred_in(const QSize &size, int cols, int rows, int cw, int ch) {
 	const int x = (cols * cw - size.width()) / 2;
 	const int y = (rows * ch - size.height()) / 2;
 	return QPoint(qMax(0, (x / cw) * cw), qMax(0, (y / ch) * ch));
+}
+
+// A DIALOG QT PUT OVER A WINDOW THAT IS NOWHERE ON THE TERMINAL, or over none.
+// The offscreen platform's screen is ten thousand pixels wide, and a window of
+// the program's own waits its turn on the strip in the middle of that: a file
+// manager's "Cannot copy", asked over its "Copy Files", came up in the far
+// corner, where it was three times not seen.
+static bool over_nothing_shown(const QWidget *w, int width, int height) {
+	const QWidget *const parent = w->parentWidget();
+	return !parent
+	    || !QRect(0, 0, width, height).intersects(parent->window()->geometry());
 }
 
 // The rectangle a layer has to keep inside the terminal, in the layer's own
@@ -1680,8 +1691,8 @@ void Compositor::compose(CellBuffer &out) {
 		const bool still = had != modal_place_.constEnd()
 		    && had->placed == w->geometry().topLeft();
 		const bool ours = still ? had->ours
-		    : had == modal_place_.constEnd() && !w->parentWidget()
-		      && !w->testAttribute(Qt::WA_Moved);
+		    : had == modal_place_.constEnd() && !w->testAttribute(Qt::WA_Moved)
+		      && over_nothing_shown(w, out.cols() * cw, out.rows() * ch);
 		QRect want = w->geometry();
 		if (still) want.moveTopLeft(had->anchor);
 		const QPoint anchor = want.topLeft();
