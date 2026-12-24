@@ -232,8 +232,10 @@ struct KittyStream {
 
 // Walk the chain. A continuation chunk carries nothing but its m= key, so
 // anything else in one means the chain was not built the way the protocol
-// says, and the stream is refused rather than silently half-decoded.
-static KittyStream split_kitty(const QByteArray &in) {
+// says, and the stream is refused rather than silently half-decoded. `more` is
+// what a frame edit's say beside it, which kitty wants there.
+static KittyStream split_kitty(const QByteArray &in,
+                               const QByteArray &more = QByteArray()) {
 	KittyStream s;
 	int p = 0;
 	while (p < in.size()) {
@@ -244,7 +246,7 @@ static KittyStream split_kitty(const QByteArray &in) {
 		if (semi < 0 || st < 0 || semi > st) return s;
 		const QByteArray ctrl = in.mid(p, semi - p);
 		if (s.chunks == 0) s.ctrl = ctrl;
-		else if (ctrl != "m=1" && ctrl != "m=0") return s;
+		else if (ctrl != more + "m=1" && ctrl != more + "m=0") return s;
 		s.payload += in.mid(semi + 1, st - semi - 1);
 		++s.chunks;
 		p = st + 2;
@@ -737,6 +739,30 @@ int suite_graphics() {
 		          && zt.payload.size() * 20 < rt.payload.size(),
 		      "a pixel tile is compressed the same way, a flat one to under"
 		      " a twentieth");
+	}
+
+	// A FRAME EDIT OF MORE THAN ONE CHUNK. Kitty takes a later chunk that says
+	// only m= as more of an upload, and the picture became the part that had
+	// changed: every video and game over ssh.
+	{
+		QImage part(48, 40, QImage::Format_ARGB32);
+		for (int y = 0; y < part.height(); ++y)
+			for (int x = 0; x < part.width(); ++x)
+				part.setPixel(x, y, qRgba(x * 5, y * 6, (x * 3 + y * 7) & 0xFF,
+				                          255 - x));
+		const QByteArray out = encode_kitty_frame_edit(9, part, QPoint(3, 4));
+		const KittyStream s = split_kitty(out, "a=f,r=1,X=1,q=2,i=9,");
+		const KittyStream paced = split_kitty(
+		    encode_kitty_frame_edit(9, part, QPoint(3, 4), false, true),
+		    "a=f,r=1,X=1,i=9,");
+		const QByteArray raw = QByteArray::fromBase64(s.payload);
+		CHECK(s.ok && s.chunks == 3 && raw.size() == 48 * 40 * 4
+		      && exact_mismatches(part,
+		             QImage(reinterpret_cast<const uchar *>(raw.constData()),
+		                    48, 40, QImage::Format_RGBA8888)) == 0,
+		      "a kitty frame edit says in every chunk which picture it edits");
+		CHECK(paced.ok && paced.chunks == 3 && !paced.ctrl.contains("q=2"),
+		      "and one to be answered silences none of them");
 	}
 
 	// ---- round trip: iTerm2 ----

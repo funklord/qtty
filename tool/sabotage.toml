@@ -9469,8 +9469,8 @@ check = "sixel round-trip: transparent source pixels stay unpainted"
 [[sabotage]]
 name = "a chunked kitty upload inverts m= on every chunk"
 file = "src/graphics/graphics.cpp"
-find = "\t\telse out += QByteArray(\"m=\") + (last ? \"0\" : \"1\");"
-into = "\t\telse out += QByteArray(\"m=\") + (last ? \"1\" : \"0\");"
+find = "\t\telse out += more + \"m=\" + (last ? \"0\" : \"1\");"
+into = "\t\telse out += more + \"m=\" + (last ? \"1\" : \"0\");"
 count = 1
 check = "payload > 4096 chunks with m=1/m=0"
 
@@ -13835,3 +13835,19 @@ find = "\t\tif (ruled == u.was.size()) continue;\n"
 into = ""
 count = 1
 check = "a line in the cells of a picture one column wide does"
+
+[[sabotage]]
+name = "a frame edit's later chunks do not say what they edit"
+file = "src/graphics/graphics.cpp"
+find = "\"a=f,r=1,X=1,\" + QByteArray(answered ? \"\" : \"q=2,\")\n\t                    + \"i=\" + QByteArray::number(id) + \",\""
+into = "QByteArray()"
+count = 1
+check = "a kitty frame edit says in every chunk which picture it edits"
+
+[[sabotage]]
+name = "a frame edit to be answered is silenced in its later chunks"
+file = "src/graphics/graphics.cpp"
+find = "QByteArray(answered ? \"\" : \"q=2,\")"
+into = "QByteArray(\"q=2,\")"
+count = 1
+check = "and one to be answered silences none of them"

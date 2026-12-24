@@ -238,14 +238,18 @@ QByteArray encode_sixel(const QImage &src) {
 }
 
 // ---- kitty -----------------------------------------------------------------
-static QByteArray kitty_chunks(const QByteArray &ctrl, const QByteArray &payload) {
+// `more` is what every chunk after the first says beside its m=. Nothing for a
+// picture, whose later chunks may carry nothing else; for a frame edit see
+// encode_kitty_frame_edit().
+static QByteArray kitty_chunks(const QByteArray &ctrl, const QByteArray &payload,
+                               const QByteArray &more = QByteArray()) {
 	QByteArray out;
 	const int N = 4096;
 	for (int off = 0; off < payload.size(); off += N) {
 		const bool last = off + N >= payload.size();
 		out += "\033_G";
 		if (off == 0) out += ctrl + (payload.size() > N ? ",m=1" : "");
-		else out += QByteArray("m=") + (last ? "0" : "1");
+		else out += more + "m=" + (last ? "0" : "1");
 		out += ';';
 		out += payload.mid(off, N);
 		out += "\033\\";
@@ -323,7 +327,14 @@ QByteArray encode_kitty_frame_edit(quint32 id, const QImage &part, QPoint at,
 	    + ",s=" + QByteArray::number(img.width())
 	    + ",v=" + QByteArray::number(img.height());
 	const QByteArray payload = kitty_pixels(img, zlib, ctrl, 3, shared);
-	return kitty_chunks(ctrl, payload);
+	// WHAT IT EDITS, SAID AGAIN IN EVERY CHUNK. Kitty reads one without a=f as
+	// more of an upload, and then the whole picture was replaced by the part
+	// that had changed: every video and game over ssh, where a change is more
+	// than one chunk. With a=f alone it edited nothing, and without the id its
+	// answer never came, which is what a sender paces itself by (kitty 0.41.1).
+	return kitty_chunks(ctrl, payload,
+	                    "a=f,r=1,X=1," + QByteArray(answered ? "" : "q=2,")
+	                    + "i=" + QByteArray::number(id) + ",");
 }
 
 QRect changed_rect(const QImage &a0, const QImage &b0) {
