@@ -6129,6 +6129,11 @@ int suite_render(bool record) {
 		g.win->activateWindow();
 		g.first->setFocus();
 		QCoreApplication::processEvents();
+		// An X server tells of it when it comes to it.
+		for (int i = 0; i < 500 && !g.win->isActiveWindow(); ++i) {
+			QThread::msleep(10);
+			QCoreApplication::processEvents();
+		}
 		const bool gui_is_real = g.win->isActiveWindow() && g.first->hasFocus();
 		QStringList gui_trace;
 		for (const Act &a : script) {

@@ -4057,6 +4057,9 @@ int suite_router() {
 		win.resize(GridMetrics::cells(30, 8));
 		auto *v = new QVBoxLayout(&win);
 		v->addWidget(new QLabel(QStringLiteral("under")));
+		// In the top row: how far below the pointer a tip comes up depends on
+		// the platform's cursor, and under X it covered the word.
+		v->addStretch(1);
 		win.show();
 		QCoreApplication::processEvents();
 		InputRouter r(&win);
@@ -4064,18 +4067,13 @@ int suite_router() {
 		Qtty::set_current_window(&win);
 		CellBuffer before(30, 8);
 		comp.compose(before);
-		// Asked again where it has gone: Qt takes a tip away at any focus or
-		// leave event, and an X server's come when they come.
-		QString shown;
-		for (int i = 0; i < 5 && !shown.contains(QStringLiteral("a hint")); ++i) {
-			QToolTip::showText(QPoint(2 * GridMetrics::cw(),
-			                          2 * GridMetrics::ch()),
-			                   QStringLiteral("a hint"), &win);
-			QCoreApplication::processEvents();
-			CellBuffer after(30, 8);
-			comp.compose(after);
-			shown = after.to_text();
-		}
+		QToolTip::showText(QPoint(2 * GridMetrics::cw(),
+		                          2 * GridMetrics::ch()),
+		                   QStringLiteral("a hint"), &win);
+		QCoreApplication::processEvents();
+		CellBuffer after(30, 8);
+		comp.compose(after);
+		const QString shown = after.to_text();
 		QToolTip::hideText();
 		QCoreApplication::processEvents();
 		CHECK(shown.contains(QStringLiteral("a hint"))
@@ -17908,12 +17906,17 @@ int suite_router() {
 		const auto rest = [&](int x) {
 			r.on_mouse({QPoint(x, 2), 0, false, false, true, 0});
 		};
+		// No loop of its own: under Qt 5 one ends at once in a process where
+		// an earlier check has called quit().
 		const auto wait = [&] {
-			QEventLoop loop;
-			QTimer::singleShot(label.style()->styleHint(
-			                       QStyle::SH_ToolTip_WakeUpDelay) + 300,
-			                   &loop, &QEventLoop::quit);
-			loop.exec();
+			QElapsedTimer since;
+			since.start();
+			const int ms = label.style()->styleHint(
+			                   QStyle::SH_ToolTip_WakeUpDelay) + 300;
+			while (since.elapsed() < ms) {
+				QCoreApplication::processEvents();
+				QThread::msleep(5);
+			}
 		};
 		rest(1);
 		// However long a loaded machine takes to come to it.
