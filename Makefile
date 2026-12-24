@@ -616,6 +616,10 @@ test-pty: tests-build
 # stands in for the desktop's StatusNotifierWatcher, publishes an icon
 # against it, reads the properties back over the bus the way a panel would,
 # calls Activate the way a click does, and hides it again.
+#
+# A bus with a configuration of its own, as the session's would start whatever
+# notification daemon the machine has installed -- a real bubble, and a check of
+# having none that failed there. The tool puts services of its own in the folder.
 # Named rather than spelled inline so the "absent" arm of the tray gate can
 # be exercised: `make test-tools DBUS_RUN_SESSION=no-such-tool` takes the
 # skip. A gate arm that can only be reached by shadowing a system binary is
@@ -628,7 +632,16 @@ test-tray: $(TRAY_CHECK)
 	if [ $$? -eq 0 ]; then \
 		echo "    tray: the no-bus control PASSED, so this gate cannot"; \
 		echo "          refuse a run that measured nothing"; exit 1; fi
-	@$(DBUS_RUN_SESSION) -- $(TRAY_CHECK) --require-bus
+	@mkdir -p $(BUILD_DIR)/tray-bus
+	@printf '%s\n' '<busconfig><type>session</type>' \
+		'<listen>unix:tmpdir=/tmp</listen><auth>EXTERNAL</auth>' \
+		'<servicedir>$(abspath $(BUILD_DIR))/tray-bus</servicedir>' \
+		'<policy context="default"><allow send_destination="*"/>' \
+		'<allow receive_sender="*"/><allow own="*"/></policy></busconfig>' \
+		> $(BUILD_DIR)/tray-bus/session.conf
+	@QTTY_TRAY_SERVICES=$(abspath $(BUILD_DIR))/tray-bus \
+		$(DBUS_RUN_SESSION) --config-file=$(BUILD_DIR)/tray-bus/session.conf \
+		-- $(TRAY_CHECK) --require-bus
 	@./tool/arm-receipt pass test-tray
 
 # A program that links Qt and nothing of qtty's, on a terminal by qtty-run.

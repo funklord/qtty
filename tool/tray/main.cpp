@@ -105,10 +105,51 @@ public slots:
 	void RegisterStatusNotifierHost(const QString &) {}
 };
 
+// What the bus says it can start is a file in this folder, which the caller
+// gave the bus; empty where nobody did.
+static QString service_file() {
+	const QString dir = qEnvironmentVariable("QTTY_TRAY_SERVICES");
+	return dir.isEmpty() ? QString()
+	     : dir + QStringLiteral("/org.freedesktop.Notifications.service");
+}
+
+static bool can_start(const QString &command) {
+	QFile f(service_file());
+	if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+	f.write("[D-BUS Service]\nName=org.freedesktop.Notifications\nExec="
+	        + command.toUtf8() + '\n');
+	f.close();
+	QDBusConnection::sessionBus().interface()->call(QStringLiteral("ReloadConfig"));
+	return true;
+}
+
+static void can_start_nothing() {
+	QFile::remove(service_file());
+	QDBusConnection::sessionBus().interface()->call(QStringLiteral("ReloadConfig"));
+}
+
+// A notification daemon in a process of its own, which the bus started. It
+// leaves with the first message it is given, or after ten seconds.
+static int notifier(QApplication &app) {
+	Notifier daemon;
+	QDBusConnection bus = QDBusConnection::sessionBus();
+	bus.registerObject(QStringLiteral("/org/freedesktop/Notifications"),
+	                   &daemon, QDBusConnection::ExportAllContents);
+	if (!bus.registerService(QStringLiteral("org.freedesktop.Notifications")))
+		return 1;
+	QTimer served;
+	QObject::connect(&served, &QTimer::timeout, [&] {
+		if (daemon.last_id() > 0) app.quit();
+	});
+	served.start(20);
+	QTimer::singleShot(10000, &app, &QCoreApplication::quit);
+	return app.exec();
+}
+
 static const char *const usage =
     "qtty-tray-check -- does a Qtty::SystemTrayIcon reach a real tray?\n"
     "\n"
-    "usage: qtty-tray-check [--require-bus] [--help] [--version]\n"
+    "usage: qtty-tray-check [--require-bus | --notifier] [--help] [--version]\n"
     "\n"
     "Registers a tray icon over D-Bus and reports what a watcher sees.\n"
     "Without a session bus there is nothing to measure and it SKIPs.\n"
@@ -118,7 +159,9 @@ static const char *const usage =
     "                     machine without D-Bus: FAIL instead of SKIP.\n"
     "                     `make test-tray` runs this under dbus-run-session\n"
     "                     and passes it, which is what stops the gate\n"
-    "                     reporting success having measured nothing.\n";
+    "                     reporting success having measured nothing.\n"
+    "  --notifier         be a notification daemon for one message, which is\n"
+    "                     how the bus starts one for the check\n";
 
 int main(int argc, char **argv) {
 	Qtty::prepare_environment();
@@ -155,7 +198,7 @@ int main(int argc, char **argv) {
 			return 0;
 		}
 	for (int i = 1; i < argc; ++i) {
-		static const char *const known[] = { "--require-bus" };
+		static const char *const known[] = { "--require-bus", "--notifier" };
 		bool ok = false;
 		for (const char *k : known) ok = ok || !qstrcmp(argv[i], k);
 		if (ok) continue;
@@ -179,6 +222,9 @@ int main(int argc, char **argv) {
 		printf("SKIP: no session bus, so nothing here can be measured\n");
 		return 0;
 	}
+
+	for (int i = 1; i < argc; ++i)
+		if (!qstrcmp(argv[i], "--notifier")) return notifier(app);
 
 	// Before the watcher exists there is no tray, and that is the case an
 	// application asks about before hiding itself into one. Asserted FIRST,
@@ -380,6 +426,42 @@ int main(int argc, char **argv) {
 	check(!tray.show_message(QStringLiteral("Backup"), QStringLiteral("done")),
 	      "and sending one says so rather than claiming the user was told");
 
+	// ONE THE BUS STARTS AT THE FIRST MESSAGE, which is how dunst, mako and
+	// others are installed. There are messages then, though nobody has the name;
+	// and where it will not start, the terminal's desktop has them after all.
+	if (service_file().isEmpty()) {
+		printf("info: no QTTY_TRAY_SERVICES, so no service can be started\n");
+	} else {
+		const bool written = can_start(QStringLiteral("/bin/false"));
+		const bool said = Qtty::SystemTrayIcon::messages_available();
+		const bool nowhere = tray.show_message(QStringLiteral("Disk"),
+		                                       QStringLiteral("full"));
+		const int before = terminal.sent;
+		Qtty::take_terminal(&terminal);
+		const bool there = tray.show_message(QStringLiteral("Disk"),
+		                                     QStringLiteral("full"));
+		Qtty::release_terminal(&terminal);
+		check(written && !nowhere && there && terminal.sent == before + 1,
+		      "a notification daemon that will not start leaves the message to "
+		      "the terminal's desktop");
+		terminal.sent = before;                  // as it was, for what follows
+		can_start(QCoreApplication::applicationFilePath()
+		          + QStringLiteral(" --notifier"));
+		check(said && Qtty::SystemTrayIcon::messages_available()
+		      && !bus.interface()->isServiceRegistered(
+		              QStringLiteral("org.freedesktop.Notifications")).value(),
+		      "one the bus can start is reported before it runs");
+		check(tray.show_message(QStringLiteral("Backup"), QStringLiteral("done")),
+		      "and the message starts it and is taken");
+		can_start_nothing();
+		QElapsedTimer gone;
+		gone.start();
+		while (gone.elapsed() < 12000
+		       && bus.interface()->isServiceRegistered(
+		              QStringLiteral("org.freedesktop.Notifications")).value())
+			QThread::msleep(20);
+	}
+
 	Notifier daemon;
 	bus.registerObject(QStringLiteral("/org/freedesktop/Notifications"),
 	                   &daemon, QDBusConnection::ExportAllContents);
@@ -520,7 +602,46 @@ int main(int argc, char **argv) {
 	             == QStringLiteral("drive-harddisk"),
 	      "and a program's second icon stands beside the first");
 	other.hide();
+
+	// THE PANEL GOES AND COMES BACK, and forgets every icon it had: a crash, an
+	// update, a desktop restarted under a program that goes on running.
+	const QString panel = QStringLiteral("org.kde.StatusNotifierWatcher");
+	const auto registered = [&] {
+		QElapsedTimer t;
+		t.start();
+		while (w.last_item.isEmpty() && t.elapsed() < 5000)
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+		return w.last_item;
+	};
 	tray.hide();
+	tray.show();
+	const QString mine_now = w.last_item;
+	bus.unregisterService(panel);
+	w.last_item.clear();
+	QCoreApplication::processEvents();
+	bus.registerService(panel);
+	check(!mine_now.isEmpty() && registered() == mine_now && tray.is_visible(),
+	      "a panel that was restarted is given the icon again");
+	tray.hide();
+	bus.unregisterService(panel);
+	w.last_item.clear();
+	Qtty::SystemTrayIcon early;
+	early.set_icon_name(QStringLiteral("clock"));
+	early.show();
+	const bool too_early = !early.is_visible();
+	bus.registerService(panel);
+	check(too_early && !registered().isEmpty() && early.is_visible()
+	      && get("IconName") == QStringLiteral("clock"),
+	      "and one that starts after the program gets its icon then");
+	early.hide();
+	bus.unregisterService(panel);
+	w.last_item.clear();
+	bus.registerService(panel);
+	QElapsedTimer quiet_for;
+	quiet_for.start();
+	while (quiet_for.elapsed() < 300)
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+	check(w.last_item.isEmpty(), "while a hidden icon stays hidden");
 
 	// ---- QSystemTrayIcon as Qt spells it (qtty/qsystemtrayicon_show.h) ---
 	{

@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3128 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3157 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -11200,6 +11200,9 @@ and the geometry is what is asserted.
 
 Each phase sees its own path and no other, which is what makes three
 phases worth having rather than one repeated.
+
+**SUPERSEDED IN PART 2026-12-24, 8.888: no picture goes through the cube any
+more.** What is below about the wire's scale and about near shades in text holds.
 
 **The sixel encoder was throwing away colour it did not have to**
 (2026-09-05), found while drawing the screen probe under xterm. The
@@ -66147,3 +66150,35 @@ What a reader of a52298d found in the windows, the dialogs and the replay tool:
 to one side of where its own caret positions are, and half a cell rounds either
 way. A dialog with a parent, opened in a small terminal, keeps the place Qt gave it
 there.
+
+### 8.888 Pictures over ssh, sixel's colours, and a panel that comes back (2026-12-24)
+
+A review of the graphics, the clipboard, the notifications and the tray:
+
+- **Every chunk of a kitty frame edit says what it edits**, `a=f,r=1,X=1,i=ID`. One
+  without is read as more of an upload, and the whole picture was replaced by the
+  part that had changed: every video over ssh, where a change is more than one
+  chunk. With `a=f` alone it edited nothing, and without the id no answer came.
+  Measured in kitty 0.41.1, 0 bytes different.
+- **A sixel picture has a palette of its own**, by median cut, and near shades (within
+  6 of 255) are one register where that halves their number, which keeps text as
+  small as the cube made it. A sky of 43 colours was in three bands up to 40 off, a
+  photograph in patches of grey, olive and orange. A photograph's mean error is 2.8
+  where it was 14.3, an eighth of the time to encode, and three times the bytes:
+  a coarser palette for those is the lever if a slow line asks.
+- **A sixel ends above the terminal's last row**, whose cells are text and half
+  blocks. One that reaches it scrolls the screen, the menu bar with it. Rejected:
+  mode 80, which draws from the top left corner and whose two values change places
+  between a VT340 and its emulators; mode 8452, scroll margins and leaving out the
+  last newline all scrolled in xterm 398.
+- A title and a notification keep their words apart where they had a line break. A
+  copied link is percent-encoded, one word to paste.
+- The public headers compile with `QT_NO_KEYWORDS`, and `header-check` asks.
+- **The tray icon is registered again whenever a panel comes**, one restarted or
+  started after the program included. A notification service that the bus starts at
+  the first message counts as one, and is started, the program waiting three
+  seconds for it at most. `test-tray` has a bus of its own, or it would start the
+  machine's.
+
+Left: a translucent overlay over a sixel terminal's last row looks opaque, being
+half blocks there. iTerm2's pictures at the last row were not tried.

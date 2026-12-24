@@ -58,6 +58,8 @@ public:
 	// more prominently. Spelled as the specification spells it.
 	void set_status(const QString &);
 
+	// Shown to every panel that comes to the desktop while the icon is
+	// wanted, one that is restarted or starts after the program included.
 	void show();
 	void hide();
 	bool is_visible() const;
@@ -71,7 +73,8 @@ public:
 	// StatusNotifierItem specification has no notification method, and a
 	// desktop's bubbles come from org.freedesktop.Notifications. So it is
 	// asked about separately -- a machine can have one and not the other,
-	// and a headless server usually has neither.
+	// and a headless server usually has neither. A service that the bus
+	// starts at the first message is one, running or not.
 	static bool messages_available();
 
 	// Returns whether the desktop took it. `icon_name` is a freedesktop

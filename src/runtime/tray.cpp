@@ -14,6 +14,7 @@
 #include <QDBusInterface>
 #include <QDBusMetaType>
 #include <QDBusReply>
+#include <QDBusServiceWatcher>
 #include <QImage>
 #include <QPointer>
 #include <QSet>
@@ -178,6 +179,8 @@ struct SystemTrayIcon::Private {
 	QString service;
 	bool visible = false;
 	bool registered = false;
+	// For the panel taking its name again, while the icon is to be seen.
+	std::unique_ptr<QDBusServiceWatcher> panel;
 	// The notification half. `sent` is what makes message_clicked() a
 	// statement about THIS object: ActionInvoked is broadcast with the id
 	// of whatever bubble was clicked, so without it a program would report
@@ -285,6 +288,30 @@ void SystemTrayIcon::show()
 		d_->registered = true;
 	}
 
+	// AND AGAIN FOR EVERY PANEL THAT COMES LATER. The tray keeps its icons only
+	// as long as it runs, so after a panel was restarted this one was gone for
+	// good, and a program started before the panel never had one. Asked for
+	// without waiting, since this runs in the program's own loop.
+	if (!d_->panel) {
+		d_->panel = std::make_unique<QDBusServiceWatcher>(
+		    QLatin1String(kWatcherService), QDBusConnection::sessionBus(),
+		    QDBusServiceWatcher::WatchForOwnerChange);
+		connect(d_->panel.get(), &QDBusServiceWatcher::serviceOwnerChanged, this,
+		        [this](const QString &, const QString &, const QString &now) {
+			        if (now.isEmpty()) return;
+			        qCDebug(lc_tray, "a tray has come to the desktop: %s is"
+			                " registered with it", qPrintable(d_->service));
+			        QDBusMessage m = QDBusMessage::createMethodCall(
+			            QLatin1String(kWatcherService),
+			            QLatin1String(kWatcherPath),
+			            QLatin1String(kWatcherService),
+			            QStringLiteral("RegisterStatusNotifierItem"));
+			        m << d_->service;
+			        QDBusConnection::sessionBus().asyncCall(m);
+			        d_->visible = true;
+		        });
+	}
+
 	QDBusInterface watcher(QLatin1String(kWatcherService),
 	                       QLatin1String(kWatcherPath),
 	                       QLatin1String(kWatcherService),
@@ -309,7 +336,7 @@ bool SystemTrayIcon::messages_available()
 	return notifications_available() || bus_messages_available();
 }
 
-static bool bus_messages_available()
+static bool bus_messages_running()
 {
 	QDBusConnection bus = QDBusConnection::sessionBus();
 	if (!bus.isConnected()) return false;
@@ -323,10 +350,45 @@ static bool bus_messages_available()
 	return has.isValid() && has.value();
 }
 
+static bool bus_messages_available()
+{
+	if (bus_messages_running()) return true;
+	QDBusConnection bus = QDBusConnection::sessionBus();
+	if (!bus.isConnected() || !bus.interface()) return false;
+	// One the bus starts at the first message is there too, though nobody
+	// listens yet: dunst, mako and others are installed so, and a program that
+	// asked was told there were no messages.
+	const QDBusReply<QStringList> started =
+	    bus.interface()->call(QStringLiteral("ListActivatableNames"));
+	return started.isValid()
+	    && started.value().contains(QLatin1String(kNotifyService));
+}
+
+// Has the bus start the one it can start, and says whether one runs. At most
+// three seconds, the program standing still for them.
+static bool bus_messages_started()
+{
+	// Asked first: a bus will not "start" one that runs without a file of its
+	// own to start it by.
+	if (bus_messages_running()) return true;
+	if (!bus_messages_available()) return false;
+	QDBusMessage m = QDBusMessage::createMethodCall(
+	    QStringLiteral("org.freedesktop.DBus"),
+	    QStringLiteral("/org/freedesktop/DBus"),
+	    QStringLiteral("org.freedesktop.DBus"),
+	    QStringLiteral("StartServiceByName"));
+	m << QLatin1String(kNotifyService) << uint(0);
+	const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 3000);
+	if (r.type() == QDBusMessage::ReplyMessage) return true;
+	qCInfo(lc_tray, "the session bus has a notification service and could not"
+	       " start it: %s", qPrintable(r.errorMessage()));
+	return false;
+}
+
 bool SystemTrayIcon::show_message(const QString &title, const QString &body,
                                   const QString &icon_name, int timeout_ms)
 {
-	if (notifications_available() && (over_ssh() || !bus_messages_available())) {
+	if (notifications_available() && (over_ssh() || !bus_messages_started())) {
 		Notification n;
 		n.title = title;
 		n.body = body;
@@ -337,7 +399,7 @@ bool SystemTrayIcon::show_message(const QString &title, const QString &body,
 		if (notify(n)) return true;
 	}
 	QDBusConnection bus = QDBusConnection::sessionBus();
-	if (!bus.isConnected()) return false;
+	if (!bus.isConnected() || !bus_messages_started()) return false;
 	QDBusInterface notifier(QLatin1String(kNotifyService),
 	                        QLatin1String(kNotifyPath),
 	                        QLatin1String(kNotifyService), bus);
@@ -399,6 +461,7 @@ void SystemTrayIcon::on_action_invoked(uint id, const QString &action)
 void SystemTrayIcon::hide()
 {
 	if (!d_->registered) return;
+	d_->panel.reset();
 	// There is no Unregister in the specification -- a host watches for the
 	// service disappearing instead -- so dropping the NAME is how an icon is
 	// taken away. Its object goes with the connection, and show() exports it
