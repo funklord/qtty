@@ -3823,10 +3823,15 @@ void GridStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPai
 			// asks for no BOUNDARY, which is not the same as asking to be
 			// transparent, and the frameless editor is exactly the one an
 			// item view opens.
-			Cell field;
-			field.bg = bg_for(opt->palette.color(QPalette::Base).rgba());
-			dev->buffer().fill(c, field);
-			dev->cleared(c);
+			//
+			// Not where its paper is glass, which a program lays over a ground
+			// it has drawn itself: Qt Creator's search field.
+			if (opt->palette.color(QPalette::Base).alpha() > 0) {
+				Cell field;
+				field.bg = bg_for(opt->palette.color(QPalette::Base).rgba());
+				dev->buffer().fill(c, field);
+				dev->cleared(c);
+			}
 			if (le && !le->hasFrame()) return;
 			if (c.height() >= 3) {
 				draw_box(dev->buffer(), c, owns_focus(w), with_state(opt));
@@ -4200,7 +4205,7 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				QRect bc = w ? widget_cells(w->rect(), p, dev, w) : c;
 				// A sheet that says nothing of this button, or only its font,
 				// leaves the words to this, and has had the bevel above draw
-				// brackets for its own: `<OK▾>  >`.
+				// brackets for its own: `<OK>    >`.
 				if (under_a_sheet(w) && !qobject_cast<const QCommandLinkButton *>(w)) {
 					const auto [first, last] = button_ends(b, p, dev, w);
 					for (const QPoint &at : {first, last, last - QPoint(1, 0)}) {

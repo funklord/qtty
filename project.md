@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3090 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3128 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -66048,7 +66048,8 @@ was wrong in them was general.
   words. `button_ends()` says where they are for both.
 - **A field, spin box, combo box or button given a ground has it**: the pink of a
   wrong entry, by sheet or by palette. A ground that is one of the palette's
-  surfaces is still the theme's to decide. This makes true what 0b says of a
+  surfaces is still the theme's to decide. One of glass keeps the ground it is
+  laid over, as Qt Creator's search field is, a black slab until now. This makes true what 0b says of a
   button with a ground and no border.
 - **With `CellTheme::from_palette()` for a theme and sixteen colours, all but
   the fields was black on black**: the ink was chosen for the ground's pixels

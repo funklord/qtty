@@ -878,6 +878,21 @@ int suite_widgets() {
 		CHECK(ground_of(by_sheet) == pink && ground_of(by_palette) == pink,
 		      "a field has the ground its program gives it, to say it is wrong");
 		CHECK(ground_of(spin) == pink, "and a spin box, the whole of it");
+		QWidget page_of_its_own;
+		QPalette paper;
+		paper.setColor(QPalette::Window, QColor(255, 204, 204));
+		page_of_its_own.setPalette(paper);
+		page_of_its_own.setAutoFillBackground(true);
+		QLineEdit glass(QStringLiteral("x"), &page_of_its_own);
+		paper.setColor(QPalette::Base, Qt::transparent);
+		glass.setPalette(paper);
+		glass.setGeometry(cw, 0, 8 * cw, ch);
+		show(page_of_its_own, 12, 1);
+		CellBuffer through(12, 1);
+		render_once(page_of_its_own, through);
+		GridGuard::reset();
+		CHECK(through.at(0, 0).bg == pink && through.at(4, 0).bg == pink,
+		      "and one whose paper is glass has the ground under it");
 		CHECK(ground_of(combo) == pink && ground_of(push) == pink,
 		      "and a combo box and a button");
 
