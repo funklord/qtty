@@ -4113,12 +4113,26 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 	               && !m.wheel && !m.wheel_x && grab_.isNull() && !drag_active();
 	if (!bare) end_rest();
 	// Not Qt's own tool tip, which the pointer reaches through: it is a label
-	// about what is under it, and would else take the pointer from that.
+	// about what is under it, and would else take the pointer from that. Nor a
+	// window that asked to be transparent for input.
 	auto ps = popups();
 	ps.erase(std::remove_if(ps.begin(), ps.end(), [](const QWidget *w) {
-		return w->inherits("QTipLabel");
+		return w->inherits("QTipLabel")
+		    || w->windowFlags().testFlag(Qt::WindowTransparentForInput);
 	}), ps.end());
-	for (auto it = ps.rbegin(); it != ps.rend(); ++it)
+	// AND A PROGRAM'S OWN Qt::ToolTip WINDOW OWNS NOTHING BUT ITS OWN CELLS, as
+	// input_popups() has it for the keys. On a desktop a notice "Saved" in a
+	// corner is pressed to be rid of it and is in nobody's way; here it was
+	// taken for a menu, so that a press anywhere else did nothing but close
+	// it. A menu that is open has the pointer before it.
+	QVector<QWidget *> notices;
+	for (QWidget *w : std::as_const(ps))
+		if (w->windowType() == Qt::ToolTip) notices.append(w);
+	ps.erase(std::remove_if(ps.begin(), ps.end(), [](const QWidget *w) {
+		return w->windowType() == Qt::ToolTip;
+	}), ps.end());
+	const auto &reachable = ps.isEmpty() ? notices : ps;
+	for (auto it = reachable.rbegin(); it != reachable.rend(); ++it)
 		if ((*it)->geometry().contains(px)) { top = *it; break; }
 	if (!top && !ps.isEmpty() && grab_.isNull()) {
 		// A popup owns the pointer for as long as it is up, the same way
@@ -4350,7 +4364,7 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 		QElapsedTimer took;
 		took.start();
 		QPointer<QWidget> alive(target);
-		update_hover(target, pos);
+		update_hover(target, screen);
 		if (alive) {
 			QMouseEvent ev(QEvent::MouseMove, QPointF(pos), QPointF(screen),
 			               Qt::NoButton, Qt::NoButton, mods);
@@ -4427,8 +4441,12 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 			               QPoint(),
 			               QPoint(m.wheel_x * 120, m.wheel * 120),
 			               Qt::NoButton, mods, Qt::NoScrollPhase, false);
-			QApplication::sendEvent(w, &ev);
-			if (ev.isAccepted()) break;
+			// BOTH, as Qt has it. The event starts out accepted, and a
+			// disabled control returns false without looking at it: a wheel
+			// over one stopped there, and the scroll area it was in stood
+			// still.
+			const bool handled = QApplication::sendEvent(w, &ev);
+			if (handled && ev.isAccepted()) break;
 			if (w == top) break;              // do not escape the input layer
 		}
 	} else {
@@ -4480,7 +4498,7 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 		// early return here would leave the deleted panel on the terminal
 		// until the next event happened along.
 		QPointer<QWidget> alive(target);
-		update_hover(target, pos);
+		update_hover(target, screen);
 		// A POINTER ARRIVES BY MOVING, and a terminal reports presses and
 		// drags and not that. A widget that tracks the mouse was told of a
 		// press in a place it had never heard of: an MDI window decides what
@@ -4621,7 +4639,7 @@ static bool chain_holds(const QVector<QPointer<QWidget>> &chain,
 	return false;
 }
 
-void InputRouter::update_hover(QWidget *now, const QPoint &window_pos) {
+void InputRouter::update_hover(QWidget *now, const QPoint &screen) {
 	if (now == hovered_) return;
 	// The arriving widget, weakly, BEFORE any handler runs. The tail of this
 	// function records it, and a leaveEvent below may have destroyed it by
@@ -4658,8 +4676,12 @@ void InputRouter::update_hover(QWidget *now, const QPoint &window_pos) {
 	for (const QPointer<QWidget> &p : is) {
 		QWidget *const w = p.data();
 		if (!w || chain_holds(was, w)) continue;
-		const QPointF local = w->mapFrom(w->window(), window_pos);
-		QEnterEvent enter(local, local, local);
+		// Three positions, each in its own terms. They were one, and that
+		// one the pointer's place in the widget it had reached, taken for its
+		// place in the window.
+		QEnterEvent enter(QPointF(w->mapFromGlobal(screen)),
+		                  QPointF(w->window()->mapFromGlobal(screen)),
+		                  QPointF(screen));
 		QApplication::sendEvent(w, &enter);
 	}
 	// And what is recorded is the weak reference, so a widget destroyed by

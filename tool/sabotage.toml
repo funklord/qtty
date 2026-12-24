@@ -12165,8 +12165,8 @@ check = "one that is disabled does not, and the last one goes out"
 [[sabotage]]
 name = "a tool tip takes the pointer from what is under it"
 file = "src/runtime/input_router.cpp"
-find = "\t\treturn w->inherits(\"QTipLabel\");\n\t}), ps.end());"
-into = "\t\treturn false;\n\t}), ps.end());"
+find = "\t\treturn w->inherits(\"QTipLabel\")\n\t\t    || w->windowFlags()"
+into = "\t\treturn w->windowFlags()"
 count = 1
 check = "the pointer goes through a tool tip to what is under it, and with a press the tip is gone"
 
@@ -13264,6 +13264,30 @@ count = 1
 check = "a tool button's menu answers its keys while the button is there"
 
 [[sabotage]]
+name = "a program's notice owns the pointer as a menu does"
+file = "src/runtime/input_router.cpp"
+find = "\t\treturn w->windowType() == Qt::ToolTip;\n\t}), ps.end());"
+into = "\t\treturn false;\n\t}), ps.end());"
+count = 1
+check = "a press beside a program's own tool tip window reaches what it is on, and leaves the window up"
+
+[[sabotage]]
+name = "a press goes through a program's notice"
+file = "src/runtime/input_router.cpp"
+find = "\tconst auto &reachable = ps.isEmpty() ? notices : ps;"
+into = "\tconst auto &reachable = ps;"
+count = 1
+check = "and a press on that window is its own"
+
+[[sabotage]]
+name = "a window transparent for input takes the pointer"
+file = "src/runtime/input_router.cpp"
+find = "\n\t\t    || w->windowFlags().testFlag(Qt::WindowTransparentForInput);\n\t}), ps.end());"
+into = ";\n\t}), ps.end());"
+count = 1
+check = "one that is transparent for input lets the press through"
+
+[[sabotage]]
 name = "Tab goes past a completer's list"
 file = "src/runtime/input_router.cpp"
 find = "\t\tQWidget *const list = deferring_layer();"
@@ -13278,3 +13302,35 @@ find = "\t\tif (!list && (!target"
 into = "\t\tif ((!target"
 count = 1
 check = "and completes in an editor that leaves the key to the completer, which keeps the focus"
+
+[[sabotage]]
+name = "a disabled control ends the wheel"
+file = "src/runtime/input_router.cpp"
+find = "\t\t\tif (handled && ev.isAccepted()) break;"
+into = "\t\t\tif (ev.isAccepted()) break;"
+count = 1
+check = "a wheel over a disabled button scrolls the area it is in"
+
+[[sabotage]]
+name = "a widget entered is told one place three times"
+file = "src/runtime/input_router.cpp"
+find = "QPointF(w->window()->mapFromGlobal(screen)),\n\t\t                  QPointF(screen));"
+into = "QPointF(w->mapFromGlobal(screen)),\n\t\t                  QPointF(w->mapFromGlobal(screen)));"
+count = 1
+check = "a widget the pointer enters is told where in it, in the window and on the screen"
+
+[[sabotage]]
+name = "Shift and Tab reaches a widget as Tab"
+file = "src/runtime/input_router.cpp"
+find = "k.shift ? Qt::Key_Backtab : Qt::Key_Tab,"
+into = "Qt::Key_Tab,"
+count = 1
+check = "Shift and Tab reaches a widget as Qt's Backtab, and goes back one"
+
+[[sabotage]]
+name = "Ctrl, Shift and Tab reaches a widget as Tab"
+file = "src/runtime/input_router.cpp"
+find = "\tif (key == Qt::Key_Tab && k.shift) key = Qt::Key_Backtab;\n"
+into = ""
+count = 1
+check = "also with Ctrl held"

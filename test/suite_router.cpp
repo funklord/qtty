@@ -18225,6 +18225,46 @@ int suite_router() {
 		      "a tool button's menu answers its keys while the button is there");
 	}
 
+	// ---- a program's own notice, and one the pointer goes through --------
+	{
+		struct Counter : QWidget {
+			using QWidget::QWidget;
+			int presses = 0;
+			void mousePressEvent(QMouseEvent *) override { ++presses; }
+		};
+		Counter win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(GridMetrics::cells(30, 8));
+		win.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&win);
+		const auto click = [&](int x, int y) {
+			r.on_mouse({QPoint(x, y), 1, true, false, false, 0});
+			r.on_mouse({QPoint(x, y), 1, false, true, false, 0});
+		};
+		Counter notice(nullptr, Qt::ToolTip);
+		notice.setAttribute(Qt::WA_DontShowOnScreen);
+		notice.setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(8, 2)));
+		notice.show();
+		QCoreApplication::processEvents();
+		click(20, 5);
+		CHECK(win.presses == 1 && notice.isVisible(),
+		      "a press beside a program's own tool tip window reaches what it is"
+		      " on, and leaves the window up");
+		click(2, 1);
+		CHECK(notice.presses == 1 && win.presses == 1,
+		      "and a press on that window is its own");
+		notice.hide();
+		Counter ghost(nullptr, Qt::ToolTip | Qt::WindowTransparentForInput);
+		ghost.setAttribute(Qt::WA_DontShowOnScreen);
+		ghost.setGeometry(notice.geometry());
+		ghost.show();
+		QCoreApplication::processEvents();
+		click(2, 1);
+		CHECK(ghost.presses == 0 && win.presses == 2 && ghost.isVisible(),
+		      "one that is transparent for input lets the press through");
+	}
+
 	// ---- Tab, with a completer's list open -------------------------------
 	{
 		// Qt's own custom completer example, which leaves the key to it.
@@ -18286,6 +18326,86 @@ int suite_router() {
 		completer->popup()->hide();
 		// Where Qt puts the lists, which is not on the grid.
 		GridGuard::reset();
+	}
+
+	// ---- a wheel, a pointer and a key as Qt describes them ---------------
+	{
+		QScrollArea area;
+		area.setAttribute(Qt::WA_DontShowOnScreen);
+		auto *inside = new QWidget;
+		auto *off = new QPushButton(QStringLiteral("off"), inside);
+		off->setEnabled(false);
+		off->setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(10, 2)));
+		inside->resize(GridMetrics::cells(20, 60));
+		area.setWidget(inside);
+		area.resize(GridMetrics::cells(24, 10));
+		area.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&area);
+		const QPoint at = off->mapToGlobal(off->rect().center());
+		r.on_mouse({QPoint(at.x() / GridMetrics::cw(), at.y() / GridMetrics::ch()),
+		            0, false, false, false, -1});
+		CHECK(area.verticalScrollBar()->value() > 0,
+		      "a wheel over a disabled button scrolls the area it is in");
+	}
+	{
+		struct Told : QWidget {
+			using QWidget::QWidget;
+			QPointF local, window, global;
+			QVector<QPair<int, int>> keys;
+			bool event(QEvent *e) override {
+				if (e->type() == QEvent::Enter) {
+					const auto *const in = static_cast<QEnterEvent *>(e);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+					local = in->position();
+					window = in->scenePosition();
+					global = in->globalPosition();
+#else
+					local = in->localPos();
+					window = in->windowPos();
+					global = in->screenPos();
+#endif
+				}
+				if (e->type() == QEvent::KeyPress) {
+					const auto *const k = static_cast<QKeyEvent *>(e);
+					keys.append({k->key(), int(k->modifiers())});
+				}
+				return QWidget::event(e);
+			}
+		};
+		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		auto *before = new QLineEdit(&win);
+		before->setGeometry(0, 0, 10 * cw, ch);
+		auto *told = new Told(&win);
+		told->setFocusPolicy(Qt::StrongFocus);
+		told->setGeometry(4 * cw, 3 * ch, 10 * cw, 3 * ch);
+		win.resize(GridMetrics::cells(30, 10));
+		win.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&win);
+		r.on_mouse({QPoint(6, 4), 0, false, false, true, 0});
+		const QPointF screen(6 * cw + cw / 2, 4 * ch + ch / 2);
+		CHECK(told->local == screen - QPointF(4 * cw, 3 * ch)
+		      && told->window == QPointF(win.mapFromGlobal(screen.toPoint()))
+		      && told->global == screen,
+		      "a widget the pointer enters is told where in it, in the window and"
+		      " on the screen");
+		told->setFocus();
+		set_focus_widget(told);
+		r.on_key({Qt::Key_Tab, QString(), false, false, true});
+		CHECK(told->keys.size() == 1
+		      && told->keys.at(0).first == Qt::Key_Backtab
+		      && told->keys.at(0).second == int(Qt::ShiftModifier)
+		      && win.focusWidget() == before,
+		      "Shift and Tab reaches a widget as Qt's Backtab, and goes back one");
+		told->keys.clear();
+		told->setFocus();
+		set_focus_widget(told);
+		r.on_key({Qt::Key_Tab, QString(), true, false, true});
+		CHECK(!told->keys.isEmpty() && told->keys.at(0).first == Qt::Key_Backtab,
+		      "also with Ctrl held");
 	}
 
 	return fails;

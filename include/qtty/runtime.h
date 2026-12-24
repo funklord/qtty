@@ -673,7 +673,7 @@ private:
 	// enterEvent() or leaveEvent() ever runs.
 	QPointer<QWidget> hovered_;
 	QPoint root_scroll_;
-	void update_hover(QWidget *now, const QPoint &window_pos);
+	void update_hover(QWidget *now, const QPoint &screen);
 	// The highlight and the tool tip of the pointer resting somewhere, which
 	// end with a key, a press, the terminal losing focus, and standing down.
 	void rest_on(QWidget *target, const QPoint &pos, const QPoint &screen);
