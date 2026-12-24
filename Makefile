@@ -848,7 +848,9 @@ test-platforms: tests-build
 #
 # The suite carries its own watchdog, and a sanitized run is about twice as
 # slow -- 3.6 s against 1.8 s here -- so the raised limit is generous rather
-# than necessary.
+# than necessary. BOTH limits, the suite's own and the one `test` puts round
+# it: with the outer left at 300 s the raised one could not be reached, and a
+# busy machine killed a run that had passed all but its last twenty checks.
 SAN_BUILD_DIR ?= build-san
 DBG_BUILD_DIR ?= build-dbg
 NOLOG_BUILD_DIR ?= build-nolog
@@ -862,7 +864,7 @@ soak: tests-build
 
 test-sanitize:
 	@QTTY_TEST_TIMEOUT=900 ASAN_OPTIONS=detect_leaks=1 \
-		$(MAKE) test BUILD_DIR=$(SAN_BUILD_DIR) SANITIZE=1
+		$(MAKE) test BUILD_DIR=$(SAN_BUILD_DIR) SANITIZE=1 TEST_TIMEOUT=930
 	@./tool/arm-receipt pass test-sanitize
 
 # The library and the suite with every log entry compiled out (NO_LOG=1),
