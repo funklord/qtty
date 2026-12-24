@@ -6514,7 +6514,7 @@ file = "src/render/cell_paint.cpp"
 find = "\tconst bool thin_x = m.width() < cw, thin_y = m.height() < ch;"
 into = "\tconst bool thin_x = m.width() < cw && m.height() < ch,\n\t           thin_y = thin_x;"
 count = 1
-check = "a widget's own one-pixel bottom border is drawn in the widget's"
+check = "a border with round corners is closed at all four"
 
 [[sabotage]]
 # The other side of the same rule: thin in x only. A vertical rule in the
@@ -6942,7 +6942,7 @@ file = "src/runtime/application.cpp"
 find = "\trelayout_live_routers(cells);"
 into = "\t(void)cells;"
 count = 1
-check = "so the window comes out the terminal's cell count times the NEW cell"
+check = "and a list's items are laid out in the width the view has after it"
 
 [[sabotage]]
 # A refused font taken anyway, which setup() answers with qFatal and the
@@ -12486,6 +12486,7 @@ find = "\t\tif (g_fatal[i] != sig || !has_own_handler(g_prev[i])) continue;"
 into = "\t\tif (g_fatal[i] != 0) continue;"
 count = 1
 check = "a program's own handler for SIGTERM is called each time"
+expect = "crash"
 
 [[sabotage]]
 name = "a program's own signal handler runs with the terminal still taken"

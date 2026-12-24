@@ -2295,7 +2295,15 @@ int suite_runtime() {
 				p.fillRect(rect(), c);
 			}
 		};
-		NullBackend backend(QSize(30, 8));
+		// A terminal with pictures: in cells, a plot's pixels are its cells.
+		struct Pictured : NullBackend {
+			using NullBackend::NullBackend;
+			Capabilities capabilities() const override {
+				Capabilities can = NullBackend::capabilities();
+				can.graphics = Capabilities::Kitty;
+				return can;
+			}
+		} backend(QSize(30, 8));
 		QWidget win;
 		win.setAttribute(Qt::WA_DontShowOnScreen);
 		auto *plot = new Plot(&win);

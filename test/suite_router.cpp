@@ -18177,6 +18177,9 @@ int suite_router() {
 		r.on_key({Qt::Key_F8, QString(), false, false, false});
 		CHECK(first == 1 && fired == 2,
 		      "a shortcut with two keys answers the second as well");
+#else
+		printf("SKIP: a shortcut with two keys answers the second as well, which"
+		       " QShortcut has none of in Qt 5\n");
 #endif
 		r.on_key({0, QStringLiteral("z"), false, true, false});
 		CHECK(win.focusWidget() == two,
