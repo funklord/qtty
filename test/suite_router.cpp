@@ -4064,13 +4064,18 @@ int suite_router() {
 		Qtty::set_current_window(&win);
 		CellBuffer before(30, 8);
 		comp.compose(before);
-		QToolTip::showText(QPoint(2 * GridMetrics::cw(),
-		                          2 * GridMetrics::ch()),
-		                   QStringLiteral("a hint"), &win);
-		QCoreApplication::processEvents();
-		CellBuffer after(30, 8);
-		comp.compose(after);
-		const QString shown = after.to_text();
+		// Asked again where it has gone: Qt takes a tip away at any focus or
+		// leave event, and an X server's come when they come.
+		QString shown;
+		for (int i = 0; i < 5 && !shown.contains(QStringLiteral("a hint")); ++i) {
+			QToolTip::showText(QPoint(2 * GridMetrics::cw(),
+			                          2 * GridMetrics::ch()),
+			                   QStringLiteral("a hint"), &win);
+			QCoreApplication::processEvents();
+			CellBuffer after(30, 8);
+			comp.compose(after);
+			shown = after.to_text();
+		}
 		QToolTip::hideText();
 		QCoreApplication::processEvents();
 		CHECK(shown.contains(QStringLiteral("a hint"))
