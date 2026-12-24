@@ -222,13 +222,10 @@ QVector<QPair<QString, QString>> shortcut_help(QWidget *scope);
 //
 //     Ctrl+I      0x09  Tab          Ctrl+[  0x1b  Escape
 //     Ctrl+M      0x0d  Return       Ctrl+H  0x08  Backspace
-//     Ctrl+J      0x0a  Line feed    Ctrl+Space  0x00  Ctrl+@
+//     Ctrl+J      0x0a  Line feed    Ctrl+@  0x00  Ctrl+Space
 //
-// `Ctrl+Space` is the quiet one and was missing here until it was measured:
-// Space is 0x20 and 0x20 & 0x1f is 0x00, the byte `Ctrl+@` produces, which
-// is what this library's decoder hands back. Almost nothing binds `Ctrl+@`,
-// so a `Ctrl+Space` binding does not do the wrong thing -- it does nothing,
-// which is harder to notice and just as dead.
+// `Ctrl+Space` and `Ctrl+@` have one byte between them, 0x00, and it is read as
+// the one people press: completion in an editor, a row marked in a list.
 //
 // Measured: a tab byte reaches this library as `Key_Tab` with no ctrl on it
 // at all, so nothing downstream can tell it from a real `Tab`.

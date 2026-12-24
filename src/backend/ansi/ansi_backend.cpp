@@ -14,6 +14,7 @@
 #include "qtty/theme.h"
 #include <QSocketNotifier>
 #include <QLoggingCategory>
+#include <QThread>
 #include <QTimer>
 #include <QClipboard>
 #include <QMimeData>
@@ -293,6 +294,10 @@ AnsiBackend::AnsiBackend() {
 		cells_ = QSize(ws.ws_col, ws.ws_row);
 	else
 		cells_ = QSize(80, 24);                     // piped/CI fallback
+	// The terminal's stack of keyboard flags has an entry of this backend's
+	// already where an earlier one learned that it keeps one: resume() pushes
+	// it. A second was never popped, and the next program had the flags.
+	const bool pushed = g_kbd_wanted;
 	resume();
 
 	// Ask the terminal what it is, now that resume() has put it in raw mode
@@ -375,8 +380,10 @@ AnsiBackend::AnsiBackend() {
 	// through leave_terminal() and enter_terminal().
 	if (tty_out_ && raw_ok_ && caps_.kbd_protocol) {
 		g_kbd_wanted = true;
-		write_out("\033[>1u");
-		if (g_kbd_releases) write_out(kKbdReleasesOn);
+		if (!pushed) {
+			write_out("\033[>1u");
+			if (g_kbd_releases) write_out(kKbdReleasesOn);
+		}
 	} else if (tty_out_ && raw_ok_ && caps_.modify_other_keys) {
 		g_mok_wanted = true;
 		write_out(kMokOn);
@@ -901,24 +908,26 @@ pid_t g_owner_pid = 0;
 
 // Give the terminal back. Does NOT disarm: SIGTSTP hands it back and SIGCONT
 // takes it again, any number of times, and only the fatal path is once.
+// NOT IN A FORKED CHILD, which has the handlers and not the terminal: killing
+// a worker process put its parent's screen away and its keyboard in line mode.
+bool terminal_is_ours() { return g_restore.armed && g_owner_pid == ::getpid(); }
+
+template <size_t N>
+void write_from_signal(const char (&bytes)[N]) {
+	const bool gone = !write_whole(g_out, bytes, N - 1, 1000);
+	(void)gone;                          // nothing useful to do in a handler
+}
+
 void leave_terminal() {
-	if (!g_restore.armed) return;
+	if (!terminal_is_ours()) return;
 	if (g_restore.tty) {
 		// The keyboard protocol comes off FIRST, before the alternate
 		// screen goes, for the reason every restore sequence is ordered:
 		// undo in the reverse order of doing, so nothing is left set on a
 		// terminal this process no longer owns.
-		if (g_kbd_wanted) {
-			const char pop[] = "\033[<u";
-			const ssize_t p = ::write(g_out, pop, sizeof(pop) - 1);
-			(void)p;
-		}
-		if (g_mok_wanted) {
-			const ssize_t m = ::write(g_out, kMokOff, sizeof(kMokOff) - 1);
-			(void)m;
-		}
-		const ssize_t n = ::write(g_out, kLeave, sizeof(kLeave) - 1);
-		(void)n;                         // nothing useful to do in a handler
+		if (g_kbd_wanted) write_from_signal("\033[<u");
+		if (g_mok_wanted) write_from_signal(kMokOff);
+		write_from_signal(kLeave);
 	}
 	if (g_restore.raw) tcsetattr(0, TCSANOW, &g_restore.saved);
 }
@@ -927,33 +936,20 @@ void leave_terminal() {
 // order: the terminal's modes before the screen, because the screen is what
 // the user sees change.
 void enter_terminal() {
-	if (!g_restore.armed) return;
+	if (!terminal_is_ours()) return;
 	if (g_restore.raw) tcsetattr(0, TCSANOW, &g_restore.raw_mode);
 	if (g_restore.tty) {
-		const ssize_t n = ::write(g_out, kEnter, sizeof(kEnter) - 1);
-		(void)n;
-		if (g_motion_wanted) {
-			const ssize_t m = ::write(g_out, kMotionOn, sizeof(kMotionOn) - 1);
-			(void)m;
-		}
+		write_from_signal(kEnter);
+		if (g_motion_wanted) write_from_signal(kMotionOn);
 		// And the keyboard flags again, because a pop happened on the way
 		// out and a stop-and-continue goes through both. Without this a
 		// Ctrl+Z and an fg would silently take Ctrl+Shift+letter away for
 		// the rest of the run.
 		if (g_kbd_wanted) {
-			const char push[] = "\033[>1u";
-			const ssize_t p = ::write(g_out, push, sizeof(push) - 1);
-			(void)p;
-			if (g_kbd_releases) {
-				const ssize_t r = ::write(g_out, kKbdReleasesOn,
-				                          sizeof(kKbdReleasesOn) - 1);
-				(void)r;
-			}
+			write_from_signal("\033[>1u");
+			if (g_kbd_releases) write_from_signal(kKbdReleasesOn);
 		}
-		if (g_mok_wanted) {
-			const ssize_t m = ::write(g_out, kMokOn, sizeof(kMokOn) - 1);
-			(void)m;
-		}
+		if (g_mok_wanted) write_from_signal(kMokOn);
 	}
 }
 
@@ -1060,6 +1056,7 @@ extern "C" void qtty_stop_handler(int sig) {
 // while the program was stopped, so re-measuring is the correct thing to do
 // as well as the convenient one.
 extern "C" void qtty_cont_handler(int) {
+	if (!terminal_is_ours()) return;
 	enter_terminal();
 	// Which KIND of nudge this is, because the two are not the same event.
 	// enter_terminal() is the async-signal-safe half of resume() and can put
@@ -1085,7 +1082,11 @@ void AnsiBackend::resume() {
 	// Input setup is asked about separately, because the two ends are
 	// independent: output can be a pipe while input is still a keyboard.
 	tty_out_ = isatty(g_out);
-	if (isatty(0) && tcgetattr(0, &saved_) == 0) {
+	// The user's modes are those of the FIRST time: one lent out to a program
+	// that was killed comes back as that left it, and went on being left so.
+	termios now{};
+	if (isatty(0) && tcgetattr(0, &now) == 0) {
+		if (!raw_ok_) saved_ = now;
 		termios t = saved_;
 		// ISIG and IXON go too, and leaving them on was not a small thing.
 		// With ISIG set the terminal DRIVER turns Ctrl+C into SIGINT before
@@ -1428,10 +1429,15 @@ void AnsiBackend::suspend() {
 		// happened on the signal path would leave the flags set for every
 		// program after an ordinary exit, which is the whole reason they
 		// are pushed rather than set.
-		if (g_kbd_wanted) fputs("\033[<u", out_stream());
-		if (g_mok_wanted) fputs(kMokOff, out_stream());
-		fputs(kLeave, out_stream());
+		QByteArray leave;
+		if (g_kbd_wanted) leave += "\033[<u";
+		if (g_mok_wanted) leave += kMokOff;
+		leave += kLeave;
 		fflush(out_stream());
+		if (!write_whole(fileno(out_stream()), leave.constData(),
+		                 size_t(leave.size()), 5000))
+			qCDebug(lc_terminal, "the terminal did not take the end of the"
+			        " screen: %s", strerror(errno));
 	}
 	if (raw_ok_) tcsetattr(0, TCSANOW, &saved_);
 	// The handlers go with it: a program that suspends to shell out has a
@@ -1524,11 +1530,10 @@ static void emit_sgr(QByteArray &out, const Cell &c, Sgr &cur,
 
 // Put bytes on the terminal, and read the result.
 //
-// The check is ferror() after the flush rather than fwrite()'s return, and
-// that is the whole subtlety: stdout is block-buffered whenever it is not a
-// terminal, so fwrite() copies into the buffer and reports success for a
-// descriptor that is already broken. A write path that checked only fwrite
-// would look exactly like this one and catch nothing.
+// To the descriptor and not through stdio, whose error says neither that the
+// terminal was only behind nor how much of the frame it took: a frame cut off
+// by a signal, or by a terminal some other program had made non-blocking, was
+// read as the terminal having gone, and the program quit.
 void AnsiBackend::write_out(const QByteArray &bytes) {
 	// Anything put on the terminal can move its cursor -- a run of cells
 	// certainly does -- so the record of where the cursor is stops being true
@@ -1537,9 +1542,13 @@ void AnsiBackend::write_out(const QByteArray &bytes) {
 	// than by a list of the calls that matter: a write site added later is
 	// simply not on such a list, and nothing would say so.
 	last_cursor_.clear();
-	fwrite(bytes.constData(), 1, size_t(bytes.size()), out_stream());
-	fflush(out_stream());
-	if (ferror(out_stream())) terminal_gone();
+	fflush(out_stream());                  // what the program left there
+	if (!write_whole(fileno(out_stream()), bytes.constData(),
+	                 size_t(bytes.size()), -1)) {
+		qCDebug(lc_terminal, "%d byte(s) could not be written: %s",
+		        int(bytes.size()), strerror(errno));
+		terminal_gone();
+	}
 }
 
 // The far end has gone: the window was closed, or the output is a pipe whose
@@ -3280,6 +3289,11 @@ void AnsiBackend::read_input() {
 	char buf[256];
 	ssize_t n = ::read(0, buf, sizeof buf);
 	read_at_ = clock_.elapsed();
+	// Not the end: somebody else read it first, or a signal came.
+	if (n < 0 && (errno == EAGAIN || errno == EINTR)) {
+		arm_escape_timer();
+		return;
+	}
 	if (n <= 0) {                                     // EOF: say so, once
 		// Once, and the notifier is why. A pipe or a pty at EOF stays
 		// READABLE for ever, so this fires again on every turn of the event
@@ -3300,7 +3314,7 @@ void AnsiBackend::read_input() {
 		return;
 	}
 	pending_.append(buf, n);
-	while (!pending_.isEmpty()) { if (!decode_one()) break; }
+	decode_pending();
 	// More of the same waiting is read first, and only the last one counts.
 	int waiting = 0;
 	if (n < ssize_t(sizeof buf) || ::ioctl(0, FIONREAD, &waiting) != 0
@@ -3721,12 +3735,49 @@ void AnsiBackend::deliver_typed_ahead() {
 	const QByteArray since = pending_;
 	pending_ = typed_ahead_;
 	typed_ahead_.clear();
-	while (!pending_.isEmpty()) { if (!decode_one()) break; }
+	decode_pending();
 	deliver_move();
 	forget_partial_input();
 	pending_ = since;
-	while (!pending_.isEmpty()) { if (!decode_one()) break; }
+	decode_pending();
 	arm_escape_timer();
+}
+
+// WHAT CAME WITH A KEY THAT OPENS A DIALOG IS THE DIALOG'S. Its exec() runs
+// inside the call that delivers the key, so the bytes after it, read at the
+// same time, waited here for another key: a name typed ahead over a slow link,
+// or sent by a script. The timer finds a loop deeper than this one and goes on
+// from there.
+void AnsiBackend::decode_pending() {
+	const int outside = decoding_at_;
+	decoding_at_ = QThread::currentThread()->loopLevel();
+	while (!pending_.isEmpty()) {
+		if (pending_.size() > 1) {
+			if (!held_up_timer_) {
+				held_up_timer_ = new QTimer(this);
+				held_up_timer_->setSingleShot(true);
+				connect(held_up_timer_, &QTimer::timeout, this, [this] {
+					if (decoding_at_ < 0 || pending_.isEmpty() || !active_) return;
+					// processEvents() from inside a key is not a loop of its
+					// own, and the next key waits for this one to be done.
+					if (QThread::currentThread()->loopLevel() <= decoding_at_) {
+						held_up_timer_->start(10);
+						return;
+					}
+					qCDebug(lc_terminal, "%d byte(s) read with the key that opened"
+					        " another loop go to that one", int(pending_.size()));
+					decode_pending();
+					deliver_move();
+					arm_escape_timer();
+					held_up_timer_->stop();        // a part of a key is left
+				});
+			}
+			held_up_timer_->start(10);
+		}
+		if (!decode_one()) break;
+	}
+	decoding_at_ = outside;
+	if (outside < 0 && held_up_timer_) held_up_timer_->stop();
 }
 
 void AnsiBackend::deliver_move() {
@@ -4237,6 +4288,25 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 
 static constexpr int kUnclaimedMax = 64 * 1024;
 
+// OSC, DCS, APC, PM and SOS, after an ESC. strchr() finds the NUL that ends its
+// string as well, which is Ctrl+Space.
+static bool opens_string(char c) { return c != 0 && strchr("]P_^X", c); }
+
+// A byte of the C0 set or DEL, which a terminal sends for the keys that had one.
+static KeyEvent control_key(unsigned char c) {
+	KeyEvent k;
+	if (c == '\r' || c == '\n')       k.qt_key = Qt::Key_Return;
+	else if (c == 0x7f || c == 0x08)  k.qt_key = Qt::Key_Backspace;
+	else if (c == '\t')               k.qt_key = Qt::Key_Tab;
+	else {
+		// ^A to ^Z and the four after it; NUL is ^@ and Ctrl+Space alike, of
+		// which people type the second.
+		k.qt_key = c ? Qt::Key_A + (c - 1) : int(Qt::Key_Space);
+		k.ctrl = true;
+	}
+	return k;
+}
+
 bool AnsiBackend::decode_one() {
 	// Kept until there is somebody to take it. The window's first show runs
 	// between the two, and a slow one was long enough for a terminal's late
@@ -4333,7 +4403,8 @@ bool AnsiBackend::decode_one() {
 	// may have taken what is pending here.
 	const auto a_key = [this] {
 		return pending_.at(0) != 0x1b
-		    || (pending_.size() > 1 && !strchr("[]P_^X", pending_[1]));
+		    || (pending_.size() > 1 && pending_[1] != '['
+		        && !opens_string(pending_[1]));
 	};
 	if (moved_to_ && a_key()) {
 		deliver_move();
@@ -4370,7 +4441,7 @@ bool AnsiBackend::decode_one() {
 		// to the capability parser, never turned into keys. The terminal's
 		// answers to caps_query() come back here, and so does anything it
 		// reports unasked.
-		if (strchr("]P_^X", pending_[1])) {
+		if (opens_string(pending_[1])) {
 			const int n = parse_string_sequence();
 			if (n < 0) return false;              // still arriving
 			if (n == 0) { pending_.remove(0, 1); return true; }   // over the cap
@@ -4569,9 +4640,11 @@ bool AnsiBackend::decode_one() {
 			return true;
 		}
 		const int len = span;
-		KeyEvent k;
+		const unsigned char second = pending_[1];
+		const bool control = second < 0x20 || second == 0x7f;
+		KeyEvent k = control ? control_key(second) : KeyEvent();
 		k.alt = true;
-		k.text = QString::fromUtf8(pending_.mid(1, len));
+		if (!control) k.text = QString::fromUtf8(pending_.mid(1, len));
 		pending_.remove(0, 1 + len);
 		sink_->on_key(k);
 		return true;
@@ -4613,10 +4686,7 @@ bool AnsiBackend::decode_one() {
 
 	pending_.remove(0, 1);
 	KeyEvent k;
-	if (c == '\r' || c == '\n')       k.qt_key = Qt::Key_Return;
-	else if (c == 0x7f || c == 0x08)  k.qt_key = Qt::Key_Backspace;
-	else if (c == '\t')               k.qt_key = Qt::Key_Tab;
-	else if (c < 0x20) { k.qt_key = Qt::Key_A + (c - 1); k.ctrl = true; }   // ^A..^Z
+	if (c < 0x20 || c == 0x7f) k = control_key(c);
 	// Space carries its key as well as its text, and every other printable its
 	// text alone: the router gives those the key a desktop would name, where
 	// what a letter may do to a shortcut is arbitrated (desktop_key()).
@@ -4867,16 +4937,24 @@ void AnsiBackend::arm_escape_timer() {
 	// for its final, a half-arrived UTF-8 character -- is a sequence genuinely
 	// in flight and keeps waiting as it always did; only the case where there
 	// is nothing to distinguish is decided by the clock.
-	if (!sink_ || pending_.size() != 1
-	    || static_cast<unsigned char>(pending_[0]) != 0x1b)
-		return;
+	//
+	// And ESC with what opens a string, which is Alt+] or Alt+Shift+P as well.
+	// Taken for a string it ate all that was typed until the next ESC. Its
+	// window is longer: an answer of the terminal's cut there is typed.
+	if (!sink_ || !cut_at_escape()) return;
 	if (!escape_timer_) {
 		escape_timer_ = new QTimer(this);
 		escape_timer_->setSingleShot(true);
 		connect(escape_timer_, &QTimer::timeout, this,
 		        [this] { flush_lone_escape(); });
 	}
-	escape_timer_->start(escape_flush_ms());
+	escape_timer_->start(escape_flush_ms() * (pending_.size() > 1 ? 4 : 1));
+}
+
+bool AnsiBackend::cut_at_escape() const {
+	return !in_paste_ && !pending_.isEmpty() && pending_[0] == '\033'
+	       && (pending_.size() == 1
+	           || (pending_.size() == 2 && opens_string(pending_[1])));
 }
 
 void AnsiBackend::flush_lone_escape() {
@@ -4884,9 +4962,17 @@ void AnsiBackend::flush_lone_escape() {
 	// between arming and firing a read may have completed the sequence -- in
 	// which case there is nothing here to deliver and the bytes have already
 	// gone out as the key they spell.
-	if (!sink_ || pending_.size() != 1
-	    || static_cast<unsigned char>(pending_[0]) != 0x1b)
+	if (!sink_ || !cut_at_escape()) return;
+	if (pending_.size() == 2) {
+		KeyEvent k;
+		k.alt = true;
+		k.text = QString(QLatin1Char(pending_[1]));
+		qCDebug(lc_terminal, "ESC %c with nothing after it is Alt and that key",
+		        pending_[1]);
+		pending_.clear();
+		sink_->on_key(k);
 		return;
+	}
 	pending_.clear();
 	// No text, following what decode_one() already does for Return, Tab and
 	// Backspace: a named key carries its key and nothing else, and the plain

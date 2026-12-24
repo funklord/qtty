@@ -194,7 +194,7 @@ check = "CSI 15~ decodes as F5"
 [[sabotage]]
 name = "a bare Escape is never flushed"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tescape_timer_->start(escape_flush_ms());"
+find = "\tescape_timer_->start(escape_flush_ms() * (pending_.size() > 1 ? 4 : 1));"
 into = "\treturn;"
 count = 1
 check = "becomes Key_Escape once the window closes with nothing behind it"
@@ -1487,8 +1487,8 @@ check = "a terminal resize reaches a window that is not the one the router was b
 # its reader went away. 8.122.
 name = "a write to a terminal that has gone is not noticed"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tif (ferror(out_stream())) terminal_gone();"
-into = "\tif (false) terminal_gone();"
+find = "\t\t        int(bytes.size()), strerror(errno));\n\t\tterminal_gone();"
+into = "\t\t        int(bytes.size()), strerror(errno));"
 count = 1
 check = "a frame written to a terminal that has gone tells the"
 
@@ -1500,8 +1500,8 @@ check = "a frame written to a terminal that has gone tells the"
 # path guarded this way reads as checked and catches nothing. 8.122.
 name = "the write is checked where the failure cannot appear yet"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tfwrite(bytes.constData(), 1, size_t(bytes.size()), out_stream());\n\tfflush(out_stream());\n\tif (ferror(out_stream())) terminal_gone();"
-into = "\tconst size_t put = fwrite(bytes.constData(), 1, size_t(bytes.size()), out_stream());\n\tfflush(out_stream());\n\tif (put != size_t(bytes.size())) terminal_gone();"
+find = "\tif (!write_whole(fileno(out_stream()), bytes.constData(),\n\t                 size_t(bytes.size()), -1)) {"
+into = "\tif (fwrite(bytes.constData(), 1, size_t(bytes.size()), out_stream())\n\t    != size_t(bytes.size())) {"
 count = 1
 check = "a frame written to a terminal that has gone tells the"
 
@@ -1610,8 +1610,8 @@ check = "and writes nothing at all, the cursor included"
 # of the calls that matter. 8.126.
 name = "the cursor record survives the cells that moved it"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tlast_cursor_.clear();\n\tfwrite(bytes.constData()"
-into = "\tif (false) last_cursor_.clear();\n\tfwrite(bytes.constData()"
+find = "\tlast_cursor_.clear();\n\tfflush(out_stream());"
+into = "\tif (false) last_cursor_.clear();\n\tfflush(out_stream());"
 count = 1
 check = "while a frame that writes cells places the cursor again"
 
@@ -1622,8 +1622,8 @@ check = "while a frame that writes cells places the cursor again"
 # repaint to cover for it. The caret is simply gone. 8.126.
 name = "the cursor record survives a handover that hid the cursor"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tlast_cursor_.clear();\n\tfwrite("
-into = "\tfwrite("
+find = "\tlast_cursor_.clear();\n\tfflush("
+into = "\tfflush("
 count = 1
 check = "but asking again after a handover writes it"
 
@@ -4660,8 +4660,8 @@ check = "and the key behind it is not lost"
 # defect the wire check was written and immediately found. 8.270.
 name = "the keyboard flags are popped only when a signal arrives"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\tif (g_kbd_wanted) fputs(\"\\033[<u\", out_stream());"
-into = "\t\tif (false) fputs(\"\\033[<u\", out_stream());"
+find = "\t\tif (g_kbd_wanted) leave += \"\\033[<u\";"
+into = "\t\tif (false) leave += \"\\033[<u\";"
 count = 1
 check = "and pops it again afterwards, in that order"
 
@@ -5539,12 +5539,12 @@ count = 1
 check = "Qt's own wizard reports none"
 
 [[sabotage]]
-name = "Ctrl+Space is left out of the ambiguous family"
+name = "Ctrl+@ is left out of the ambiguous family"
 file = "src/runtime/input_router.cpp"
-find = "\t\t\t\t      || key == Qt::Key_J || key == Qt::Key_Space;"
+find = "\t\t\t\t      || key == Qt::Key_J || key == Qt::Key_At;"
 into = "\t\t\t\t      || key == Qt::Key_J;"
 count = 1
-check = "and Ctrl+Space, whose byte is the 0x00 Ctrl+@ makes"
+check = "and Ctrl+@, whose byte 0x00 is read as Ctrl+Space"
 
 [[sabotage]]
 name = "a space arrives as text with no key code"
@@ -6151,8 +6151,8 @@ check = "it follows the window being SHOWN rather than the one the"
 # letter is typed into whatever has focus instead.
 name = "an Alt chord arrives as the letter alone"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\tKeyEvent k;\n\t\tk.alt = true;\n\t\tk.text = QString::fromUtf8(pending_.mid(1, len));"
-into = "\t\tKeyEvent k;\n\t\tk.text = QString::fromUtf8(pending_.mid(1, len));"
+find = "\t\tk.alt = true;\n\t\tif (!control)"
+into = "\t\tif (!control)"
 count = 1
 check = "ESC then a letter reaches the button whose mnemonic it is"
 
@@ -8576,8 +8576,8 @@ check = "a foreground reply alone republishes the ground, so the luminance a Def
 [[sabotage]]
 name = "the constructor does not push the keyboard flags"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tif (tty_out_ && raw_ok_ && caps_.kbd_protocol) {\n\t\tg_kbd_wanted = true;\n\t\twrite_out(\"\\033[>1u\");\n\t\tif (g_kbd_releases) write_out(kKbdReleasesOn);\n\t} else if"
-into = "\tif (false) {\n\t} else if"
+find = "\tif (tty_out_ && raw_ok_ && caps_.kbd_protocol) {\n\t\tg_kbd_wanted = true;\n\t\tif (!pushed) {"
+into = "\tif (tty_out_ && raw_ok_ && caps_.kbd_protocol) {\n\t\tif (false) {"
 count = 1
 check = "a terminal that answers the keyboard query before the fence is pushed the protocol flags by the constructor, not only by the late path"
 
@@ -10789,7 +10789,7 @@ check = "modifyOtherKeys' CSI 27;5;105~ is Ctrl+I, not Tab"
 [[sabotage]]
 name = "modifyOtherKeys: left set on the way out"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\t\tif (g_mok_wanted) fputs(kMokOff, out_stream());\n"
+find = "\t\tif (g_mok_wanted) leave += kMokOff;\n"
 into = ""
 count = 1
 check = "a terminal answering XTQMODKEYS and not the kitty query gets modifyOtherKeys 2, and its own value back on the way out"
@@ -13010,3 +13010,69 @@ find = "\tif (Qtty::is_tui_active() && window()->isVisible()) window()->raise();
 into = "\tif (ours(__builtin_return_address(0)) && window()->isVisible()) window()->raise();"
 count = 1
 check = "and activateWindow() works as an event handler's last statement"
+
+# A TERMINAL IS SHARED: with children, with programs it is lent to, with the
+# next run in the same process, and with a dialog opened by a key. 8.880.
+[[sabotage]]
+name = "a killed child puts its parent's screen away"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "return g_restore.armed && g_owner_pid == ::getpid(); }"
+into = "return g_restore.armed; }"
+count = 1
+check = "a forked worker that is killed leaves its parent's screen and keyboard"
+
+[[sabotage]]
+name = "a terminal that is behind has gone"
+file = "src/backend/ansi/held_output.cpp"
+find = "\t\tif (n < 0 && errno != EAGAIN) return false;"
+into = "\t\tif (n < 0) return false;"
+count = 1
+check = "a slow terminal that another program made non-blocking is waited for"
+
+[[sabotage]]
+name = "Alt+] is a string that never ends"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t           || (pending_.size() == 2 && opens_string(pending_[1])));"
+into = "\t           );"
+count = 1
+check = "Alt with a character that opens a string is that chord"
+
+[[sabotage]]
+name = "Ctrl+Space is Ctrl+@"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "c ? Qt::Key_A + (c - 1) : int(Qt::Key_Space);"
+into = "Qt::Key_A + (c - 1);"
+count = 1
+check = "Ctrl+Space is that and not Ctrl+@, and Alt+Enter and Alt+Backspace"
+
+[[sabotage]]
+name = "Alt+Enter is a line feed with Alt"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "const bool control = second < 0x20 || second == 0x7f;"
+into = "const bool control = false;"
+count = 1
+check = "Ctrl+Space is that and not Ctrl+@, and Alt+Enter and Alt+Backspace"
+
+[[sabotage]]
+name = "what came with a key waits for its dialog to close"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\t\theld_up_timer_->start(10);\n\t\t}\n\t\tif (!decode_one())"
+into = "\t\t}\n\t\tif (!decode_one())"
+count = 1
+check = "what was read with the key that opens a dialog reaches the dialog"
+
+[[sabotage]]
+name = "the modes to give back are read again at every resume"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\t\tif (!raw_ok_) saved_ = now;"
+into = "\t\tsaved_ = now;"
+count = 1
+check = "the terminal is given back with the user's modes, whatever a program it"
+
+[[sabotage]]
+name = "a second run pushes the keyboard flags twice"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tconst bool pushed = g_kbd_wanted;"
+into = "\tconst bool pushed = false;"
+count = 1
+check = "a second run takes the keyboard's flags once and gives them back once"

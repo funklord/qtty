@@ -8610,13 +8610,7 @@ int suite_router() {
 			act("&Paste special", "Ctrl+Shift+V");
 			act("&Bracket", "Ctrl+[");
 			act("&Plain", "F5");
-			// THE SIXTH, which this report did not know about until it
-			// was measured end to end: Space is 0x20, so Ctrl+Space is
-			// the 0x00 that Ctrl+@ produces, and the decoder hands it
-			// back as Ctrl+@. Completion in an editor, toggling a row in
-			// a file manager -- an application reaches for it constantly
-			// and it was silently dead while this report said the window
-			// was clean.
+			// The sixth is Ctrl+@, whose byte is read as Ctrl+Space.
 			act("&Complete", "Ctrl+Space");
 			// And the three that are NOT named, pinned so the report
 			// cannot quietly acquire a claim about terminals nobody
@@ -8645,23 +8639,21 @@ int suite_router() {
 			      "and a shifted control chord, which cannot be sent at "
 			      "all because a control byte carries no shift bit");
 
-			CHECK(named.contains(QStringLiteral("Ctrl+Space")),
-			      "and Ctrl+Space, whose byte is the 0x00 Ctrl+@ makes "
-			      "-- the quiet one, since nothing binds Ctrl+@ so the "
-			      "key does nothing rather than something wrong");
+			CHECK(named.contains(QStringLiteral("Ctrl+@")),
+			      "and Ctrl+@, whose byte 0x00 is read as Ctrl+Space");
 
 			// WHAT IT DOES NOT CLAIM, pinned in the same breath. These
 			// three do fail on many terminals and they fail by each
 			// terminal's convention rather than by the arithmetic, so
 			// naming them would be this report describing terminals it
-			// has not measured. Ctrl+@ itself is the one chord in this
+			// has not measured. Ctrl+Space is the one chord in this
 			// family that IS delivered.
 			CHECK(!named.contains(QStringLiteral("Ctrl+/"))
 			          && !named.contains(QStringLiteral("Ctrl+?"))
-			          && !named.contains(QStringLiteral("Ctrl+@")),
+			          && !named.contains(QStringLiteral("Ctrl+Space")),
 			      "while Ctrl+/ and Ctrl+? are not, failing by a "
 			      "terminal's convention rather than by ASCII, and "
-			      "Ctrl+@ is not because it is what actually arrives");
+			      "Ctrl+Space is not because it is what actually arrives");
 
 			// THE CONTROL, and it is what keeps this from being a report
 			// that names every binding: an ordinary Ctrl+letter is sent

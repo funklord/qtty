@@ -1972,24 +1972,8 @@ QVector<QPair<QString, QString>> ambiguous_chords(QWidget *scope) {
 			// the control byte they produce is a key in its own right.
 			// The arithmetic is ASCII's: Ctrl+<c> is c & 0x1f.
 			//
-			// CTRL+SPACE IS THE SIXTH and was missing for as long as
-			// this function existed. Space is 0x20, so Ctrl+Space is
-			// 0x00 -- the byte Ctrl+@ produces -- and this library's own
-			// decoder hands 0x00 back as Key_At with ctrl. Measured end
-			// to end through a pipe: a NUL fed to AnsiBackend arrives as
-			// Key_At, a Ctrl+Space action does NOT fire, and a Ctrl+@
-			// one does.
-			//
-			// It is a chord applications reach for constantly --
-			// completion in an editor, toggling a row in a file manager
-			// -- and it failed the way this report exists to prevent:
-			// the guide says to assert this empty, the assertion passed,
-			// and the key silently never worked.
-			//
-			// It differs from the other five in what the user sees. Tab
-			// moves the focus, so Ctrl+I does something WRONG; almost
-			// nothing binds Ctrl+@, so Ctrl+Space does nothing at all.
-			// Same cause, and the quieter symptom.
+			// CTRL+@ IS THE SIXTH: its byte is Ctrl+Space's as well, and the
+			// decoder reads that, which is what applications bind.
 			//
 			// NOT ADDED, deliberately: Ctrl+/, Ctrl+? and Ctrl+2 also
 			// fail on many terminals, and they fail by each terminal's
@@ -2001,7 +1985,7 @@ QVector<QPair<QString, QString>> ambiguous_chords(QWidget *scope) {
 			if (!bad)
 				bad = key == Qt::Key_I || key == Qt::Key_M
 				      || key == Qt::Key_BracketLeft || key == Qt::Key_H
-				      || key == Qt::Key_J || key == Qt::Key_Space;
+				      || key == Qt::Key_J || key == Qt::Key_At;
 			if (!bad) continue;
 			const QString text =
 			    QKeySequence(combo).toString(QKeySequence::NativeText);

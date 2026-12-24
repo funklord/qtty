@@ -868,9 +868,8 @@ int suite_backend() {
 	// the binding is not merely dead, the key does a different thing, and
 	// the user watching the focus move has no way to guess why.
 	//
-	// Six of them, and they are all chords an application would plausibly
-	// choose: Ctrl+I for italic, Ctrl+M for a mark, Ctrl+H for help,
-	// Ctrl+Space for completion.
+	// Six of them, and most are chords an application would plausibly
+	// choose: Ctrl+I for italic, Ctrl+M for a mark, Ctrl+H for help.
 	feed("\t");
 	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_Tab
 	      && !rec.keys[0].ctrl,
@@ -898,20 +897,13 @@ int suite_backend() {
 	      && rec.keys[0].ctrl && bs.qt_key != Qt::Key_H,
 	      "and Ctrl+H, whose legacy byte is a Backspace rather than an H");
 
-	// AND CTRL+SPACE, the sixth and the one that was missing from every
-	// table here until it was measured. Space is 0x20 and 0x20 & 0x1f is
-	// 0x00, which is the byte Ctrl+@ produces -- so the decoder is right
-	// to hand back Ctrl+@, and an application that bound Ctrl+Space is
-	// left with a key that does nothing.
-	//
-	// Nothing rather than something wrong, which is what makes it the
-	// quiet member of the family: Tab moves the focus, so Ctrl+I is
-	// visibly broken, while almost nothing binds Ctrl+@.
+	// AND CTRL+SPACE, whose byte is Ctrl+@'s too. It is read as the one that
+	// applications bind and people press.
 	feed(QByteArray(1, '\0'));
-	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_At
+	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_Space
 	      && rec.keys[0].ctrl,
-	      "and Ctrl+Space is byte 0x00, which is Ctrl+@ -- so a binding "
-	      "on it is answered by a chord almost nothing carries");
+	      "and byte 0x00 is Ctrl+Space and not Ctrl+@, which almost nothing"
+	      " binds");
 	feed("\033[32;5u");
 	CHECK(rec.keys.size() == 1 && rec.keys[0].qt_key == Qt::Key_Space
 	      && rec.keys[0].ctrl,
@@ -9500,8 +9492,181 @@ static int output_taken() {
 	return ok ? 0 : 1;
 }
 
+// The terminal belongs to other programs as well: what they, a forked worker
+// and a person's chords do to it (8.880).
+static int terminal_shared() {
+	int failures = 0;
+	const auto check = [&](bool ok, const char *what) {
+		printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
+		failures += !ok;
+	};
+	int master = -1, slave = -1;
+	if (::openpty(&master, &slave, nullptr, nullptr, nullptr) != 0) {
+		printf("SKIP: no pseudo-terminal, so sharing one is untested\n");
+		return 0;
+	}
+	winsize ws{};
+	ws.ws_col = 20;
+	ws.ws_row = 4;
+	::ioctl(slave, TIOCSWINSZ, &ws);
+	termios users{};
+	::tcgetattr(slave, &users);
+	::fcntl(master, F_SETFL, O_NONBLOCK);
+	QByteArray screen;
+	const auto drain = [&] {
+		char buf[4096];
+		for (ssize_t n; (n = ::read(master, buf, sizeof buf)) > 0; )
+			screen.append(buf, int(n));
+	};
+	const auto feed = [&](const QByteArray &bytes) {
+		const ssize_t n = ::write(master, bytes.constData(), size_t(bytes.size()));
+		(void)n;
+	};
+	const auto turn = [&](int ms) {
+		QElapsedTimer t;
+		for (t.start(); t.elapsed() < ms; drain())
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+	};
+	struct Heard : ITerminalEventSink {
+		QStringList keys;
+		int lost = 0;
+		bool opens = false, inside = false;
+		QString in_dialog;
+		void on_key(const KeyEvent &k) override {
+			keys << QStringLiteral("%1%2%3:%4").arg(QLatin1String(k.ctrl ? "C" : ""),
+			        QLatin1String(k.alt ? "A" : ""), k.text)
+			        .arg(k.qt_key, 0, 16);
+			if (inside) in_dialog += k.text;
+			if (!opens || k.qt_key != Qt::Key_Return) return;
+			opens = false;
+			inside = true;
+			QEventLoop dialog;
+			QTimer::singleShot(400, &dialog, &QEventLoop::quit);
+			dialog.exec();
+			inside = false;
+		}
+		void on_mouse(const MouseEvent &) override {}
+		void on_resize(QSize) override {}
+		void on_paste(const QString &) override {}
+		void on_focus_change(bool) override {}
+		void on_terminal_lost() override { ++lost; }
+	} heard;
+	const QByteArray answer = "\033[?0u\033[?62;4;22c";
+	const int keep_in = ::dup(0), keep_out = ::dup(1);
+	fflush(stdout);
+	::dup2(slave, 0);
+	::dup2(slave, 1);
+	bool parent_raw = false, child_died = false;
+	int left_by_child = -1, wide = 0;
+	QStringList after_chords, controls;
+	termios given_back{};
+	for (int run = 0; run < 2; ++run) {
+		feed(answer);
+		AnsiBackend backend;
+		backend.set_event_sink(&heard);
+		turn(20);
+		if (run) break;
+
+		// A worker of the program's, killed.
+		const pid_t child = ::fork();
+		if (child == 0) for (;;) ::pause();
+		screen.clear();
+		::kill(child, SIGTERM);
+		int status = 0;
+		child_died = ::waitpid(child, &status, 0) == child && WIFSIGNALED(status);
+		drain();
+		left_by_child = int(screen.count("\033[?1049l"));
+		termios now{};
+		::tcgetattr(slave, &now);
+		parent_raw = !(now.c_lflag & (ICANON | ECHO));
+
+		// Another program's O_NONBLOCK, and a terminal that reads slowly.
+		const int flags = ::fcntl(slave, F_GETFL);
+		::fcntl(slave, F_SETFL, flags | O_NONBLOCK);
+		QByteArray slow;
+		std::atomic<bool> done{false};
+		std::thread reader([&] {
+			char buf[1024];
+			for (;;) {
+				const ssize_t n = ::read(master, buf, sizeof buf);
+				if (n > 0) slow.append(buf, int(n));
+				else if (done) return;
+				::usleep(2000);
+			}
+		});
+		backend.write_clipboard(QString(45000, QLatin1Char('i')));
+		done = true;
+		reader.join();
+		wide = int(slow.count("aWlp")) * 4;       // three of them in base64
+		::fcntl(slave, F_SETFL, flags);
+
+		// Chords a terminal without the kitty protocol sends as ESC and what
+		// opens a string, with typing after them.
+		for (const char *chord : {"\033P", "\033]"}) {
+			heard.keys.clear();
+			feed(chord);
+			turn(350);
+			feed("cd");
+			turn(60);
+			after_chords << heard.keys.join(QLatin1Char(' '));
+		}
+		heard.keys.clear();
+		feed(QByteArray("\0\033\r\033\x7f\033\0c", 8));
+		turn(60);
+		controls = heard.keys;
+
+		heard.opens = true;
+		feed("\rabc");
+		turn(500);
+
+		// Lent out to a program that is killed with its modes set.
+		backend.suspend();
+		termios wrecked = users;
+		wrecked.c_lflag &= ~(ICANON | ECHO);
+		::tcsetattr(slave, TCSANOW, &wrecked);
+		backend.resume();
+		backend.suspend();
+		::tcgetattr(slave, &given_back);
+		drain();
+		screen.clear();
+	}
+	drain();
+	fflush(stdout);
+	::dup2(keep_in, 0);
+	::dup2(keep_out, 1);
+	for (int fd : {keep_in, keep_out, master, slave}) ::close(fd);
+	const int pushes = int(screen.count("\033[>1u")), pops = int(screen.count("\033[<u"));
+	printf("info: %d of 60000 bytes written, %d time(s) lost, %d push(es) and %d"
+	       " pop(s), chords %s, controls %s, the dialog had %s\n", wide, heard.lost,
+	       pushes, pops, qPrintable(after_chords.join(QStringLiteral(" | "))),
+	       qPrintable(controls.join(QLatin1Char(' '))), qPrintable(heard.in_dialog));
+	check(child_died && left_by_child == 0 && parent_raw,
+	      "a forked worker that is killed leaves its parent's screen and keyboard");
+	check(wide == 60000 && heard.lost == 0,
+	      "a slow terminal that another program made non-blocking is waited for");
+	check(after_chords == QStringList({QStringLiteral("AP:0 c:0 d:0"),
+	                                   QStringLiteral("A]:0 c:0 d:0")}),
+	      "Alt with a character that opens a string is that chord, and what is"
+	      " typed after it arrives");
+	check(controls == QStringList({QStringLiteral("C:20"),
+	                               QStringLiteral("A:1000004"),
+	                               QStringLiteral("A:1000003"),
+	                               QStringLiteral("CA:20"), QStringLiteral("c:0")}),
+	      "Ctrl+Space is that and not Ctrl+@, and Alt+Enter and Alt+Backspace"
+	      " have their keys");
+	check(heard.in_dialog == QStringLiteral("abc"),
+	      "what was read with the key that opens a dialog reaches the dialog");
+	check((given_back.c_lflag & (ICANON | ECHO)) == (users.c_lflag & (ICANON | ECHO)),
+	      "the terminal is given back with the user's modes, whatever a program it"
+	      " was lent to left");
+	check(pushes == 1 && pops == 1,
+	      "a second run takes the keyboard's flags once and gives them back once");
+	return failures;
+}
+
 int suite_exec() {
 	int fails = output_taken();
+	fails += terminal_shared();
 	fails += output_held_back();
 	int master = -1, slave = -1;
 	if (::openpty(&master, &slave, nullptr, nullptr, nullptr) != 0) {

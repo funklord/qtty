@@ -177,7 +177,7 @@ public:
 	// this is where it is read.
 	void set_event_sink(ITerminalEventSink *s) override {
 		sink_ = s;
-		while (!pending_.isEmpty()) { if (!decode_one()) break; }
+		decode_pending();
 		deliver_move();
 		// Type-ahead can be a bare Escape too, and until the sink existed
 		// there was nobody to deliver it to. Without this the one key a user
@@ -299,7 +299,11 @@ private:
 	// knowing a backend exists. Called once, from the constructor.
 	void watch_clipboard();
 	QTimer *escape_timer_ = nullptr;
+	bool cut_at_escape() const;
 	bool decode_one();                    // one event from pending_ -> sink
+	void decode_pending();                // all of them
+	int decoding_at_ = -1;                // the loop level that is doing so
+	QTimer *held_up_timer_ = nullptr;
 	// A complete CSI at the head of pending_, or -1 if more bytes are needed.
 	// Fills the private prefix, the numeric parameters and the final byte.
 	int parse_csi(QByteArray &prefix, QVector<int> &params, QByteArray &inter,

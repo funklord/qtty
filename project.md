@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3033 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3040 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65927,3 +65927,36 @@ written by whoever wrote the code:
 
 **Read the return address only where a wrong guess is Qt's own answer**: a call
 that acts, rather than asks, must work whoever makes it.
+
+### 8.880 The terminal is shared: a second reader of the backend (2026-12-24)
+
+Seven faults, each shown over a pseudo-terminal of its own. What they have in
+common is that the backend took the terminal for its own alone:
+
+- A forked worker that was killed ran its parent's signal handlers, which put
+  the parent's screen away and its keyboard in line mode. The handlers ask whose
+  process this is.
+- A write cut short -- by a signal, or because another program had made the
+  terminal non-blocking -- was read as the terminal having gone, and the program
+  quit. Everything written goes to the descriptor through `write_whole()`, which
+  waits.
+- What was read together with the key that opens a dialog waited for the dialog
+  to close: `\rabc` typed ahead lost its `abc`. The dialog's loop decodes it.
+- The user's modes were read again at every `resume()`, so a program lent the
+  terminal and killed in it had its modes given back to the shell.
+- A second run in one process pushed the keyboard's flags twice and popped them
+  once.
+- `Alt+]` and `Alt+Shift+P` begin a string on a terminal without the kitty
+  protocol, which swallowed what was typed until the next Escape. Four times the
+  Escape's window with nothing behind them, and they are the chord.
+- Alt with Enter or Backspace came as a character nobody binds, and `Ctrl+Space`
+  as `Ctrl+@`.
+
+**Byte `0x00` is `Ctrl+Space`.** The two chords share it and one has to lose:
+completion and marking a row are `Ctrl+Space` in most programs, and almost
+nothing binds the other. `ambiguous_chords()` names `Ctrl+@` instead.
+
+**Left as it is**: a child of the program's that opens `/dev/stderr` anew, as
+`echo x > /dev/stderr` in a shell does, is refused while the screen is up. The
+file that holds its output is sealed against being cut, and without the seal
+such a child would empty what is held.

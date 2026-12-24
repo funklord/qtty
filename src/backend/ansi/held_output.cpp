@@ -7,12 +7,18 @@
 // size whoever still has it open.
 //
 // One store for both streams, so that their lines keep their order.
+//
+// Its cost: a child that opens /dev/stderr anew, as `echo x > /dev/stderr` in a
+// shell does, truncates the file it reaches and is refused by the seal. Without
+// the seals such a child would empty what is held, and a program that never
+// stops printing would take all the memory there is.
 #include "held_output.h"
 #include <QLoggingCategory>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -25,6 +31,7 @@ namespace {
 
 constexpr off_t kStoreBytes = 1 << 20;
 constexpr off_t kPage = 4096;
+constexpr int kPatienceMs = 5000;    // the program may be ending
 const char kFull[] = "\nqtty: the program printed more than the 1 MB kept while"
                      " its screen was up; the rest is lost\n";
 
@@ -44,16 +51,6 @@ bool same_terminal(int a, int b) {
 	       && fstat(b, &other) == 0 && one.st_rdev == other.st_rdev;
 }
 
-void write_all(int fd, const char *bytes, size_t size) {
-	while (size > 0) {
-		const ssize_t n = ::write(fd, bytes, size);
-		if (n < 0 && errno == EINTR) continue;
-		if (n <= 0) return;           // the terminal has gone
-		bytes += n;
-		size -= size_t(n);
-	}
-}
-
 // Only what a signal handler may call.
 off_t give_back() {
 	int to = -1;
@@ -70,12 +67,14 @@ off_t give_back() {
 		const ssize_t n = pread(g_store, part, sizeof part, at);
 		if (n <= 0) break;
 		// Past `size` the store is the zeros it was made of.
-		write_all(to, part, size_t(n < size - at ? n : size - at));
+		if (!write_whole(to, part, size_t(n < size - at ? n : size - at),
+		                 kPatienceMs)) break;
 		at += n;
 	}
 	// A write that does not fit is refused a page at a time, so a full store
 	// may end a little short.
-	if (to >= 0 && size > kStoreBytes - kPage) write_all(to, kFull, sizeof kFull - 1);
+	if (to >= 0 && size > kStoreBytes - kPage)
+		write_whole(to, kFull, sizeof kFull - 1, kPatienceMs);
 	for (int &fd : g_terminal) {
 		if (fd >= 0) ::close(fd);
 		fd = -1;
@@ -86,6 +85,23 @@ off_t give_back() {
 }
 
 } // namespace
+
+bool write_whole(int fd, const char *bytes, size_t size, int patience_ms) {
+	while (size > 0) {
+		const ssize_t n = ::write(fd, bytes, size);
+		if (n > 0) {
+			bytes += n;
+			size -= size_t(n);
+			continue;
+		}
+		if (n < 0 && errno == EINTR) continue;
+		if (n < 0 && errno != EAGAIN) return false;
+		struct pollfd room = {fd, POLLOUT, 0};
+		const int ready = ::poll(&room, 1, patience_ms);
+		if (ready == 0 || (ready < 0 && errno != EINTR)) return false;
+	}
+	return true;
+}
 
 bool output_held() { return g_store >= 0; }
 

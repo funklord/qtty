@@ -116,14 +116,11 @@ struct Capabilities {
 	//
 	//     Ctrl+I      0x09  Tab          Ctrl+[  0x1b  Escape
 	//     Ctrl+M      0x0d  Return       Ctrl+H  0x08  Backspace
-	//     Ctrl+J      0x0a  Line feed    Ctrl+Space  0x00  Ctrl+@
+	//     Ctrl+J      0x0a  Line feed    Ctrl+@  0x00  Ctrl+Space
 	//
 	// Every one is a chord an application might reasonably pick: Ctrl+I for
-	// italic, Ctrl+M for a mark, Ctrl+H for help, Ctrl+Space for
-	// completion.
-	//
-	// Ctrl+Space is the quiet one: almost nothing binds Ctrl+@, so instead
-	// of doing something wrong the key does nothing at all.
+	// italic, Ctrl+M for a mark, Ctrl+H for help. Ctrl+@ is there because
+	// Ctrl+Space, which has its byte, is what people press.
 	//
 	// True means BOTH that the terminal answered CSI ? u and that qtty
 	// pushed its own flags, which is one fact rather than two: qtty pushes
