@@ -17778,5 +17778,59 @@ int suite_router() {
 		      "and the wheel gives it to what takes it from a wheel");
 	}
 
+	// ---- a menu left with Escape gives the focus back -----------------------
+	//
+	// The menu bar takes it as the menu closes, and Qt cannot tell who had it.
+	{
+		QMainWindow win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(GridMetrics::cells(40, 10));
+		auto *const field = new QLineEdit;
+		win.setCentralWidget(field);
+		win.menuBar()->addMenu(QStringLiteral("&File"))
+		    ->addAction(QStringLiteral("&Open"));
+		win.menuBar()->addMenu(QStringLiteral("&Edit"))
+		    ->addAction(QStringLiteral("&Cut"));
+		win.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&win);
+		Qtty::set_current_window(&win);
+		const auto typed = [&](const std::function<void()> &open) {
+			field->clear();
+			field->setFocus();
+			Qtty::set_focus_widget(field);
+			open();
+			QCoreApplication::processEvents();
+			const bool shown = !r.popups().isEmpty();
+			r.on_key({Qt::Key_Escape, QString(), false, false, false});
+			QCoreApplication::processEvents();
+			r.on_key({0, QStringLiteral("x"), false, false, false});
+			QCoreApplication::processEvents();
+			return shown && field->text() == QStringLiteral("x");
+		};
+		CHECK(typed([&] {
+			      r.on_key({Qt::Key_F, QStringLiteral("f"), false, true, false});
+		      }),
+		      "after a menu opened by its letter and left with Escape, typing goes"
+		      " where it went before");
+		CHECK(typed([&] {
+			      MouseEvent m;
+			      m.cell = QPoint(2, 0);
+			      m.button = 1;
+			      m.press = true;
+			      r.on_mouse(m);
+			      m.press = false;
+			      m.release = true;
+			      r.on_mouse(m);
+		      }),
+		      "and after one opened by a click");
+		CHECK(typed([&] {
+			      r.on_key({Qt::Key_F, QStringLiteral("f"), false, true, false});
+			      QCoreApplication::processEvents();
+			      r.on_key({Qt::Key_Right, QString(), false, false, false});
+		      }),
+		      "and after the arrows went on to the next menu");
+	}
+
 	return fails;
 }

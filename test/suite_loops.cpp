@@ -1814,6 +1814,60 @@ int suite_loops() {
 		early_backend = usual;
 	}
 
+	// ---- a program that asks something in its first event ----------------
+	//
+	// Before the first frame of all, that is, and nothing drew one until the
+	// question was answered.
+	{
+		struct Seen : NullBackend {
+			using NullBackend::NullBackend;
+			QStringList frames;
+			void present(const CellBuffer &f, const QRegion &) override {
+				frames.append(f.to_text());
+			}
+		} backend(QSize(40, 12));
+		QWidget win;
+		win.resize(GridMetrics::cells(40, 12));
+		int answer = -1;
+		bool gave_up = false;
+		QTimer::singleShot(0, &win, [&] {
+			QDialog ask(&win);
+			ask.setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(20, 4)));
+			QLabel says(QStringLiteral("No sound device"), &ask);
+			says.setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(20, 1)));
+			QPushButton go_on(QStringLiteral("Go on"), &ask);
+			go_on.setDefault(true);
+			go_on.setGeometry(QRect(QPoint(0, 2 * GridMetrics::ch()),
+			                        GridMetrics::cells(10, 1)));
+			QObject::connect(&go_on, &QPushButton::clicked, &ask,
+			                 &QDialog::accept);
+			answer = ask.exec();
+			QTimer::singleShot(0, qApp, [] { QCoreApplication::exit(0); });
+		});
+		QTimer typist;
+		typist.setInterval(5);
+		QObject::connect(&typist, &QTimer::timeout, [&] {
+			if (!backend.sink()
+			    || !backend.frames.join(QString()).contains(
+			           QStringLiteral("No sound device"))) return;
+			typist.stop();
+			backend.sink()->on_key({Qt::Key_Return, QString(), false, false,
+			                        false});
+		});
+		typist.start();
+		QTimer limit;
+		limit.setSingleShot(true);
+		QObject::connect(&limit, &QTimer::timeout, [&] {
+			gave_up = true;
+			if (QWidget *const w = QApplication::activeModalWidget()) w->close();
+		});
+		limit.start(20000);
+		exec(*qApp, win, backend);
+		CHECK(!gave_up && answer == QDialog::Accepted,
+		      "a dialog a program runs in its very first event is drawn and can"
+		      " be answered");
+	}
+
 	set_keyboard_conventions(had_conventions);
 	return fails;
 }

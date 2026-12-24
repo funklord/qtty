@@ -65802,3 +65802,31 @@ programs looked at, eight call one or more of them.
 Rejected: making the window active in earnest, by `setActiveWindow()`. Qt would
 then deliver focus beside the router, and every rule the router has for it
 (popups, dialogs, a hidden widget) would have two hands on it.
+
+Two faults were found by trying the result on programs.
+
+**A menu left with Escape kept the focus.** The bar takes it as its menu closes,
+and only F10 had remembered who was to have it back: after Alt and a letter, or a
+click, everything typed was lost until the next click. It is remembered where a
+menu is seen to open, and across the arrows that go from one menu to the next.
+
+`activateWindow()` alone brings a window to the front, by `raise()`, in
+`qapplication_state.h`. No public event tells of it.
+
+### 8.875 Mixxx, black (2026-12-24)
+
+- **Its startup runs inside the first event its window gets**, and so does the
+  dialog in it that says no sound device was found. `drive()` turned the loop
+  before the router and the frame scheduler were made, so that dialog was never
+  drawn and no key could reach it. They are made first now. A dialog before
+  `exec()` was already drawn, and one after the first frame always was.
+- **A style set on one widget under a sheet costs a restyling of the whole
+  sheet** (`StyleKeeper::keep_widget()`): the sheet's wrapper is private, so what
+  it covers can be reached only by taking it off. Mixxx does it for hundreds of
+  widgets under one skin, and was not done after two minutes. With
+  `QWidget::setStyle()` defined by `qtty/qwidget_setstyle.h` the terminal's
+  drawing goes under the program's style before Qt wraps it, and startup is done
+  within one. The repair stays, for a program that does not include it.
+- The caller of `hasFocus()` was first looked up by `dladdr()`, which reads a
+  library's whole symbol table: two of two stack samples of the layout stood in
+  it. The address range of Qt's code is found once instead.

@@ -8,6 +8,9 @@
 //     QGuiApplication::mouseButtons()
 //     QGuiApplication::keyboardModifiers()
 //
+// and makes QWidget::activateWindow() bring a window to the front, which is what it
+// does where one window is shown at a time.
+//
 // Qt answers them from what a platform told it, and no platform is there:
 // `no`, null and nothing held, for the length of the run. An Edit menu that
 // sends Copy to QApplication::focusWidget() copied nothing.
@@ -26,6 +29,7 @@
 #include <QApplication>
 #include <QWidget>
 #include <dlfcn.h>
+#include <link.h>
 #include "qtty/application.h"
 #include "qtty/grid.h"
 
@@ -37,16 +41,38 @@ Function *qt(const char *name) {
 	return reinterpret_cast<Function *>(dlsym(RTLD_NEXT, name));
 }
 
+// Where the Widgets library's code is, found once. Not dladdr() for each call:
+// that reads a library's whole symbol table, and Qt asks hasFocus() of every
+// widget it lays out.
+struct Code {
+	quintptr inside = 0, from = 0, to = 0;
+};
+
+inline int find_code(dl_phdr_info *object, size_t, void *into) {
+	Code *const c = static_cast<Code *>(into);
+	for (int i = 0; i < object->dlpi_phnum; ++i) {
+		const auto &part = object->dlpi_phdr[i];
+		const quintptr start = object->dlpi_addr + part.p_vaddr;
+		if (part.p_type != PT_LOAD || c->inside < start
+		    || c->inside - start >= part.p_memsz) continue;
+		c->from = start;
+		c->to = start + part.p_memsz;
+		return 1;
+	}
+	return 0;
+}
+
 // Is the terminal's answer the one to give to who called from here?
-inline bool ours(void *from) {
+inline bool ours(void *caller) {
 	if (!is_tui_active()) return false;
-	static const void *const widgets = [] {
-		Dl_info at;
-		void *const f = dlsym(RTLD_NEXT, "_ZNK7QWidget8hasFocusEv");
-		return f && dladdr(f, &at) ? at.dli_fbase : nullptr;
+	static const Code widgets = [] {
+		Code c;
+		c.inside = quintptr(dlsym(RTLD_NEXT, "_ZNK7QWidget8hasFocusEv"));
+		if (c.inside) dl_iterate_phdr(find_code, &c);
+		return c;
 	}();
-	Dl_info caller;
-	return !widgets || !dladdr(from, &caller) || caller.dli_fbase != widgets;
+	const quintptr at = quintptr(caller);
+	return at < widgets.from || at >= widgets.to;
 }
 
 } // namespace state_detail
@@ -103,6 +129,13 @@ QTTY_FOR_CALLER QWidget *QApplication::topLevelAt(const QPoint &at) {
 	static auto *const f = qt<QWidget *(const QPoint &)>(
 	    "_ZN12QApplication10topLevelAtERK6QPoint");
 	return f ? f(at) : nullptr;
+}
+
+QTTY_FOR_CALLER void QWidget::activateWindow() {
+	using namespace Qtty::state_detail;
+	if (ours(__builtin_return_address(0)) && window()->isVisible()) window()->raise();
+	static auto *const f = qt<void(QWidget *)>("_ZN7QWidget14activateWindowEv");
+	if (f) f(this);
 }
 
 #undef QTTY_FOR_CALLER

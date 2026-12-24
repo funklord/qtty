@@ -6214,6 +6214,17 @@ int suite_runtime() {
 		Qt::KeyboardModifiers later = Qt::ControlModifier;
 		QDialog dialog(&win);
 		dialog.resize(GridMetrics::cells(10, 3));
+		QWidget second;
+		second.setWindowTitle(QStringLiteral("Second"));
+		second.resize(GridMetrics::cells(40, 11));
+		bool forward = false;
+		struct Focused : QObject {
+			int times = 0;
+			bool eventFilter(QObject *, QEvent *e) override {
+				if (e->type() == QEvent::FocusIn) ++times;
+				return false;
+			}
+		} focused;
 		QObject follow;
 		QObject::connect(qApp, &QApplication::focusChanged, &follow,
 		                 [&](QWidget *from, QWidget *to) {
@@ -6247,24 +6258,34 @@ int suite_runtime() {
 			case 0: at(field, true, false); at(field, false, false); break;
 			case 1:
 				moves = 0;
+				other->installEventFilter(&focused);
 				at(other, true, false);
 				at(other, false, false);
 				key(0, QStringLiteral("w"), false);
 				break;
 			case 2:
 				focus = other->hasFocus() && !field->hasFocus();
+				other->removeEventFilter(&focused);
 				active = win.isActiveWindow() && QApplication::activeWindow() == &win;
 				key(0, QStringLiteral("e"), true);
 				break;
 			case 3: key(0, QStringLiteral("c"), false); break;
 			case 4: at(pad, true, true); at(pad, false, false); break;
-			case 5: later = QApplication::keyboardModifiers(); dialog.open(); break;
-			case 6:
+			case 5:
+				later = QApplication::keyboardModifiers();
+				second.show();
+				break;
+			case 6: forward = current_window() == &second; win.activateWindow(); break;
+			case 7:
+				forward = forward && current_window() == &win;
+				dialog.open();
+				break;
+			case 8:
 				in_dialog = QApplication::activeWindow() == &dialog
 				            && dialog.isActiveWindow() && !win.isActiveWindow();
 				dialog.close();
 				break;
-			case 7:
+			case 9:
 				backend.sink()->on_focus_change(false);
 				away = other->hasFocus() || QApplication::activeWindow()
 				       || QApplication::focusWidget();
@@ -6285,9 +6306,12 @@ int suite_runtime() {
 		      "a program's Copy reaches the field QApplication says has the focus");
 		CHECK(moves == 1 && was == field && now == other,
 		      "and QApplication says once that it moved, from where and to where");
+		CHECK(focused.times == 1,
+		      "and the field is told once, Qt's own calls keeping Qt's answers");
 		CHECK(active && in_dialog,
 		      "the active window is the one shown, and a dialog over it");
 		CHECK(!away, "and nothing is active or focused while the terminal is not");
+		CHECK(forward, "and activateWindow() alone brings a window to the front");
 		CHECK(pad->pressed == Qt::LeftButton && pad->held == Qt::ControlModifier
 		      && !pad->let_go && !later,
 		      "the button and the Ctrl of a press are held as it is handled, and"

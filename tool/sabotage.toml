@@ -10094,12 +10094,12 @@ check = "a placement carries the size it was drawn at, which is not the pixmap's
 
 # The same at the other end: the sixel tier scales by the pixmap's size.
 [[sabotage]]
-name = "a sixel picture is scaled by its own size"
+name = "a picture is scaled by its own size"
 file = "src/backend/ansi/ansi_backend.cpp"
 find = "\tconst QSize px = drawn.isValid() ? drawn : img;"
 into = "\tconst QSize px = img; (void)drawn;"
 count = 1
-check = "while one already at the terminal's resolution is not scaled a second time"
+check = "nor on kitty, where the terminal's cell is the smaller"
 
 # A combo box's page steps by Ctrl+PageDown, and its tab page stays. 8.788.
 [[sabotage]]
@@ -11773,8 +11773,8 @@ check = "and a press on the mark that closes it does"
 [[sabotage]]
 name = "a widget's own proxy style keeps the desktop's under it"
 file = "src/runtime/application.cpp"
-find = "\t\tif (auto *const proxy = qobject_cast<QProxyStyle *>(own)) {"
-into = "\t\tif (auto *const proxy = qobject_cast<QProxyStyle *>(own); proxy && w) {\n\t\t\trewrapping_ = false;\n\t\t\treturn;\n\t\t} else if (proxy) {"
+find = "\t\tif (Qtty::widget_style(own)) w->updateGeometry();\n"
+into = "\t\tif (qobject_cast<QProxyStyle *>(own)) w->updateGeometry();\n"
 count = 1
 check = "a widget given a proxy style of its own is drawn in cells"
 
@@ -12709,7 +12709,7 @@ check = "what a program and its child print while the screen is up"
 name = "what was held stays held when the terminal is lent out"
 file = "src/backend/ansi/ansi_backend.cpp"
 find = "\t\trelease_output();\n\t}\n"
-into = "\t}\n"
+into = "\t\trelease_output();\n\t\thold_output(0);\n\t}\n"
 count = 1
 check = "and a program the terminal is lent to prints on it"
 
@@ -12812,10 +12812,10 @@ check = "and QApplication says once that it moved, from where and to where"
 [[sabotage]]
 name = "Qt's own calls are told a window is active"
 file = "include/qtty/qapplication_state.h"
-find = "\treturn !widgets || !dladdr(from, &caller) || caller.dli_fbase != widgets;\n"
-into = "\treturn dladdr(from, &caller) != 0;\n"
+find = "\treturn at < widgets.from || at >= widgets.to;\n"
+into = "\treturn at != 0;\n"
 count = 1
-check = "and QApplication says once that it moved, from where and to where"
+check = "and the field is told once, Qt's own calls keeping Qt's answers"
 
 [[sabotage]]
 name = "a dialog over the window is not the active one"
@@ -12848,3 +12848,35 @@ find = "\t\treturn child ? child : top;\n"
 into = "\t\treturn top;\n"
 count = 1
 check = "and the widget at the pointer is the one pressed"
+
+[[sabotage]]
+name = "a menu left with Escape keeps the focus in the menu bar"
+file = "src/runtime/input_router.cpp"
+find = "\t\t\t\t\t\t\tbefore_menu_bar_ = had;\n"
+into = "\t\t\t\t\t\t\t(void)had;\n"
+count = 1
+check = "after a menu opened by its letter and left with Escape, typing goes where it went before"
+
+[[sabotage]]
+name = "activateWindow() moves nothing"
+file = "include/qtty/qapplication_state.h"
+find = " && window()->isVisible()) window()->raise();\n"
+into = ") {}\n"
+count = 1
+check = "and activateWindow() alone brings a window to the front"
+
+[[sabotage]]
+name = "a widget's proxy style is not given the terminal's drawing"
+file = "src/runtime/application.cpp"
+find = "\tauto *const proxy = qobject_cast<QProxyStyle *>(wanted);\n\tif (!proxy) return nullptr;\n"
+into = "\tauto *const proxy = qobject_cast<QProxyStyle *>(wanted);\n\treturn wanted;\n"
+count = 1
+check = "a style prepared by widget_style() is drawn through in cells, and nothing else under the sheet is styled again"
+
+[[sabotage]]
+name = "the program's first events run before anything can draw"
+file = "src/runtime/application.cpp"
+find = "\tif (!win.isVisible()) win.show();\n\n\tInputRouter"
+into = "\tif (!win.isVisible()) win.show();\n\tQCoreApplication::processEvents();\n\tInputRouter"
+count = 1
+check = "a dialog a program runs in its very first event is drawn and can be answered"

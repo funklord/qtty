@@ -228,6 +228,15 @@ QSize terminal_cells();
 // nothing anybody can see.
 bool terminal_focused();
 
+// The style to give QWidget::setStyle() for `wanted`, so that this library's
+// goes on drawing what `wanted` leaves alone: a QProxyStyle gets it as its base,
+// and any other style, which has no base to give, is nullptr. As it was before
+// setup(). qtty/qwidget_setstyle.h asks it for a whole program.
+//
+// Without it the library finds such a widget at its polish. Under a style sheet
+// that costs a restyling of everything the sheet reaches, for each widget.
+QStyle *widget_style(QStyle *wanted);
+
 // What QApplication::activeWindow() and widgetAt() ask, and what
 // QGuiApplication::mouseButtons() and keyboardModifiers() do. Qt answers those
 // from its platform's events, of which a terminal run has none: null, null and

@@ -12445,6 +12445,46 @@ int suite_widgets() {
 		      && drawn(QStyleFactory::create(QStringLiteral("Fusion"))) == plain,
 		      "and one given a plain style measures and draws as the rest do");
 
+		// What qtty/qwidget_setstyle.h gives Qt, which then has nothing to
+		// repair at the polish: under a sheet that restyles all it covers.
+		{
+			struct Styled : QObject {
+				int changes = 0;
+				bool eventFilter(QObject *, QEvent *e) override {
+					if (e->type() == QEvent::StyleChange) ++changes;
+					return false;
+				}
+			} seen;
+			QWidget win;
+			win.setAttribute(Qt::WA_DontShowOnScreen);
+			win.setStyleSheet(QStringLiteral("QLabel { color: red }"));
+			QLabel beside(QStringLiteral("beside"), &win);
+			QTabBar bar(&win);
+			bar.addTab(QStringLiteral("one"));
+			beside.ensurePolished();
+			beside.installEventFilter(&seen);
+			auto *const own = new Bold;
+			own->setParent(&win);
+			bar.setStyle(Qtty::widget_style(own));
+			bar.setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(20, 1)));
+			beside.setGeometry(QRect(QPoint(0, GridMetrics::ch()),
+			                         GridMetrics::cells(20, 1)));
+			win.resize(GridMetrics::cells(20, 2));
+			win.show();
+			const QString frame = Qtty::test::snapshot_of(win, 20, 2);
+			printf("info: \"%s\", its neighbour restyled %d time(s)\n",
+			       qPrintable(frame), seen.changes);
+			CHECK(frame.startsWith(QStringLiteral("[one")) && own->asked > 0
+			      && seen.changes == 0,
+			      "a style prepared by widget_style() is drawn through in cells,"
+			      " and nothing else under the sheet is styled again");
+			QStyle *const fusion = QStyleFactory::create(QStringLiteral("Fusion"));
+			CHECK(!Qtty::widget_style(fusion) && !Qtty::widget_style(nullptr),
+			      "and one that can have nothing under it gives way to the"
+			      " program's");
+			delete fusion;
+		}
+
 		// The same under a window's style sheet, in either order: the sheet
 		// stands before the widget's style, and its headings take both.
 		const auto sheeted = [](bool own, bool sheet_first) {

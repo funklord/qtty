@@ -981,6 +981,7 @@ INSTALLED_HEADERS = application.h \
 	                  paint.h \
 	                  qapplication_beep.h \
 	                  qapplication_state.h \
+	                  qwidget_setstyle.h \
 	                  qpainter_drawglyphrun.h \
 	                  qdrag_exec.h \
 	                  qsystemtrayicon_show.h \

@@ -763,6 +763,15 @@ bool InputRouter::eventFilter(QObject *o, QEvent *e) {
 				// platform must never try to.
 				stamp_offscreen(w);
 				if (is_popup_layer(w)) {
+					// Who had the focus, before the menu bar takes it:
+					// see the Hide branch, below.
+					if (popups_.isEmpty() && qobject_cast<QMenu *>(w)) {
+						QWidget *const scope = input_scope();
+						QWidget *const had = scope ? scope->focusWidget()
+						                           : nullptr;
+						if (had && !qobject_cast<QMenuBar *>(had))
+							before_menu_bar_ = had;
+					}
 					popups_.removeAll(QPointer<QWidget>(w));
 					popups_.append(w);                             // top of stack
 					if (frame_requested) frame_requested();
@@ -819,7 +828,8 @@ bool InputRouter::eventFilter(QObject *o, QEvent *e) {
 			if (popups_.removeAll(QPointer<QWidget>(w)) && frame_requested)
 				frame_requested();
 			// The menu bar's keyboard mode is over when the last popup
-			// goes, so give the focus back to whoever F10 took it from.
+			// goes, so give the focus back to whoever had it, whichever
+			// of F10, Alt and a letter, or a click opened the menu.
 			// Only when it is the BAR that holds it: a menu item that
 			// moved the focus itself has said where it wants it, and an
 			// application closing its own menu is not asking for this.
@@ -830,9 +840,11 @@ bool InputRouter::eventFilter(QObject *o, QEvent *e) {
 			// the condition read false and the repair did nothing.
 			// Measured exactly that way before the deferral went in.
 			if (popups_.isEmpty() && before_menu_bar_) {
-				QPointer<QWidget> back = before_menu_bar_;
-				before_menu_bar_.clear();
-				QMetaObject::invokeMethod(this, [this, back] {
+				// Kept until then: an arrow closes one menu to open the next.
+				QMetaObject::invokeMethod(this, [this] {
+					if (!popups_.isEmpty()) return;
+					const QPointer<QWidget> back = before_menu_bar_;
+					before_menu_bar_.clear();
 					if (!back || !back->isVisible()) return;
 					QWidget *const scope = input_scope();
 					if (!scope) return;

@@ -10,5 +10,6 @@
 #include "qtty/qapplication_beep.h"
 #include "qtty/qapplication_state.h"
 #include "qtty/qdrag_exec.h"
+#include "qtty/qwidget_setstyle.h"
 #include "qtty/qpainter_drawglyphrun.h"
 #include "qtty/qsystemtrayicon_show.h"

@@ -174,7 +174,8 @@ struct Tty {
 QByteArray fatal_child(bool screen, const std::function<void()> &body,
                        const QByteArray &preload = QByteArray(),
                        bool *stopped = nullptr, int *wait_status = nullptr,
-                       const QByteArray &late = QByteArray(), int late_ms = 0) {
+                       const QByteArray &late = QByteArray(), int late_ms = 0,
+                       const int *ready = nullptr) {
 	const int master = posix_openpt(O_RDWR | O_NOCTTY);
 	if (master < 0) return QByteArray();
 	int slave = -1;
@@ -244,6 +245,11 @@ QByteArray fatal_child(bool screen, const std::function<void()> &body,
 	                   ? 10000 : 60000;
 	int status = 0;
 	for (int i = 0; i < patience; ++i) {
+		// Not before the child is up, where it says that it is.
+		if (!late.isEmpty() && ready && i == late_ms) {
+			struct pollfd up { ready[0], POLLIN, 0 };
+			(void)::poll(&up, 1, patience);
+		}
 		if (!late.isEmpty() && i == late_ms) {
 			const ssize_t w = ::write(master, late.constData(), late.size());
 			(void)w;
@@ -5481,6 +5487,33 @@ int suite_backend() {
 							pump();
 							sready = eout;
 						}
+						// And on kitty, whose cell is smaller than the grid's
+						// here: a sixel is fitted to its cells afterwards,
+						// which hides a wrong size, and a kitty picture is
+						// never enlarged, which hides it on a larger cell.
+						QByteArray kready;
+						{
+							qputenv("QTTY_GRAPHICS", "kitty");
+							answer_cell(icw / 2, ich / 2);
+							AnsiBackend kp;
+							Recorder kp_rec;
+							kp.set_event_sink(&kp_rec);
+							(void)kp.capabilities();
+							while (::read(master, drain, sizeof(drain)) > 0) { }
+							CellBuffer kframe(6, 3);
+							CellImage at;
+							QPixmap kpm = QPixmap::fromImage(
+							    art.copy(0, 0, icw, ich).scaled(icw / 2, ich / 2));
+							at.key = quint64(kpm.cacheKey());
+							at.cell_rect = QRect(1, 1, 1, 1);
+							at.pixmap = kpm;
+							at.drawn = QSize(icw, ich);
+							kframe.images.append(at);
+							eout.clear();
+							kp.present(kframe, QRegion());
+							pump();
+							kready = eout;
+						}
 
 						// A CURVE'S DOTS ON THE LINUX CONSOLE, whose fonts
 						// have no braille: a mark at the height most of them
@@ -5716,6 +5749,14 @@ int suite_backend() {
 						      + ";" + QByteArray::number(ich * 2)),
 						      "while one already at the terminal's resolution is"
 						      " not scaled a second time");
+						printf("info: a picture for a %dx%d cell went out as %s\n",
+						       icw / 2, ich / 2,
+						       kready.mid(kready.indexOf("\033_G") + 1, 60)
+						           .toPercentEncoding(" ,=_").constData());
+						CHECK(kready.contains("s=" + QByteArray::number(icw / 2) + ",v="
+						                      + QByteArray::number(ich / 2) + ";"),
+						      "nor on kitty, where the terminal's cell is the"
+						      " smaller");
 						CHECK(console.contains("'.:")
 						      && !console.contains("\xe2\xa0\x89")
 						      && emulator.contains("\xe2\xa0\x89\xe2\xa3\x80"
@@ -7446,8 +7487,12 @@ int suite_backend() {
 		// READ BEFORE THERE IS A WINDOW TO TAKE IT, half a reply at a time.
 		// drive() shows the window and turns the loop before it sets the
 		// sink. The pause is waited out by the loop reading, not by a sleep.
-		const QByteArray early = fatal_child(true, [] {
+		int up[2] = {-1, -1};
+		const bool told = ::pipe(up) == 0;
+		const QByteArray early = fatal_child(true, [up] {
 			Qtty::AnsiBackend backend;
+			const ssize_t said = ::write(up[1], "u", 1);
+			(void)said;
 			QElapsedTimer since;
 			since.start();
 			while (since.elapsed() < 700) {
@@ -7460,7 +7505,9 @@ int suite_backend() {
 			for (const KeyEvent &k : rec.keys) got += k.text;
 			fprintf(stderr, "\nTYPED[%s]\n", qPrintable(got));
 			::_exit(0);
-		}, QByteArray(), nullptr, nullptr, QByteArrayLiteral("hi"), 350);
+		}, QByteArray(), nullptr, nullptr, QByteArrayLiteral("hi"), 0,
+		   told ? up : nullptr);
+		for (int fd : up) if (fd >= 0) ::close(fd);
 		CHECK(early.contains("TYPED[hi]"),
 		      "nor a key read before there is a window to take it");
 

@@ -626,14 +626,8 @@ private:
 		QStyle *const own = w->style();
 		const QString name = Qtty::style_name(own);
 		rewrapping_ = true;
-		if (auto *const proxy = qobject_cast<QProxyStyle *>(own)) {
-			QStyle *const base = QStyleFactory::create(name);
-			proxy->setBaseStyle(new GridStyle(
-			    base ? base : QStyleFactory::create(QStringLiteral("Fusion"))));
-			w->updateGeometry();
-		} else {
-			w->setStyle(nullptr);
-		}
+		if (Qtty::widget_style(own)) w->updateGeometry();
+		else w->setStyle(nullptr);
 		rewrapping_ = false;
 		qCDebug(lc_application, "the style %s of a %s has qtty's under it",
 		        qPrintable(name), w->metaObject()->className());
@@ -642,6 +636,18 @@ private:
 	QPointer<QStyle> kept_;
 };
 } // namespace
+
+QStyle *widget_style(QStyle *wanted) {
+	if (!wanted || !s_setup_done
+	    || wanted->styleHint(QStyle::StyleHint(kGridStyleHint)) == kGridStyleAnswer)
+		return wanted;
+	auto *const proxy = qobject_cast<QProxyStyle *>(wanted);
+	if (!proxy) return nullptr;
+	QStyle *const base = QStyleFactory::create(Qtty::style_name(wanted));
+	proxy->setBaseStyle(new GridStyle(
+	    base ? base : QStyleFactory::create(QStringLiteral("Fusion"))));
+	return proxy;
+}
 
 // ---- a link the application offers, and a terminal with no browser --------
 //
@@ -1661,9 +1667,6 @@ static int drive(QWidget &win, ITerminalBackend &backend,
 	// Not again for one the program has shown: QDialog::show() sends a second
 	// showEvent(), and lxqt-sudo counts its attempts there.
 	if (!win.isVisible()) win.show();
-	QCoreApplication::processEvents();
-	report_window_fit(&win, cells);
-	set_focus_widget(win.focusWidget());
 
 	InputRouter router(&win);
 	Compositor compositor(&win, &router);
@@ -1688,6 +1691,14 @@ static int drive(QWidget &win, ITerminalBackend &backend,
 	// open -- so this asks nothing new of one, which is the whole premise
 	// of the library.
 	TitleKeeper titles(win, backend);
+
+	// THE PROGRAM'S FIRST EVENTS, with everything in place to draw and to
+	// answer, since one of them may ask something and wait: Mixxx starts up in
+	// its window's first resize, says there that it found no sound device, and
+	// stood on a black screen for good.
+	QCoreApplication::processEvents();
+	report_window_fit(&win, cells);
+	set_focus_widget(win.focusWidget());
 
 	scheduler.render_now();                      // initial frame
 	const int rc = loop();

@@ -180,7 +180,7 @@ def umbrella_gaps():
 	program includes them once and by its own choice.
 	"""
 	by_choice = {"qapplication_beep.h", "qapplication_state.h", "qdrag_exec.h",
-	             "qpainter_drawglyphrun.h", "qsystemtrayicon_show.h", "unmodified.h"}
+	             "qwidget_setstyle.h", "qpainter_drawglyphrun.h", "qsystemtrayicon_show.h", "unmodified.h"}
 	inc = os.path.join(ROOT, "include", "qtty")
 	with open(os.path.join(inc, "qtty.h"), encoding="utf-8") as f:
 		included = set(re.findall(r'#include\s+"([^"]+)"', f.read()))
