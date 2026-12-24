@@ -4236,6 +4236,9 @@ int suite_render(bool record) {
 		// four corners, and the triangle has only one cell near each of two
 		// of them, so the top corners separate the two answers again.
 		Qtty::CellBuffer wire(16, 8);
+		// Something in the middle, since a brush of no colour is the terminal's
+		// own ground, and a fill in that shows only by what it erases.
+		wire.set_glyph(8, 5, QStringLiteral("x"));
 		{
 			Qtty::CellPaintDevice dev(wire);
 			QPainter p(&dev);
@@ -4267,7 +4270,8 @@ int suite_render(bool record) {
 		const bool wire_corners = !occupied(wire, 0, 0) && !occupied(wire, 15, 0);
 		bool wire_edges = false;
 		for (int x = 0; x < 16; ++x) if (occupied(wire, x, 7)) wire_edges = true;
-		if (interior == 0 && wire_corners && wire_edges)
+		if (interior == 1 && wire.at(8, 5).ch == QStringLiteral("x")
+		    && wire_corners && wire_edges)
 			printf("PASS: an unfilled polygon draws its edges and leaves its"
 			       " middle alone\n");
 		else {
@@ -6726,8 +6730,16 @@ int suite_render(bool record) {
 		const double reach = ch * 2 / std::sqrt(2.0);
 		const int left = int((cw * 5 - reach) / cw) + 1;
 		const int top = int((ch * 3 - reach) / ch);
+		// And reaches the rows its ends are in, which its box, taken from the
+		// middle of a bar this thin, does not.
+		const auto marked = [&b](int y) {
+			for (int x = 0; x < 10; ++x)
+				if (filled(b.at(x, y)) || b.at(x, y).ch != QLatin1String(" "))
+					return true;
+			return false;
+		};
 		check(filled(b.at(5, 3)) && !filled(b.at(9 - left, top))
-		      && !filled(b.at(left, 5 - top)),
+		      && !filled(b.at(left, 5 - top)) && marked(top) && marked(5 - top),
 		      "a turned rectangle is drawn turned, not as its bounding box", b);
 	}
 

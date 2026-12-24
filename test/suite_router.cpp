@@ -15647,22 +15647,33 @@ int suite_router() {
 		uneven.setFixedSize(20 * cw, 4 * ch - 2);
 		uneven.show();
 		QCoreApplication::processEvents();
+		CellBuffer whole(50, 12);
+		bc.compose(whole);
+		CHECK(whole.to_text().contains(QStringLiteral("\u2502Cancel")),
+		      "a dialog that ends inside a row has its frame under that row "
+		      "and not through it");
+		// And one that only just reaches into its last row, which the fill of
+		// its ground then leaves alone.
+		uneven.setFixedSize(20 * cw, 3 * ch + 3);
+		last->setGeometry(0, 2 * ch, 10 * cw, ch);
 		QLabel full(&host);                        // the window behind, full
 		full.setText(QStringList(QVector<QString>(12, QString(50,
 		    QLatin1Char('#'))).toList()).join(QLatin1Char('\n')));
 		full.setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(50, 12)));
 		full.show();
-		CellBuffer whole(50, 12);
-		bc.compose(whole);
-		CHECK(whole.to_text().contains(QStringLiteral("\u2502Cancel")
-		                               + QString(14, QLatin1Char(' '))
-		                               + QStringLiteral("\u2502#")),
+		QCoreApplication::processEvents();
+		CellBuffer over(50, 12);
+		bc.compose(over);
+		const QStringList rows = over.to_text().split(QLatin1Char('\n'));
+		int under = 0;
+		while (under < rows.size() && !rows.at(under).contains(
+		           QStringLiteral("\u2502Cancel"))) ++under;
+		CHECK(rows.value(under + 1).contains(
+		          QStringLiteral("#\u2502") + QString(20, QLatin1Char(' '))
+		          + QStringLiteral("\u2502#")),
 		      "and the row it ends in is its own, with nothing in it of the"
 		      " window behind");
 		full.hide();
-		CHECK(whole.to_text().contains(QStringLiteral("\u2502Cancel")),
-		      "a dialog that ends inside a row has its frame under that row "
-		      "and not through it");
 		uneven.hide();
 		GridGuard::reset();                        // off the grid on purpose
 		dlg.show();
