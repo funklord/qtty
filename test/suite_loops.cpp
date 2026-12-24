@@ -1805,10 +1805,12 @@ int suite_loops() {
 		CHECK(asked, "and a message box after it is drawn in its turn");
 
 		// One that nothing waits for is exec()'s to find.
+		limit.start(2000);
 		QDialog open;
 		open.setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(20, 5)));
 		open.open();
 		QCoreApplication::processEvents();
+		limit.stop();
 		CHECK(given == 2, "and one merely shown takes no terminal");
 		open.close();
 		early_backend = usual;
