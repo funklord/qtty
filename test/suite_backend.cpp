@@ -8270,8 +8270,12 @@ int suite_backend() {
 				QThread::msleep(120);
 				draw("two");
 				at_once = pb.behind_ms() == 0;
-				QThread::msleep(300);
-				late = pb.behind_ms() > 0;
+				// As long as it takes: the usual is measured, and on a loaded
+				// machine it is long.
+				for (int i = 0; i < 6 && !late; ++i) {
+					QThread::msleep(250);
+					late = pb.behind_ms() > 0;
+				}
 				// Moves waiting to be read are not the answer.
 				say("\033[<35;7;1M");
 				turn();
@@ -8481,6 +8485,47 @@ int suite_backend() {
 		}
 	}
 
+	// A handover that was over before a backend was made is none of its own.
+	{
+		int pm = -1, ps = -1;
+		if (::openpty(&pm, &ps, nullptr, nullptr, nullptr) != 0) {
+			printf("FAIL: no pty for the handover check\n");
+			++fails;
+		} else {
+			fflush(stdout);
+			const int p_in = ::dup(0), p_out = ::dup(1);
+			::dup2(ps, 0);
+			::dup2(ps, 1);
+			int own = -1, not_own = -1;
+			const auto told = [](AnsiBackend &b, int signal) {
+				::raise(signal);
+				for (int i = 0; i < 10; ++i)
+					QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+				return b.handovers();
+			};
+			{
+				AnsiBackend earlier;
+				own = told(earlier, SIGCONT);
+			}
+			{
+				AnsiBackend later;
+				not_own = told(later, SIGWINCH);
+			}
+			fflush(stdout);
+			::dup2(p_out, 1);
+			::dup2(p_in, 0);
+			::close(p_in);
+			::close(p_out);
+			::close(pm);
+			::close(ps);
+			printf("info: handovers told to the backend there was: %d, and to the"
+			       " next: %d\n", own, not_own);
+			CHECK(own == 1 && not_own == 0,
+			      "a backend made after a handover elsewhere in the process"
+			      " does not take it for its own");
+		}
+	}
+
 	// Pacing by the answers (8.813): a terminal that answered the graphics
 	// query answers each picture once it has it, so pictures go out without
 	// q=2, and while two are unanswered a new one is held -- the last one at
@@ -8602,8 +8647,7 @@ int suite_backend() {
 			// that took the old handover for its own at the first event
 			// loop pass, and repainted and re-uploaded everything.
 			CHECK(!p2.startsWith("\033[H") && !p2.contains("i=1,"),
-			      "a backend made after a handover elsewhere in the process"
-			      " does not take it for its own");
+			      "and nothing is drawn or uploaded again for that");
 			CHECK(p4.contains("a=T") && keyless,
 			      "and an answer lets the next frame send it, the answer"
 			      " reaching no key handler");

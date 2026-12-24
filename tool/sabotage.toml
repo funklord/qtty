@@ -10273,6 +10273,7 @@ file = "src/runtime/application.cpp"
 find = "\t\tif (busy_.contains(w)) return false;"
 into = ""
 count = 1
+expect = "crash"
 check = "a style sheet that sets a font is settled with and not argued with until the stack ends"
 
 # A rule that meets another dropped whole, which lost a chart its left axis.
@@ -10316,8 +10317,8 @@ check = "while a rounded box is still drawn in rules"
 [[sabotage]]
 name = "a pixel surface is a picture on every terminal"
 file = "src/render/cell_paint.cpp"
-find = "\t\tif (auto *surface = s_pixel_surfaces"
-into = "\t\tif (auto *surface = true"
+find = "{ s_pixel_surfaces = pictures; }"
+into = "{ (void)pictures; }"
 count = 1
 check = "and where there are no pictures it is painted in cells instead"
 
@@ -10475,7 +10476,7 @@ file = "src/render/cell_paint.cpp"
 find = "\tif (alpha <= 0) return;                     // a shape Qt draws nothing of"
 into = "\t;"
 count = 1
-check = "a transparent shape draws nothing and an opaque one is its own colour"
+check = "nor has an area with no colour at all"
 
 # A bar a quarter of a row thick takes the label in that row. 8.800.
 [[sabotage]]

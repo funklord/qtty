@@ -3691,6 +3691,10 @@ int suite_render(bool record) {
 					// A band of a few pixels is a curve's own, and stays out.
 					p.drawPolygon(QPolygonF({QPointF(cw * 12, ch), QPointF(cw * 18, ch * 1.1),
 					                         QPointF(cw * 18, ch * 1.6), QPointF(cw * 12, ch * 1.5)}));
+					// An area nobody sees, cells of it, is not outlined.
+					p.setBrush(QColor(0, 200, 255, 0));
+					p.drawPolygon(QPolygonF({QPointF(cw * 12, ch * 4), QPointF(cw * 19.5, ch * 4.1),
+					                         QPointF(cw * 19.5, ch * 6), QPointF(cw * 12, ch * 6)}));
 					// The halo: the plot's own ground, over half a row of it.
 					p.fillRect(QRectF(0, ch * 2 + 1, cw * 3, ch * 0.6),
 					           palette().color(QPalette::Window));
@@ -3739,6 +3743,9 @@ int suite_render(bool record) {
 			      && c.at(3, 3).bg != Qtty::Color::rgb(qRgb(90, 40, 20)),
 			      "and is the shade alone where it has one to mix with");
 			check(!dots(14, 1) && !dots(16, 1), "and a thin band has no outline");
+			bool ghost = false;
+			for (int x = 12; x < 20; ++x) ghost = ghost || dots(x, 4) || dots(x, 5);
+			check(!ghost, "nor has an area with no colour at all");
 			check(c.at(1, 2).bg.kind() == Qtty::Color::Rgb,
 			      "a halo in a plot leaves the ground it is laid on");
 			check(dots(12, 3) && c.at(12, 3).bg.kind() == Qtty::Color::Default
