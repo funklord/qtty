@@ -539,7 +539,12 @@ int suite_runtime() {
 		Seen fitted;
 		QSize grid;
 		Rep backend(QSize(40, 10));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 		backend.cell = QSize(8, 16);
+#else
+		// Whose 8x16 is laid on its own grid: 9.5 wide, rounded (8.901).
+		backend.cell = QSize(8, 17);
+#endif
 		QWidget win;
 		win.setAttribute(Qt::WA_DontShowOnScreen);
 		int ticks = 0;
@@ -564,8 +569,7 @@ int suite_runtime() {
 					       qPrintable(s->*what), want);
 			return own.*what == w && fitted.*what == w;
 		};
-		// Qt 5 has no font at exactly 8x16 and comes as near as it can.
-		printf("info: a terminal's 8x16 cell gave a %dx%d grid\n",
+		printf("info: a terminal's cell gave a %dx%d grid\n",
 		       grid.width(), grid.height());
 		CHECK(grid != QSize(GridMetrics::cw(), GridMetrics::ch())
 		          && both(&Seen::one, " text"),
@@ -631,7 +635,7 @@ int suite_runtime() {
 				return c;
 			}
 		};
-		int label_spacing = 0;
+		int label_spacing = 0, six_lines = 0;
 		bool by_hand = false, whole = false, fits = false;
 		const auto run = [&](QSize *grid, QSize *window, QSize cell = QSize(9, 18)) {
 			Reporting backend(QSize(40, 12));
@@ -672,6 +676,8 @@ int suite_runtime() {
 				*grid = QSize(GridMetrics::cw(), GridMetrics::ch());
 				*window = win.size();
 				label_spacing = qRound(label->font().letterSpacing());
+				six_lines = QLabel(QStringLiteral("1\n2\n3\n4\n5\n6"))
+				                .sizeHint().height();
 				const int w = GridMetrics::cw(), h = GridMetrics::ch();
 				by_hand = first->geometry() == QRect(w, h, 4 * w, h)
 				       && second->geometry() == QRect(6 * w, 2 * h, 5 * w, h);
@@ -686,8 +692,16 @@ int suite_runtime() {
 			quitter.stop();
 		};
 		QSize grid, window;
+		// Qt 5 has no size of 18 whose lines are a row apart, so it keeps the
+		// font's own and has the cell's shape as near as whole pixels come.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		const QSize fitted(9, 18), narrow(6, 13);
+#else
+		const QSize fitted(10, 19), narrow(9, 19);
+#endif
 		run(&grid, &window);
-		CHECK(grid == QSize(9, 18) && window == QSize(40 * 9, 12 * 18),
+		CHECK(grid == fitted
+		      && window == QSize(40 * fitted.width(), 12 * fitted.height()),
 		      "a terminal reporting a 9x18 cell gets a 9x18 grid, and the window"
 		      " is its cells in that grid");
 		CHECK(by_hand, "and what the application placed by hand is in the"
@@ -698,18 +712,18 @@ int suite_runtime() {
 		CHECK(GridMetrics::cw() == cw0 && GridMetrics::ch() == ch0,
 		      "and the grid goes back when the run ends");
 		run(&grid, &window, QSize(6, 13));
-		// Reached so under Qt 6. Qt 5 measures the ten-pixel font at 6x13 as it
-		// is, so there is no spacing for a widget to carry.
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-		const int spaced = -1;
-#else
-		const int spaced = 0;
-#endif
-		CHECK(grid == QSize(6, 13) && label_spacing == spaced,
+		CHECK(grid == narrow && label_spacing == -1,
 		      "a 6x13 cell, reached with letter spacing, is measured with it,"
 		      " and every widget carries the spacing");
+		// Qt 5 only: DejaVu Sans Mono's lines are closer than its height there.
+		run(&grid, &window, QSize(8, 17));
+		printf("info: an 8x17 cell gave a grid of %dx%d, and a label of six lines"
+		       " %d px\n", grid.width(), grid.height(), six_lines);
+		CHECK(six_lines == 6 * grid.height(),
+		      "a label of six lines asks for six rows on a grid fitted to 8x17");
 		run(&grid, &window, QSize(18, 36));
-		CHECK(grid == QSize(9, 18) && window == QSize(40 * 9, 12 * 18),
+		CHECK(grid == fitted
+		      && window == QSize(40 * fitted.width(), 12 * fitted.height()),
 		      "a cell twice the font's own gives its shape to the grid and not"
 		      " its size, so what a program sizes in pixels holds as much");
 		qputenv("QTTY_GRID", "font");
@@ -729,12 +743,15 @@ int suite_runtime() {
 		ws.ws_xpixel = 80 * 9 + 5;                 // and a margin
 		ws.ws_ypixel = 24 * 18 + 5;
 		::ioctl(tty, TIOCSWINSZ, &ws);
-		CHECK(fit_grid_to_terminal(tty) && GridMetrics::cw() == 9
-		          && GridMetrics::ch() == 18,
+		const auto is_fitted = [&] {
+			return QSize(GridMetrics::cw(), GridMetrics::ch()) == fitted;
+		};
+		CHECK(fit_grid_to_terminal(tty) == (fitted != QSize(cw0, ch0))
+		          && is_fitted(),
 		      "and one that gives them has its cell before the program's"
 		      " first window");
 		run(&grid, &window);
-		CHECK(GridMetrics::cw() == 9 && GridMetrics::ch() == 18,
+		CHECK(is_fitted(),
 		      "which a question asked first, a run of its own, leaves as it was");
 		apply_font_now();
 		const QRect before = QGuiApplication::primaryScreen()->geometry();
@@ -6723,7 +6740,10 @@ int suite_runtime() {
 			CellBuffer b(80, 24);
 			c.compose(b);
 			const QPoint seen = error.geometry().topLeft();
-			CHECK(put.x() > 80 * GridMetrics::cw()
+			printf("info: Qt put a dialog over a window out of sight at %d,%d, and"
+			       " it is drawn at %d,%d\n", put.x(), put.y(), seen.x(), seen.y());
+			// Qt 5 stops it at the edge of a screen of 800 by 800.
+			CHECK(put != seen
 			      && seen == QPoint(GridMetrics::cw() * 30, GridMetrics::ch() * 9),
 			      "a dialog over a window that is nowhere on the terminal is in the"
 			      " middle of it");

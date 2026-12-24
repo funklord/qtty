@@ -1319,6 +1319,25 @@ void report_window_fit(QWidget *w, QSize cells) {
 	       min.width(), min.height());
 }
 
+// LINES A ROW APART, before a cell of the terminal's own height. Qt 5 gives
+// DejaVu Sans Mono, and nearly every other, a leading of -1 or -2 at every
+// size but the sixteen this library starts from, and text of several lines is
+// measured and drawn with it: in kitty's cell of 8x17 two lines asked for 32
+// pixels and six for 92, which are one row and five, and a wrapped label lost
+// its last line (8.901). At its own size the spacing still gives the grid the
+// cell's shape, which is what a picture needs of it.
+static QFont lines_a_row_apart(const QFont &fitted, const QFont &base,
+                               QSize cell) {
+	const int leading = QFontMetrics(fitted).leading();
+	if (leading >= 0 || QFontMetrics(base).leading() < 0) return fitted;
+	const QFont kept = grid_font_for_cell(base, cell, true);
+	qCDebug(lc_application, "%s sets its lines %d pixels closer than its height"
+	        " at %d pixels, so the grid for a cell of %dx%d keeps it at %d",
+	        qPrintable(fitted.family()), -leading, fitted.pixelSize(),
+	        cell.width(), cell.height(), kept.pixelSize());
+	return kept;
+}
+
 // The terminal's cell, as the grid's shape (8.809). Asked by the frame loop
 // with what the backend reports; does nothing until the cell is known or
 // when it has not changed, and nothing under QTTY_GRID=font.
@@ -1349,7 +1368,8 @@ bool fit_grid_to_cell(QSize cell) {
 		        " font's own height of %d, so the grid is fitted to %dx%d",
 		        cell.width(), cell.height(), dense, own, grid.width(),
 		        grid.height());
-	const QFont f = grid_font_for_cell(base, grid, grid_font_size_chosen());
+	const QFont f = lines_a_row_apart(
+	    grid_font_for_cell(base, grid, grid_font_size_chosen()), base, grid);
 	const QFontMetrics fm(f);
 	if (fm.horizontalAdvance(QStringLiteral("M")) == GridMetrics::cw()
 	    && fm.height() == GridMetrics::ch()

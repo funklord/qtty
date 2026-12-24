@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3181 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3182 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -66331,3 +66331,24 @@ which waits on the strip at 4765,4812 of the offscreen platform's screen, ten th
 pixels wide. Qt centres the question over that, and the terminal's edge stopped it: a
 small box in the far corner, which I looked for and did not see. A dialog whose parent
 is nowhere on the terminal is put in the middle, as one with no parent is.
+
+### 8.901 Qt 5's lines are closer than a row (2026-12-24)
+
+keepassxc's new-database wizard lost the end of its sentences: "Please fill in the display
+name and an optional description for your". Qt 5 gives DejaVu Sans Mono a leading of -1 or
+-2 at every size from 10 to 24 but 16 (Qt 6: none at any), and `QLabel`, item text and
+`QFontMetrics::boundingRect()` measure lines with it. Two lines at 17 pixels asked for 32
+and six for 92; laid at half a row's offset, 32 came out as one row. It could be seen only
+on a grid fitted to a terminal, and the suite runs at 16.
+
+So where the fitted size has such a leading and the font's own has none, the grid keeps
+the font's own size, and letter spacing alone gives it the cell's shape: kitty's 8x17 is a
+grid of 9x19 under Qt 5, and 9x18, for which 9.5 has to be rounded, one of 10x19, 5 per
+cent out. Pictures are that much out of shape and a program's own pixels hold fewer cells,
+as before 8.809; lines of text are whole. Rejected: another family (every one tried has it
+at most sizes), other hinting (the same), and answering for `QFontMetrics`, which leaves
+text a program draws itself with two lines in one row. The check fails under Qt 5 only, so
+it has no sabotage entry; seen red there by hand.
+
+Known: the page with the password is wider than its 560 pixel scroll area, whose scroll
+bars the program hides, so its right edge is cut; the fields work.
