@@ -4792,6 +4792,21 @@ void set_hover(bool on) {
 	for (InputRouter *r : std::as_const(s_live_routers)) r->start_hover();
 }
 
+// The line that a paste into this widget goes to: itself, or the one inside a
+// spin box or an editable combo box, which have the focus in its stead.
+static QLineEdit *line_edit_of(QWidget *w) {
+	if (auto *line = qobject_cast<QLineEdit *>(w)) return line;
+	if (auto *combo = qobject_cast<QComboBox *>(w)) return combo->lineEdit();
+	if (auto *spin = qobject_cast<QAbstractSpinBox *>(w))
+		return spin->findChild<QLineEdit *>();
+	return nullptr;
+}
+
+static void refused_paste(const QWidget *w) {
+	qCDebug(lc_input, "a paste into a %s went nowhere: it is read only",
+	        w->metaObject()->className());
+}
+
 void InputRouter::on_paste(const QString &text) {
 	QWidget *target = key_target();
 	if (!target) return;                        // see on_key(), above
@@ -4810,9 +4825,9 @@ void InputRouter::on_paste(const QString &text) {
 	// The test is by type because Qt exposes no generic "accepts a newline"
 	// query -- ImhMultiLine is a hint an application sets, not something
 	// QLineEdit reports. QLineEdit is the single-line text entry in Qt
-	// Widgets, and QAbstractSpinBox embeds one, so focus lands on a QLineEdit
-	// for both. A third-party single-line editor would still get the raw
-	// newlines, and that is a known edge rather than a hidden one.
+	// Widgets, and a spin box and an editable combo box have one in them. A
+	// third-party single-line editor would still get the raw newlines, and
+	// that is a known edge rather than a hidden one.
 	// The arriving text goes into QClipboard as well, unfolded, because Qt's
 	// clipboard is the only store a widget reads and without this Ctrl+V
 	// inside the application pastes whatever the program itself last copied
@@ -4835,22 +4850,43 @@ void InputRouter::on_paste(const QString &text) {
 	// its own documentation, because a program that can read the clipboard
 	// can read every password the user has copied. The mirror needs no
 	// permission and cannot be used to look.
+	bool on_board = false;
 	if (QClipboard *const board = QGuiApplication::clipboard()) {
 		auto *const mime = new QMimeData;
 		mime->setText(text);
 		mime->setData(QLatin1String(terminal_paste_format()),
 		              QByteArray("1"));
 		board->setMimeData(mime);
+		// Asked, as a handler of the program's may have put something else there.
+		on_board = board->text() == text;
 	}
 
-	QString payload = text;
-	if (qobject_cast<QLineEdit *>(target)) {
+	// QT'S OWN EDITORS ARE GIVEN IT AS A PASTE. As a key they refuse all of it
+	// where its first character is not one that prints, so what began with an
+	// empty line or a tab was lost whole. One that is read only takes nothing.
+	//
+	// By paste() in the two that hold several lines, now that the clipboard has
+	// it, since a program's own editor decides about a paste in
+	// insertFromMimeData(), and nothing else asks it.
+	if (QLineEdit *const line = line_edit_of(target)) {
+		QString payload = text;
 		payload.replace(QLatin1Char('\r'), QLatin1Char(' '));
 		payload.replace(QLatin1Char('\n'), QLatin1Char(' '));
+		// Which minds the maximum length, the mask and the validator.
+		if (line->isReadOnly()) refused_paste(target);
+		else line->insert(payload);
+	} else if (auto *const rich = qobject_cast<QTextEdit *>(target)) {
+		if (rich->isReadOnly()) refused_paste(target);
+		else if (on_board) rich->paste();
+		else rich->insertPlainText(text);
+	} else if (auto *const plain = qobject_cast<QPlainTextEdit *>(target)) {
+		if (plain->isReadOnly()) refused_paste(target);
+		else if (on_board) plain->paste();
+		else plain->insertPlainText(text);
+	} else {
+		QKeyEvent ev(QEvent::KeyPress, 0, Qt::NoModifier, text);
+		QApplication::sendEvent(target, &ev);
 	}
-
-	QKeyEvent ev(QEvent::KeyPress, 0, Qt::NoModifier, payload);
-	QApplication::sendEvent(target, &ev);
 	QCoreApplication::processEvents();
 	if (frame_requested) frame_requested();
 }

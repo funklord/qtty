@@ -18225,6 +18225,78 @@ int suite_router() {
 		      "a tool button's menu answers its keys while the button is there");
 	}
 
+	// ---- a paste that does not begin with a letter -----------------------
+	{
+		struct Editor : QPlainTextEdit {
+			int asked = 0;
+			void insertFromMimeData(const QMimeData *m) override {
+				++asked;
+				QPlainTextEdit::insertFromMimeData(m);
+			}
+		};
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		auto *v = new QVBoxLayout(&win);
+		auto *line = new QLineEdit;
+		auto *rich = new QTextEdit;
+		auto *plain = new Editor;
+		auto *combo = new QComboBox;
+		combo->setEditable(true);
+		auto *spin = new QSpinBox;
+		spin->setRange(0, 999);
+		for (QWidget *w : {static_cast<QWidget *>(line), static_cast<QWidget *>(rich),
+		                   static_cast<QWidget *>(plain),
+		                   static_cast<QWidget *>(combo),
+		                   static_cast<QWidget *>(spin)})
+			v->addWidget(w);
+		win.resize(GridMetrics::cells(40, 24));
+		win.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&win);
+		const auto paste = [&](QWidget *to, const char *text) {
+			to->setFocus();
+			set_focus_widget(win.focusWidget());
+			r.on_paste(QLatin1String(text));
+		};
+		paste(rich, "\none\r\ntwo");
+		paste(plain, "\n\tone\r\ntwo");
+		CHECK(rich->toPlainText() == QLatin1String("\none\ntwo")
+		      && plain->toPlainText() == QLatin1String("\n\tone\ntwo"),
+		      "a paste that begins with an empty line reaches an editor whole");
+		CHECK(plain->asked == 1,
+		      "and an editor of the program's own is asked about it, as about"
+		      " any paste");
+		paste(line, "\tx");
+		paste(combo, "\ta\nb");
+		spin->selectAll();
+		paste(spin, "42");
+		CHECK(line->text() == QLatin1String("\tx")
+		      && combo->currentText() == QLatin1String("\ta b")
+		      && spin->value() == 42,
+		      "one that begins with a tab reaches a line, also the one in a combo"
+		      " box, and a spin box has its number");
+		line->clear();
+		line->setMaxLength(3);
+		paste(line, "\tabcd");
+		const QString cut = line->text();
+		line->setValidator(new QIntValidator(line));
+		line->setText(QStringLiteral("7"));
+		paste(line, "x");
+		const QString refused = line->text();
+		line->setValidator(nullptr);
+		for (QWidget *w : {static_cast<QWidget *>(line), static_cast<QWidget *>(rich),
+		                   static_cast<QWidget *>(plain)}) {
+			w->setProperty("readOnly", true);
+			paste(w, "more");
+		}
+		CHECK(cut == QLatin1String("\tab") && refused == QLatin1String("7")
+		      && line->text() == QLatin1String("7")
+		      && !rich->toPlainText().contains(QLatin1String("more"))
+		      && !plain->toPlainText().contains(QLatin1String("more")),
+		      "a paste keeps to a field's length and validator, and changes"
+		      " nothing that is read only");
+	}
+
 	// ---- a program's own notice, and one the pointer goes through --------
 	{
 		struct Counter : QWidget {

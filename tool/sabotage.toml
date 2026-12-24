@@ -13264,6 +13264,38 @@ count = 1
 check = "a tool button's menu answers its keys while the button is there"
 
 [[sabotage]]
+name = "a paste is a key to an editor"
+file = "src/runtime/input_router.cpp"
+find = "} else if (auto *const plain = qobject_cast<QPlainTextEdit *>(target)) {"
+into = "} else if (auto *const plain = static_cast<QPlainTextEdit *>(nullptr)) {"
+count = 1
+check = "a paste that begins with an empty line reaches an editor whole"
+
+[[sabotage]]
+name = "a program's editor is not asked about a paste"
+file = "src/runtime/input_router.cpp"
+find = "\t\telse if (on_board) plain->paste();\n"
+into = ""
+count = 1
+check = "and an editor of the program's own is asked about it, as about any paste"
+
+[[sabotage]]
+name = "a paste into a combo box or a spin box is a key"
+file = "src/runtime/input_router.cpp"
+find = "\tif (auto *combo = qobject_cast<QComboBox *>(w)) return combo->lineEdit();\n"
+into = ""
+count = 1
+check = "one that begins with a tab reaches a line, also the one in a combo box, and a spin box has its number"
+
+[[sabotage]]
+name = "a paste changes what is read only"
+file = "src/runtime/input_router.cpp"
+find = "\t\tif (line->isReadOnly()) refused_paste(target);\n\t\telse line->insert(payload);"
+into = "\t\tline->insert(payload);"
+count = 1
+check = "a paste keeps to a field's length and validator, and changes nothing that is read only"
+
+[[sabotage]]
 name = "a program's notice owns the pointer as a menu does"
 file = "src/runtime/input_router.cpp"
 find = "\t\treturn w->windowType() == Qt::ToolTip;\n\t}), ps.end());"
