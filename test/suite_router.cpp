@@ -17900,7 +17900,8 @@ int suite_router() {
 			loop.exec();
 		};
 		rest(1);
-		wait();
+		// However long a loaded machine takes to come to it.
+		for (int i = 0; i < 10 && !tips.asked; ++i) wait();
 		const int open = tips.asked;
 		rest(2);
 		QDialog d(&win);

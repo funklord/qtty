@@ -1860,6 +1860,8 @@ int suite_loops() {
 		QObject::connect(&limit, &QTimer::timeout, [&] {
 			gave_up = true;
 			if (QWidget *const w = QApplication::activeModalWidget()) w->close();
+			QCoreApplication::exit(0);
+			limit.start(50);     // until it reaches the loop that runs last
 		});
 		limit.start(20000);
 		exec(*qApp, win, backend);
