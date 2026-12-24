@@ -141,6 +141,7 @@ int suite_runtime() {
 		Capabilities after_move;
 		QSize cells_seen, cells_after, sized;
 		bool asked_again = false;
+		int late = 0;
 		QObject::connect(&quitter, &QTimer::timeout, qApp, [&] {
 			if (!asked_during) {
 				// Less the strip's row where an earlier section left a
@@ -175,6 +176,10 @@ int suite_runtime() {
 				cells_after = Qtty::terminal_cells();
 				asked_again = true;
 			}
+			// The plot's window was in front for a moment, and a slow frame
+			// may have caught it there: the one after it is waited for.
+			if (!backend.last_frame().contains(QStringLiteral("seam"))
+			    && ++late < 500) return;
 			QCoreApplication::quit();
 		});
 		quitter.start();
@@ -243,6 +248,9 @@ int suite_runtime() {
 		CHECK(rc == 0, "exec() on an injected backend returns cleanly");
 		CHECK(backend.frame_count() > 0, "the injected backend received a frame");
 		CHECK(backend.sink() != nullptr, "exec() wired the router into the backend");
+		if (!backend.last_frame().contains(QStringLiteral("seam")))
+			printf("info: %d frame(s), the last:\n%s\n", backend.frame_count(),
+			       qPrintable(backend.last_frame()));
 		CHECK(backend.last_frame().contains(QStringLiteral("seam")),
 		      "the frame the backend received is the widget tree");
 		CHECK(sized == QSize(40 * cw, 12 * ch),
@@ -6218,6 +6226,7 @@ int suite_runtime() {
 		second.setWindowTitle(QStringLiteral("Second"));
 		second.resize(GridMetrics::cells(40, 11));
 		bool forward = false;
+		int late = 0;
 		struct Focused : QObject {
 			int times = 0;
 			bool eventFilter(QObject *, QEvent *e) override {
@@ -6275,8 +6284,14 @@ int suite_runtime() {
 				later = QApplication::keyboardModifiers();
 				second.show();
 				break;
-			case 6: forward = current_window() == &second; win.activateWindow(); break;
+			// Each takes effect with a frame, however late that is.
+			case 6:
+				forward = current_window() == &second;
+				if (!forward && ++late < 500) { --step; break; }
+				win.activateWindow();
+				break;
 			case 7:
+				if (current_window() != &win && ++late < 500) { --step; break; }
 				forward = forward && current_window() == &win;
 				dialog.open();
 				break;

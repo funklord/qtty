@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-2925 checks, 0 failures (2026-12-23). **The duration is 8.54 seconds of user time, taken
+3021 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65830,3 +65830,57 @@ menu is seen to open, and across the arrows that go from one menu to the next.
 - The caller of `hasFocus()` was first looked up by `dladdr()`, which reads a
   library's whole symbol table: two of two stack samples of the layout stood in
   it. The address range of Qt's code is found once instead.
+
+### 8.876 A program's own windows and its own handlers (2026-12-24)
+
+What desktop calls does an unmodified program make that nothing here had tried?
+
+- **Leaving asks every visible window**, the one shown first, and one refusal
+  keeps the program, as `closeAllWindows()` has it. A quit key closed only the
+  window given to `exec()`, so a second document lost its text without a
+  `closeEvent()`. A hidden first window is asked only where nothing else is shown,
+  and where `exec()`'s own window is modal only that one closes.
+- **A press goes to the window shown**, not to `exec()`'s. In a program whose main
+  window follows a login a click reached whatever the hidden one had there. The
+  focus repair and the grabs accept the first window, the one shown, and their
+  dialogs, and not any window: every router sees every hide, and would repair
+  another's.
+- **Windows are fitted while the program runs.** The one shown has the rows below
+  the strip; a modal dialog is made smaller as far as its layout goes, and one
+  that is maximized fills the terminal. Widgets placed by hand do not follow, so
+  such a window stays tall enough to reach them and scrolls. Rejected: enforcing
+  the size at each frame, where a program that sets its own would fight it for
+  ever; one that sets it again within a second keeps it. A program that composes
+  its own frames sizes its own window.
+- **The program's handlers of INT, TERM, HUP and QUIT are called**, with the
+  terminal given back first, since a handler may print or never return, and taken
+  again after it. A crash still has the default action after it, and a signal the
+  program ignores stays ignored.
+
+Right already: maximize, full screen, geometry restored before `exec()`,
+`quitOnLastWindowClosed`, splash, progress and error dialogs. Opacity and masks
+are ignored with the contents drawn. `QScreen::grabWindow()` gives a null pixmap.
+
+### 8.877 Input that deletes what it reaches (2026-12-24)
+
+A review of the drag, hover and keyboard-state code.
+
+- **A key or a press may delete the window, and a `KeyboardState` its view.** The
+  router asks for the window again before it reads its focus; the state stops
+  where its signal deleted it, and its filter consumes the event, there being
+  nobody left to deliver it to.
+- **What was typed before the terminal is lent out is kept** and delivered after
+  `resume()`. `suspend()` waits for the answer to an open question, or it would be
+  typed at the next program's prompt, and threw away what came before it. Read a
+  byte at a time, so that what is typed after it is the next program's.
+- No tool tip comes up over a dialog that opened in its wait. A drag shows that it
+  is over before its drop is handled. A press let go outside its dialog comes up
+  unclicked. A shortcut of two chords ignores a modifier pressed alone.
+- Accepted: `kill -TSTP` from outside while a question is open may leave its
+  answer to the shell. The handler would have to wait for the terminal.
+
+Open: "a held button keeps the grab, so a motion over another widget" failed 4
+times in about 50 runs under load, and not in some 70 since. A tab strip or a
+window left by an earlier check was the theory, and is refuted. The check prints
+what it saw when it fails.
+
