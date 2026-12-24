@@ -8366,7 +8366,8 @@ int suite_backend() {
 				}
 			} rec;
 			bool asked = false, still_far = false, open = false, closed = false;
-			bool learns = false;
+			bool learns = false, ahead = false;
+			QString handed;
 			QStringList order;
 			{
 				fflush(stdout);
@@ -8429,6 +8430,22 @@ int suite_backend() {
 					order += rec.said;
 					rec.said.clear();
 				}
+				// Handed over with a question open, and keys typed on both
+				// sides of its answer.
+				QThread::msleep(110);
+				ahead = draw();
+				say("k\033[0nz");
+				pb.suspend();
+				struct pollfd in = {ps, POLLIN, 0};
+				char after[8] = "";
+				if (::poll(&in, 1, 200) > 0) {
+					const ssize_t n = ::read(ps, after, sizeof after - 1);
+					(void)n;
+				}
+				pb.resume();
+				turn();
+				handed = QStringLiteral("asked %1, \"%2\" left, \"%3\" delivered")
+				             .arg(int(ahead)).arg(QLatin1String(after), rec.said);
 			}
 			char buf[8192];
 			while (::read(pm, buf, sizeof buf) > 0) { }
@@ -8456,6 +8473,11 @@ int suite_backend() {
 			                            QString("m") + QChar(0xe9)}),
 			      "a key typed after the pointer moved is delivered after the"
 			      " move, however it is spelled");
+			printf("info: %s\n", qPrintable(handed));
+			CHECK(handed == QLatin1String("asked 1, \"z\" left, \"k\" delivered"),
+			      "a key typed before the terminal is handed over is the"
+			      " program's when it comes back, and one after it the"
+			      " next program's");
 		}
 	}
 

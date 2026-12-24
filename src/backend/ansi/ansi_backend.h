@@ -275,6 +275,8 @@ private:
 	qint64 read_at_ = 0;                  // when input was last read
 	qint64 caps_asked_ = -1;              // when the startup query went out
 	void drain_there_answer();
+	void deliver_typed_ahead();
+	QByteArray typed_ahead_;              // before suspend(), kept for resume()
 	static constexpr int kAskEveryMs = 100, kBehindMs = 100, kLostMs = 2000;
 	bool there_asked_ = false, there_answers_ = false;
 	bool there_doubt_ = false;            // one given up may still be answered

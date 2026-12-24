@@ -1385,6 +1385,11 @@ void AnsiBackend::resume() {
 	// shell-out reaches this and no counter, so read_winch()'s copy covers
 	// Ctrl+Z and nothing else.
 	if (!first_resume_) forget_partial_input();
+	// What was typed whole before suspend() had its answer is another matter,
+	// and is delivered from the event loop: a key may do anything, and the
+	// caller has not drawn yet.
+	if (!first_resume_ && !typed_ahead_.isEmpty() && notifier_)
+		QTimer::singleShot(0, notifier_, [this] { deliver_typed_ahead(); });
 	// And the COLOURS, which query_colors() argues for at length. It goes
 	// AFTER forget_partial_input() rather than before, and the reason is
 	// not that the order matters today: nothing between the two turns the
@@ -3688,17 +3693,40 @@ void AnsiBackend::drain_there_answer() {
 	QElapsedTimer waited;
 	waited.start();
 	const int limit = qBound(50, usual_ms_ + 100, 300);
-	QByteArray got;
-	while (!got.contains("\033[0n")) {
+	// A byte at a time, so that what is typed after it is left for whoever
+	// has the terminal next. What was typed before it is this program's, and
+	// is kept for resume(): it was thrown away with the answer.
+	const QByteArray answer("\033[0n");
+	typed_ahead_ += pending_;
+	while (!typed_ahead_.endsWith(answer)) {
 		struct pollfd in = {0, POLLIN, 0};
 		const int left = limit - int(waited.elapsed());
 		if (left <= 0 || ::poll(&in, 1, left) <= 0) return;
-		char buf[256];
-		const ssize_t n = ::read(0, buf, sizeof buf);
-		if (n <= 0) return;
-		got.append(buf, int(n));
+		char byte = 0;
+		if (::read(0, &byte, 1) <= 0) return;
+		typed_ahead_.append(byte);
 	}
+	typed_ahead_.chop(answer.size());
 	there_doubt_ = false;
+	if (!typed_ahead_.isEmpty())
+		qCDebug(lc_terminal, "%d byte(s) were typed before the terminal was"
+		        " lent out, and are kept until it is back",
+		        int(typed_ahead_.size()));
+}
+
+// Before anything read since, and with nothing left half-decoded: the rest of
+// a key cut off by the handover went to the other program.
+void AnsiBackend::deliver_typed_ahead() {
+	if (!active_) return;                      // lent out again: by resume()
+	const QByteArray since = pending_;
+	pending_ = typed_ahead_;
+	typed_ahead_.clear();
+	while (!pending_.isEmpty()) { if (!decode_one()) break; }
+	deliver_move();
+	forget_partial_input();
+	pending_ = since;
+	while (!pending_.isEmpty()) { if (!decode_one()) break; }
+	arm_escape_timer();
 }
 
 void AnsiBackend::deliver_move() {
