@@ -1636,6 +1636,20 @@ QSize terminal_cells() {
 	return b ? b->size() : QSize();
 }
 
+QFont fixed_font(const QFont &otherwise) {
+	if (!qApp || !setup_has_run()) return otherwise;
+	// In points, as a system's font is: a program keeps pointSize() and sets
+	// another by it, and one of pixels answers -1.
+	const QFont grid = qApp->font();
+	QFont font(grid.family());
+	font.setPointSizeF(QFontInfo(grid).pointSizeF());
+	font.setHintingPreference(grid.hintingPreference());
+	qCDebug(lc_application, "the system's fixed font, asked for, is %s at %g"
+	        " points and not %s", qPrintable(font.family()), font.pointSizeF(),
+	        qPrintable(otherwise.family()));
+	return font;
+}
+
 QRect terminal_area() {
 	const QSize run = terminal_cells(), cells = run.isEmpty() ? s_cells_before : run;
 	return cells.isEmpty() ? QRect()

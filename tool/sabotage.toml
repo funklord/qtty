@@ -26,16 +26,16 @@
 # anchor and is unaffected.
 name = "text runs at the same origin are consecutive"
 file = "src/render/cell_paint.cpp"
-find = "\tif (same_line && !over_itself && q.x() > last_x_ && col < last_end_col_)"
-into = "\tif (row == last_row_ && q.x() >= last_x_ && col < last_end_col_)"
+find = "\tif (same_line && !over_itself && q.x() > last_x_) {"
+into = "\tif (row == last_row_ && q.x() >= last_x_) {"
 count = 1
 check = "selecting a field's text does not draw it twice"
 
 [[sabotage]]
 name = "no wide-cluster overlap guard at all"
 file = "src/render/cell_paint.cpp"
-find = "\tif (same_line && !over_itself && q.x() > last_x_ && col < last_end_col_)"
-into = "\tif (false && same_line && q.x() > last_x_ && col < last_end_col_)"
+find = "\tif (same_line && !over_itself && q.x() > last_x_) {"
+into = "\tif (false && same_line && q.x() > last_x_) {"
 count = 1
 check = "a line edit keeps every one of them"
 
@@ -10474,8 +10474,8 @@ check = "a label a plot clips to its own size in pixels is drawn whole"
 [[sabotage]]
 name = "a run drawn over itself is pushed along"
 file = "src/render/cell_paint.cpp"
-find = "\tif (same_line && !over_itself && q.x() > last_x_ && col < last_end_col_)"
-into = "\tif (same_line && q.x() > last_x_ && col < last_end_col_)"
+find = "\tif (same_line && !over_itself && q.x() > last_x_) {"
+into = "\tif (same_line && q.x() > last_x_) {"
 count = 1
 check = "and one drawn over itself for a halo leaves what stands after it"
 
@@ -14164,3 +14164,27 @@ find = "\t\t\t\tif (above != over.end()) above->setBottom(y);"
 into = "\t\t\t\tif (above != over.end() && above == over.end() - 1) above->setBottom(y);"
 count = 1
 check = "and a border drawn on a tall picture takes the cells it is in and"
+
+[[sabotage]]
+name = "a gap between two runs is lost"
+file = "src/render/cell_paint.cpp"
+find = "last_end_col_ + (apart ? 1 : 0)"
+into = "last_end_col_"
+count = 1
+check = "a space an editor leaves between two words is one, though its font"
+
+[[sabotage]]
+name = "an editor's caret is where its pixels are"
+file = "src/runtime/compositor.cpp"
+find = "\t\t\tif (own_caret && draws_own_text(fw)) cell = *own_caret;"
+into = "\t\t\tif (false) cell = *own_caret;"
+count = 1
+check = "and its caret is in the row and at the letter its text was"
+
+[[sabotage]]
+name = "the system's fixed font is Qt's"
+file = "include/qtty/qfontdatabase_systemfont.h"
+find = "type == FixedFont ? Qtty::fixed_font(font) : font"
+into = "font"
+count = 1
+check = "a program that asks for the system's fixed font has the grid's"

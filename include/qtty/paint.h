@@ -159,6 +159,10 @@ public:
 	};
 	void edged(const Edge &edge) const { edges_.append(edge); }
 	void framed(const QRect &cells) const;
+	// The cell a caret standing at this rectangle, in the device's pixels, has
+	// in the text the last window drew, by the run it stands in or after;
+	// nothing where its line has none.
+	std::optional<QPoint> caret_cell(const QRectF &caret) const;
 
 private:
 	struct Under {
@@ -413,6 +417,7 @@ private:
 		int row = 0, col0 = 0, col1 = -1;   // the cells the run occupies
 	};
 	QVector<TextBand> text_bands_;
+	friend class CellPaintDevice;
 	bool fold_into_underline(const QPointF &a, const QPointF &b);
 };
 

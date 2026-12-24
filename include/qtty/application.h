@@ -204,6 +204,11 @@ QSize terminal_cells();
 // where there is no terminal.
 QRect terminal_area();
 
+// The grid's font, by its size in points, for a program that draws text of its
+// own and asks for the system's fixed font (qtty/qfontdatabase_systemfont.h
+// makes QFontDatabase answer with it); `otherwise` where setup() has not run.
+QFont fixed_font(const QFont &otherwise);
+
 // Whether the terminal window or tab qtty is drawing into has the keyboard
 // focus, the way QWidget::isActiveWindow() answers for a desktop window.
 // True until something says otherwise.

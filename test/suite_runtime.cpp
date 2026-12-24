@@ -22,6 +22,7 @@
 #include <unistd.h>
 #include <qtty/qapplication_beep.h>
 #include <qtty/qapplication_state.h>
+#include <qtty/qfontdatabase_systemfont.h>
 #include <qtty/qscreen_geometry.h>
 #include <QtWidgets>
 #include <QScreen>
@@ -603,6 +604,87 @@ int suite_runtime() {
 		      "and a neighbour laid over a border takes none of it but its own"
 		      " cells");
 	}
+	// ---- an editor that draws its own text (8.903) ------------------------
+	{
+		// As QScintilla does: a run to a style, the blanks left out, its own
+		// height to a line, and the caret in its viewport's pixels.
+		struct Editor : QAbstractScrollArea {
+			QFont own;
+			int line = 22, caret = 0;           // the place in the last line
+			QStringList words{QStringLiteral("size"), QStringLiteral("="),
+			                  QStringLiteral("true")};
+			Editor() {
+				setAttribute(Qt::WA_InputMethodEnabled);
+				setFocusPolicy(Qt::StrongFocus);
+			}
+			int advance() const {
+				return QFontMetrics(own).horizontalAdvance(QLatin1Char('M'));
+			}
+			void paintEvent(QPaintEvent *) override {
+				QPainter p(viewport());
+				p.setFont(own);
+				for (int row = 0; row < 8; ++row) {
+					int at = 0;
+					for (const QString &w : words) {
+						p.drawText(at * advance(),
+						           row * line + QFontMetrics(own).ascent(), w);
+						at += int(w.size()) + 1;
+					}
+				}
+			}
+			QVariant inputMethodQuery(Qt::InputMethodQuery q) const override {
+				if (q != Qt::ImCursorRectangle)
+					return QAbstractScrollArea::inputMethodQuery(q);
+				return QRect(caret * advance(), 7 * line, 1, line);
+			}
+		};
+		QWidget win;                            // first, as it owns the editor
+		Editor ed;
+		ed.own = QFont(qApp->font().family());
+		ed.own.setPixelSize(12);
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		auto *v = new QVBoxLayout(&win);
+		v->addWidget(&ed);
+		win.resize(GridMetrics::cells(40, 14));
+		win.show();
+		ed.setFocus();
+		QCoreApplication::processEvents();
+		InputRouter r(&win);
+		Compositor c(&win, &r);
+		CellBuffer b(40, 14);
+		c.compose(b);
+		const QStringList rows = b.to_text().split(QLatin1Char('\n'));
+		int last = -1;
+		for (int i = 0; i < rows.size(); ++i)
+			if (rows.at(i).contains(QStringLiteral("true"))) last = i;
+		const QString row = last < 0 ? QString() : rows.at(last);
+		CHECK(row.contains(QStringLiteral("size = true")),
+		      "a space an editor leaves between two words is one, though its font"
+		      " is narrower than the grid's");
+		bool on_text = last >= 0;
+		const int start = int(row.indexOf(QStringLiteral("size")));
+		const int places[][2] = {{0, 0}, {2, 2}, {4, 4}, {7, 7}, {9, 9}, {11, 11}};
+		for (const auto &at : places) {
+			ed.caret = at[0];
+			c.compose(b);
+			const auto cell = c.cursor_cell();
+			if (!cell || *cell != QPoint(start + at[1], last)) {
+				printf("info: the caret before letter %d of `%s` is at %d,%d and"
+				       " its line begins at %d,%d\n", at[0], qPrintable(row.trimmed()),
+				       cell ? cell->x() : -1, cell ? cell->y() : -1, start, last);
+				on_text = false;
+			}
+		}
+		CHECK(on_text, "and its caret is in the row and at the letter its text was"
+		      " drawn at, not where its pixels are");
+		const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+		CHECK(QFontInfo(fixed).fixedPitch() && fixed.pointSizeF() > 0
+		      && QFontMetrics(fixed).height() == GridMetrics::ch()
+		      && QFontMetrics(fixed).horizontalAdvance(QLatin1Char('M'))
+		         == GridMetrics::cw(),
+		      "a program that asks for the system's fixed font has the grid's");
+	}
+
 	// ---- the grid in the terminal's own cell shape (8.809) ---------------
 	{
 		const int cw0 = GridMetrics::cw(), ch0 = GridMetrics::ch();

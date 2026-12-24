@@ -337,17 +337,26 @@ QRect completer_fit(QWidget *pop, bool qt_placed, int screen_dy, int limit_y,
 	return QRect(x, y, pop->width(), row_h * rows + frame);
 }
 
-// The widget whose coordinates a caret rectangle is in. A QTextEdit and a
-// QPlainTextEdit answer ImCursorRectangle in their VIEWPORT's, which their
+// The widget whose coordinates a caret rectangle is in. A QTextEdit, a
+// QPlainTextEdit and any other scroll area that draws text, QScintilla's
+// editor for one, answer ImCursorRectangle in their VIEWPORT's, which their
 // own documentation does not say, so mapping it from the editor left out its
 // frame: in every framed one the terminal's cursor stood a column left of
 // the insertion point and a row above it, and on the border at the start of
 // the document. An unframed one was right, the two being the same place.
 const QWidget *caret_space(const QWidget *w) {
-	if (qobject_cast<const QTextEdit *>(w)
-	    || qobject_cast<const QPlainTextEdit *>(w))
-		return static_cast<const QAbstractScrollArea *>(w)->viewport();
-	return w;
+	const auto *const area = qobject_cast<const QAbstractScrollArea *>(w);
+	return area && area->viewport() ? area->viewport() : w;
+}
+
+// An editor whose text is not Qt's: QScintilla's.
+static bool draws_own_text(const QWidget *w) {
+	return qobject_cast<const QAbstractScrollArea *>(w)
+	    && w->testAttribute(Qt::WA_InputMethodEnabled)
+	    && !qobject_cast<const QTextEdit *>(w)
+	    && !qobject_cast<const QPlainTextEdit *>(w)
+	    && !qobject_cast<const QAbstractItemView *>(w)
+	    && !qobject_cast<const QGraphicsView *>(w);
 }
 
 // Where a widget says its caret is, and nothing from one that has not said.
@@ -1396,6 +1405,9 @@ void Compositor::compose(CellBuffer &out) {
 		return QRect(first, QSize(qMax(1, (w->width() + cw - 1) / cw),
 		                          qMax(1, (w->height() + ch - 1) / ch)));
 	};
+	// Where the caret of an editor that draws its own text is, by that text,
+	// in the last window that has one with the focus.
+	std::optional<QPoint> own_caret;
 	auto draw = [&](QWidget *w, QPoint at) {
 		// Not a translucent one, which is drawn to be seen through: a
 		// caption over a film does not blank the film it lies on.
@@ -1423,6 +1435,13 @@ void Compositor::compose(CellBuffer &out) {
 		w->render(&p, QPoint(), QRegion(),
 		          QWidget::RenderFlags(QWidget::DrawWindowBackground | QWidget::DrawChildren));
 		p.end();
+		own_caret.reset();
+		if (const QWidget *const ed = w->focusWidget(); draws_own_text(ed)) {
+			const QRect said = caret_said(ed).toRect();
+			if (said.isValid())
+				own_caret = dev.caret_cell(
+				    said.translated(caret_space(ed)->mapTo(w, QPoint()) + at));
+		}
 		dev.settle_placements();
 		// In the window's colour, which its first cell has.
 		if (!partial.isEmpty() && out.writable(all.left(), all.top())) {
@@ -2042,6 +2061,7 @@ void Compositor::compose(CellBuffer &out) {
 			// caret before its first digit stood on cell 13. A caret is
 			// the boundary BEFORE a character, so down is still a floor.
 			QPoint cell(qRound(g.x() / double(cw)), g.y() / ch);
+			if (own_caret && draws_own_text(fw)) cell = *own_caret;
 			// The start of a right-to-left line is the terminal's very
 			// edge, and the cell after the last is none: it had no caret.
 			if (cell.x() == out.cols()) --cell.rx();

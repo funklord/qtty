@@ -1275,6 +1275,29 @@ static void settle_inks(CellBuffer &buf) {
 		}
 }
 
+// A TEXT IN A FONT THAT IS NOT THE GRID'S has its letters in other cells than
+// its pixels are in, and its lines too: openscad's editor, at 22 pixels a line
+// on a grid of 19, had the caret in the row above what was typed.
+std::optional<QPoint> CellPaintDevice::caret_cell(const QRectF &caret) const {
+	const double x = caret.center().x();
+	const CellPaintEngine::TextBand *in = nullptr;
+	for (const auto &t : std::as_const(eng_->text_bands_)) {
+		// The band begins a pixel above the baseline and before the run.
+		const double base = t.band.top() + 1, left = t.band.left() + 1;
+		if (t.col1 < t.col0 || base < caret.top() || base > caret.bottom()
+		    || left > x + 1)
+			continue;
+		if (!in || t.band.left() >= in->band.left()) in = &t;
+	}
+	if (!in) return std::nullopt;
+	const double from = in->band.left() + 1, wide = in->band.width() - 2;
+	const int cells = in->col1 - in->col0 + 1;
+	if (wide > 0 && x < from + wide)
+		return QPoint(in->col0 + qRound(qMax(0.0, x - from) / wide * cells), in->row);
+	return QPoint(in->col1 + 1 + qRound((x - from - wide) / GridMetrics::cw()),
+	              in->row);
+}
+
 void CellPaintDevice::settle_placements() {
 	settle_edges();
 	settle_rules();
@@ -1855,8 +1878,15 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 	// so it does not continue it either: a label drawn eight times a pixel
 	// apart for a halo, then once in its colour, had seven copies pushed to
 	// after its end, where they wrote over whatever stood there (8.800).
-	if (same_line && !over_itself && q.x() > last_x_ && col < last_end_col_)
-		col = last_end_col_;
+	if (same_line && !over_itself && q.x() > last_x_) {
+		// A SPACE LEFT BETWEEN THEM STAYS ONE. An editor that draws its own
+		// text leaves the blanks out, and in a font narrower than the grid's
+		// the run before it reaches over them: openscad's `center = true` was
+		// `center=true`.
+		const qreal gap = line_.isEmpty() ? 0 : q.x() - line_.last().end;
+		const bool apart = gap >= 0.75 * fm.horizontalAdvance(QLatin1Char(' '));
+		col = qMax(col, last_end_col_ + (apart ? 1 : 0));
+	}
 	// A CHARACTER IN SEVERAL RUNS IS ONE: Qt starts another where the font
 	// changes, inside a family of emoji joined by ZWJ and before a skin tone.
 	// Each part was laid over the one before, and only the last was seen.

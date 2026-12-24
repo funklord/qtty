@@ -999,6 +999,7 @@ INSTALLED_HEADERS = application.h \
 	                  qwidget_setstyle.h \
 	                  qpainter_drawglyphrun.h \
 	                  qdrag_exec.h \
+	                  qfontdatabase_systemfont.h \
 	                  qsystemtrayicon_show.h \
 	                  qtty.h \
 	                  raster_widget.h \

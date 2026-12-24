@@ -180,6 +180,7 @@ def umbrella_gaps():
 	program includes them once and by its own choice.
 	"""
 	by_choice = {"qapplication_beep.h", "qapplication_state.h", "qdrag_exec.h",
+	             "qfontdatabase_systemfont.h",
 	             "qscreen_geometry.h", "qt_caller.h",
 	             "qwidget_setstyle.h", "qpainter_drawglyphrun.h", "qsystemtrayicon_show.h", "unmodified.h"}
 	inc = os.path.join(ROOT, "include", "qtty")

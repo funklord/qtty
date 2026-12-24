@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3183 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3186 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -66361,3 +66361,23 @@ out of it (8.833): runs of cells, a run joined to the one above it where the col
 the same. Only the last run was looked at, so a border's two sides were two holes to a
 row, 84 on a page of 42 rows; past 32 they are taken for text and made one hole, which was
 the page. A run is joined to whichever of the row above has its columns.
+
+### 8.903 An editor that draws its own text (2026-12-24)
+
+openscad's editor, which is QScintilla's, had its caret a row and a column off what was
+typed, and `center = true` read `center=true`. Four causes.
+
+`QFontDatabase::systemFont(FixedFont)` is a proportional font on Qt 5's offscreen platform
+and one narrower than a cell on Qt 6's. `qtty/qfontdatabase_systemfont.h`, one more of the
+headers that define a function of Qt's, gives the grid's own, in points as a system's is.
+
+A caret is in the viewport's pixels for every scroll area and not only Qt's two editors
+(`caret_space()`), so the frame's cell was missing.
+
+Its font and its line are not the grid's, 22 pixels to a row of 19, so its pixels are in
+other cells than its letters. `CellPaintDevice::caret_cell()` places the caret by the run
+drawn there. Clicks are still by pixels: far along a line of another font one lands a few
+letters off, and the caret then shows where.
+
+And such an editor leaves the blanks out, so a run in a narrower font reached over the gap.
+A gap of three quarters of a blank keeps one.

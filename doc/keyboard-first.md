@@ -2145,8 +2145,9 @@ them, by one line in one of its source files:
 
 or, for these, `QDrag::exec()`, `QSystemTrayIcon`,
 `QPainter::drawGlyphRun()` and what Qt answers about the focus, the active
-window and the buttons held (`qtty/qapplication_state.h`), and the size of the
-screen (`qtty/qscreen_geometry.h`) together,
+window and the buttons held (`qtty/qapplication_state.h`), the size of the
+screen (`qtty/qscreen_geometry.h`) and the system's fixed font
+(`qtty/qfontdatabase_systemfont.h`) together,
 `#include <qtty/unmodified.h>`. `alert()` then rings only while the
 terminal is not the one being typed into. Without it both calls, static
 and non-virtual, end at the platform:
