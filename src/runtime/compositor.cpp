@@ -9,6 +9,7 @@
 #include "late_font.h"
 #include "handover.h"
 #include "hover.h"
+#include <QLayout>
 #include <QLoggingCategory>
 #include "qtty/windows.h"
 #include "qtty/grid.h"
@@ -284,9 +285,16 @@ QRect completer_fit(QWidget *pop, bool qt_placed, int screen_dy, int limit_y,
 	// unlaid-out and kept: ten pixels each way, so its view begins ten
 	// pixels down. Sizing for a whole row each way is enough -- ten of
 	// nineteen rounds onto the next row, so the items land under the top
-	// border and the bottom border has a row of its own. Re-asking the
-	// container for a whole-row inset after the fit was tried and changed
-	// nothing the suite can see, so it is not done.
+	// border and the bottom border has a row of its own.
+	//
+	// The inset itself is made a whole row, or one item more than there is
+	// room for lies half under the bottom border, and Qt 5 draws it there.
+	if (drop_down && pop->layout()) {
+		const QMargins had = pop->contentsMargins();
+		const QMargins inset(0, qMax(0, ch - had.top()), 0, qMax(0, ch - had.bottom()));
+		if (pop->layout()->contentsMargins() != inset)
+			pop->layout()->setContentsMargins(inset);
+	}
 	if (!drop_down && view->viewport()->height() <= 0)
 		pop->resize(pop->width(), row_h * qMin(most, count) + 4 * ch);
 	const int frame = drop_down
@@ -640,8 +648,10 @@ void Compositor::apply_priority(int cols, int rows) {
 // Hide the widgets the application marked Priority::Optional when the layer's
 // layout minimum does not fit the terminal, and show them again when it does.
 //
-// Re-evaluated from scratch on every frame rather than latched, so a terminal
-// that grows brings the content back with no separate path to get wrong.
+// Re-evaluated from scratch and not adjusted, so a terminal that grows brings
+// the content back with no separate path to get wrong. But only when something
+// it rests on has changed: showing and hiding a widget is an update, which is a
+// frame, so doing it at every one drew them without end.
 void Compositor::apply_priority(QWidget *layer, Layer &state, int cols, int rows) {
 	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
 	const QSize term(cols * cw, rows * ch);
@@ -649,6 +659,15 @@ void Compositor::apply_priority(QWidget *layer, Layer &state, int cols, int rows
 		const QSize m = layer->minimumSizeHint();
 		return m.width() <= term.width() && m.height() <= term.height();
 	};
+
+	const auto what_it_rests_on = [&] {
+		Layer::Asked now{term, layer->minimumSizeHint(), layer->focusWidget(), {}};
+		for (const QPointer<QWidget> &w : std::as_const(state.dropped))
+			now.without.append(w ? w->minimumSizeHint().expandedTo(w->minimumSize())
+			                     : QSize());
+		return now;
+	};
+	if (state.asked && *state.asked == what_it_rests_on()) return;
 
 	// Put back first, then measure: a screen that fits ONLY because something
 	// is hidden must not stay hidden for ever. Showing what this pass hid and
@@ -722,6 +741,7 @@ void Compositor::apply_priority(QWidget *layer, Layer &state, int cols, int rows
 		layer->resize(want);
 		if (layer->layout()) layer->layout()->activate();
 	}
+	state.asked = what_it_rests_on();
 }
 
 // design.md section 7's second half, for one layer. Follow the focus rather

@@ -5067,6 +5067,18 @@ int suite_widgets() {
 		CHECK(top.indexOf(QStringLiteral("◂")) < top.indexOf(QStringLiteral("▸")),
 		      "and the previous one is on the left, which is the half a "
 		      "single glyph for both would have hidden");
+		// Arabic: the next month is the one on the left, and points there. The
+		// icon alone says the opposite.
+		cal.setLayoutDirection(Qt::RightToLeft);
+		cal.resize(GridMetrics::cells(34, 12));
+		QCoreApplication::processEvents();
+		CellBuffer turned(34, 12);
+		Qtty::render_once(cal, turned);
+		const QString back = turned.to_text().section(QLatin1Char('\n'), 0, 0);
+		CHECK(back.contains(QStringLiteral("▸"))
+		      && back.indexOf(QStringLiteral("◂")) < back.indexOf(QStringLiteral("▸")),
+		      "and in a calendar that runs from the right each points the way it"
+		      " goes too");
 	}
 
 	// A SMALL icon beside the text costs no second row, which is what a

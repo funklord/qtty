@@ -1,4 +1,7 @@
 // suite_render -- Gate-1 regression as a snapshot (section 9).
+#include <QPixmap>
+#include <QImage>
+#include <QElapsedTimer>
 #include <qtty/qtty.h>
 #include <qtty/qpainter_drawglyphrun.h>
 #include "src/render/film.h"
@@ -129,6 +132,188 @@ public:
 #define CHECK(c, m) do { if (c) printf("PASS: %s\n", m); \
                          else { printf("FAIL: %s\n      condition: %s\n", \
                                        m, #c); ++r; } } while (0)
+
+// Whatever `paint` says, in a window of `cells`.
+class Painted : public QWidget {
+public:
+	std::function<void(QPainter &)> paint;
+	Painted(const QSize &cells, std::function<void(QPainter &)> how)
+	    : paint(std::move(how)) {
+		setAttribute(Qt::WA_DontShowOnScreen);
+		resize(Qtty::GridMetrics::cells(cells.width(), cells.height()));
+		show();
+		QCoreApplication::processEvents();
+	}
+	Qtty::CellBuffer frame() {
+		Qtty::CellBuffer b(width() / Qtty::GridMetrics::cw(),
+		                   height() / Qtty::GridMetrics::ch());
+		Qtty::render_once(*this, b);
+		return b;
+	}
+protected:
+	void paintEvent(QPaintEvent *) override {
+		QPainter p(this);
+		paint(p);
+	}
+};
+
+// ---- pictures, long characters, and pens under a transform ----------------
+static int as_the_painter_says() {
+	int failures = 0;
+	const auto check = [&](bool ok, const char *what) {
+		printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
+		failures += !ok;
+	};
+	const int cw = Qtty::GridMetrics::cw(), ch = Qtty::GridMetrics::ch();
+	const QRgb red = qRgb(255, 0, 0), blue = qRgb(0, 0, 255);
+	// Red on its left, blue on its right.
+	QImage two(80, 76, QImage::Format_ARGB32);
+	two.fill(Qt::blue);
+	for (int y = 0; y < two.height(); ++y)
+		for (int x = 0; x < 40; ++x) two.setPixel(x, y, red);
+	const QPixmap sheet = QPixmap::fromImage(two);
+	{
+		QImage few = two.convertToFormat(QImage::Format_Indexed8);
+		Painted w(QSize(40, 6), [&](QPainter &p) {
+			p.drawImage(QRect(0, 0, 80, 76), two);
+			p.drawImage(QRect(100, 0, 80, 76), few);
+			p.drawPixmap(QRect(200, 0, 40, 76), sheet, QRect(20, 0, 40, 76));
+			p.drawPixmap(300, 0, sheet.scaled(40, 38));
+		});
+		const auto one = w.frame().images, other = w.frame().images;
+		check(one.size() == 4 && one == other,
+		      "a picture a program makes anew at every frame is the picture it was,"
+		      " so a program standing still sends nothing");
+		two.setPixel(5, 5, qRgb(0, 255, 0));
+		const auto changed = w.frame().images;
+		check(changed.size() == 4 && changed.at(0) != one.at(0)
+		          && changed.at(2) == one.at(2),
+		      "and one pixel of it changed makes it another");
+		two.setPixel(5, 5, red);
+	}
+	const auto placed = [&](const std::function<void(QPainter &)> &how) {
+		Painted w(QSize(40, 12), [&](QPainter &p) { how(p); });
+		const auto images = w.frame().images;
+		return images.isEmpty() ? QImage() : images.first().pixmap.toImage();
+	};
+	const auto at = [](const QImage &i, double x, double y) {
+		return i.isNull() ? 0u : i.pixel(int(x * i.width()), int(y * i.height()));
+	};
+	const QImage mirrored = placed([&](QPainter &p) {
+		p.translate(200, 0);
+		p.scale(-1, 1);
+		p.drawPixmap(0, 0, sheet);
+	});
+	check(at(mirrored, 0.25, 0.5) == blue && at(mirrored, 0.75, 0.5) == red,
+	      "a mirrored picture is mirrored");
+	const QImage quarter = placed([&](QPainter &p) {
+		p.translate(200, 0);
+		p.rotate(90);
+		p.drawPixmap(0, 0, sheet);
+	});
+	check(quarter.size() == QSize(76, 80) && at(quarter, 0.5, 0.25) == red
+	          && at(quarter, 0.5, 0.75) == blue,
+	      "one turned by a quarter has the same pixels, turned");
+	const QImage leaning = placed([&](QPainter &p) {
+		p.translate(200, 20);
+		p.rotate(45);
+		p.drawPixmap(0, 0, sheet);
+	});
+	check(qAlpha(at(leaning, 0.02, 0.02)) == 0 && at(leaning, 0.5, 0.2) == red
+	          && at(leaning, 0.5, 0.8) == blue,
+	      "and one that leans leaves the corners around it bare");
+	const QImage faint = placed([&](QPainter &p) {
+		p.setOpacity(0.5);
+		p.drawPixmap(0, 0, sheet);
+	});
+	check(qAbs(qAlpha(at(faint, 0.25, 0.5)) - 128) < 3
+	          && placed([&](QPainter &p) {
+		          p.setOpacity(0);
+		          p.drawPixmap(0, 0, sheet);
+	          }).isNull(),
+	      "a picture drawn at half opacity is half there, and at none is not");
+
+	// A family, a skin tone and a profession, each one character.
+	const QString family = QString::fromUtf8("\xF0\x9F\x91\xA9\xE2\x80\x8D"
+	                                         "\xF0\x9F\x91\xA9\xE2\x80\x8D"
+	                                         "\xF0\x9F\x91\xA7");
+	const QString thumb = QString::fromUtf8("\xF0\x9F\x91\x8D\xF0\x9F\x8F\xBD");
+	Painted emoji(QSize(20, 3), [&](QPainter &p) {
+		p.drawText(0, QFontMetrics(p.font()).ascent(), family + QLatin1Char('x'));
+		p.drawText(0, ch + QFontMetrics(p.font()).ascent(), thumb + QStringLiteral("ab"));
+	});
+	Qtty::CellBuffer e = emoji.frame();
+	const QString rows = e.to_text();
+	const bool whole = e.at(0, 0).ch == family && e.at(0, 1).ch == thumb
+	                   && rows.section(QLatin1Char('\n'), 0, 0).trimmed().endsWith(QLatin1Char('x'))
+	                   && rows.section(QLatin1Char('\n'), 1, 1).trimmed().endsWith(QStringLiteral("ab"));
+	check(whole, "a character of several emoji is one, with all its parts, and"
+	      " the text after it is there");
+	if (!whole) printf("      condition: %s\n", qPrintable(rows));
+
+	// Dots in the column where a line crosses it.
+	const auto thickness = [&](double scale, double wide) {
+		Painted w(QSize(40, 12), [&](QPainter &p) {
+			p.scale(scale, scale);
+			p.setPen(QPen(Qt::red, wide));
+			p.drawLine(QPointF(0, 5 * ch / scale), QPointF(400 / scale, 7 * ch / scale));
+		});
+		const Qtty::CellBuffer b = w.frame();
+		int dots = 0;
+		for (int y = 0; y < b.rows(); ++y) {
+			const QString c = b.at(20, y).ch;
+			const ushort u = c.isEmpty() ? 0 : c.at(0).unicode();
+			if (u < 0x2800 || u > 0x28ff) continue;
+			for (int bit : {0, 1, 2, 6}) dots += (u >> bit) & 1;
+		}
+		return dots;
+	};
+	const int plain = thickness(1, 1), shrunk = thickness(0.05, 20),
+	          grown = thickness(20, 1);
+	check(plain >= 1 && shrunk == plain && grown > plain,
+	      "a pen is as wide as the painter's scale makes it");
+	if (shrunk != plain || grown <= plain)
+		printf("      condition: %d plain, %d shrunk, %d grown\n", plain, shrunk, grown);
+	QElapsedTimer t;
+	t.start();
+	const int all = thickness(1, 1e8);
+	const qint64 took = t.elapsed();
+	check(all == 48 && took < 3000,
+	      "and one far wider than the window covers it, at no cost");
+	if (all != 48 || took >= 3000)
+		printf("      condition: %d dots, %d ms\n", all, int(took));
+
+	Painted far(QSize(20, 6), [&](QPainter &p) {
+		p.setPen(Qt::red);
+		p.drawLine(QPointF(-1e12, ch * 1.5), QPointF(1e12, ch * 1.5));
+		p.setPen(Qt::NoPen);
+		p.setBrush(Qt::blue);
+		p.drawPolygon(QPolygonF({{-1e12, ch * 3.0}, {1e12, ch * 3.0}, {1e12, ch * 5.0},
+		                         {-1e12, ch * 5.0}}));
+	});
+	const Qtty::CellBuffer f = far.frame();
+	check(f.at(3, 1).ch != QStringLiteral(" ") && f.at(17, 1).ch == f.at(3, 1).ch
+	          && f.at(10, 3).bg != f.at(10, 0).bg,
+	      "a line and a shape that go on for ever are drawn where they cross the"
+	      " window");
+
+	// Wide characters take more cells than pixels, and the widget beside keeps
+	// its own columns all the same.
+	QWidget pair;
+	pair.setAttribute(Qt::WA_DontShowOnScreen);
+	pair.resize(Qtty::GridMetrics::cells(20, 1));
+	auto *cjk = new QLabel(QString::fromUtf8("\xE6\xBC\xA2\xE5\xAD\x97\xE6\xBC\xA2"), &pair);
+	cjk->setGeometry(0, 0, cw * 5, ch);
+	auto *beside = new QLabel(QStringLiteral("MXYZ"), &pair);
+	beside->setGeometry(cw * 5, 0, cw * 10, ch);
+	pair.show();
+	QCoreApplication::processEvents();
+	Qtty::CellBuffer b(20, 1);
+	Qtty::render_once(pair, b);
+	check(b.at(5, 0).ch == QStringLiteral("M") && b.at(8, 0).ch == QStringLiteral("Z"),
+	      "text beside another widget's wide characters is not pushed along by them");
+	return failures;
+}
 
 int suite_render(bool record) {
 	QDialog dlg;
@@ -6884,5 +7069,6 @@ int suite_render(bool record) {
 		      usual);
 	}
 
+	r += as_the_painter_says();
 	return r;
 }

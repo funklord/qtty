@@ -743,6 +743,17 @@ private:
 		// exactly those and no others. A widget the application hid for its
 		// own reasons must stay hidden, and it is not in here.
 		QVector<QPointer<QWidget>> dropped;
+		// What that was decided on: see apply_priority().
+		struct Asked {
+			QSize term, least;
+			const QWidget *focus = nullptr;
+			QVector<QSize> without;         // the hidden ones' own needs
+			bool operator==(const Asked &o) const {
+				return term == o.term && least == o.least && focus == o.focus
+				       && without == o.without;
+			}
+		};
+		std::optional<Asked> asked;
 	};
 
 	void apply_priority(QWidget *layer, Layer &state, int cols, int rows);

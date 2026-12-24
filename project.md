@@ -65960,3 +65960,33 @@ nothing binds the other. `ambiguous_chords()` names `Ctrl+@` instead.
 `echo x > /dev/stderr` in a shell does, is refused while the screen is up. The
 file that holds its output is sealed against being cut, and without the seal
 such a child would empty what is held.
+
+### 8.881 What the painter says: a second reader of the drawing (2026-12-24)
+
+Nine faults in what a program's own `paintEvent()` comes out as, and one in the
+small-terminal policy:
+
+- **A picture is known by its pixels.** Its key was its QPixmap's, which every
+  copy changes: a part of a sheet, a `QImage`, a pixmap scaled as it is drawn
+  were each new at every frame, so a program standing still sent them for ever.
+  The hash is kept per pixmap; an image is hashed at every frame, since one laid
+  over the program's own memory changes without saying so. A standard icon keeps
+  its pixmap's key, which is the name it is known by where it is a glyph.
+- A mirrored, turned or leaning picture was upright, and `setOpacity()` did
+  nothing to one. Mirrors and quarter turns move the pixels and nothing else;
+  the rest is painted into the upright rectangle it fits in.
+- **A pen has the width the transform gives it.** A drawing in millimetres
+  shrunk to the window came out as slabs, and one pen zoomed far enough took
+  seconds a frame.
+- A character made of several emoji -- a family, a skin tone -- reaches the
+  engine as several runs, each over the one before. They are one cluster.
+- A coordinate past what an `int` holds turned into the smallest there is, so an
+  axis drawn from one end of the world to the other was nowhere.
+- Pictures with something drawn over each were cut one at a time, moving all
+  those behind; and one unchanged was scaled for the terminal again at every
+  frame.
+- The optional widgets of a terminal too small for them were shown and hidden
+  again at every frame, which is an update and so another frame, for ever. They
+  are asked about when the terminal, the focus or a size has changed.
+- A drop-down in a style with lists below the field had half a row too much
+  room, and Qt 5 drew one more item there, on the border.

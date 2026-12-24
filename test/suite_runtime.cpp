@@ -771,6 +771,8 @@ int suite_runtime() {
 		});
 		run(3000);
 		CHECK(chosen, "a style a program sets twice is still there for it");
+		QApplication::setStyle(QStringLiteral("Fusion"));    // for what follows
+		QCoreApplication::processEvents();
 
 		// Shown before the run, which makes the window active to Qt.
 		struct Told : QObject {
@@ -784,7 +786,7 @@ int suite_runtime() {
 		QWidget other;
 		other.resize(GridMetrics::cells(40, 12));
 		bool at_once = false, forward = false;
-		int step = 0;
+		int step = 0, waited = 0;
 		win.show();
 		field[0]->setFocus();
 		QTimer steps;
@@ -819,6 +821,7 @@ int suite_runtime() {
 			case 2: bring_forward(&win); break;
 			case 3:
 				forward = current_window() == &win;
+				if (!forward && ++waited < 50) { --step; break; }
 				QCoreApplication::exit(5);
 				break;
 			default: break;
@@ -3268,6 +3271,26 @@ int suite_runtime() {
 		for (QLabel *l : std::as_const(optional))
 			if (!l->isVisible()) ++hidden;
 		const bool kept_required = keep->isVisible();
+		// Another frame of the same: showing them to ask again is an update,
+		// and so another frame, without end.
+		struct Shows : QObject {
+			int count = 0;
+			bool eventFilter(QObject *, QEvent *e) override {
+				count += e->type() == QEvent::Show || e->type() == QEvent::ShowToParent;
+				return false;
+			}
+		} shows;
+		for (QLabel *l : std::as_const(optional)) l->installEventFilter(&shows);
+		c.compose(small);
+		const int shown_again = shows.count;
+		// One that is needed no longer makes room for one that was hidden.
+		keep->hide();
+		QCoreApplication::processEvents();
+		c.compose(small);
+		int hidden_after = 0;
+		for (QLabel *l : std::as_const(optional)) hidden_after += !l->isVisible();
+		keep->show();
+		QCoreApplication::processEvents();
 
 		win.resize(GridMetrics::cells(20, 12));
 		QCoreApplication::processEvents();
@@ -3279,6 +3302,10 @@ int suite_runtime() {
 
 		CHECK(none_dropped, "a terminal with room drops no optional widget");
 		CHECK(hidden > 0, "and one without room drops them");
+		CHECK(shown_again == 0,
+		      "and leaves them so at the next frame, which is not another change");
+		CHECK(hidden_after < hidden,
+		      "until something else on the screen needs less room");
 		CHECK(kept_required, "but never a required one");
 		CHECK(restored == optional.size(), "and a terminal that grows back shows them again");
 		GridGuard::reset();
@@ -3454,11 +3481,12 @@ int suite_runtime() {
 	// PM_MenuVMargin makes the vertical frame up to a whole row. Asserted as
 	// the two things that were wrong: the popup is a whole number of rows, and
 	// nothing but frame is on its border rows.
-	{
+	for (const bool editable : {false, true}) {
 		QWidget win;
 		win.setAttribute(Qt::WA_DontShowOnScreen);
 		auto *v = new QVBoxLayout(&win);
 		auto *combo = new QComboBox;
+		combo->setEditable(editable);               // a list below, and cramped
 		combo->addItems({QStringLiteral("alpha"), QStringLiteral("beta")});
 		v->addWidget(combo);
 		win.show();

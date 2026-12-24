@@ -24,11 +24,9 @@ struct Cell {
 
 // section 5.7 cell-anchored placement: a pixel image riding the cell grid.
 struct CellImage {
-	// QPixmap::cacheKey() -> upload-once identity. Qt returns qint64 and
-	// this is unsigned because the value is an opaque handle rather than a
-	// number: it is compared and used as a map key, never ordered or
-	// arithmetic. The conversion is written out at every call site so it
-	// reads as intended rather than as a narrowing the compiler noticed.
+	// Upload-once identity: a picture painted has a hash of its pixels here,
+	// and one a program places itself may have its QPixmap::cacheKey(). An
+	// opaque handle, compared and used as a map key, never ordered.
 	quint64 key = 0;
 	QRect   cell_rect;       // anchor + span, in cells
 	QPixmap pixmap;
@@ -105,7 +103,7 @@ struct CellImage {
 	// unless nobody set one.
 	//
 	// 0 IS NOT A KEY AND MUST NOT BE USED AS ONE. The comment on `key` above
-	// says it is the pixmap's cacheKey, and the comment on `has_clip` below
+	// says it stands for the picture, and the comment on `has_clip` below
 	// says an application appending its own placement "writes the three
 	// fields it knows about" -- so a `key` of 0 is not an application saying
 	// "identity zero", it is an application that has not said. A real
@@ -132,7 +130,7 @@ struct CellImage {
 	}
 
 	// The pixmap is deliberately NOT compared, and this is not an omission:
-	// `key` is its cacheKey, so two placements have equal keys exactly when
+	// `key` stands for its pixels, so two placements have equal keys exactly when
 	// they carry the same pixels. Comparing the key IS comparing the image,
 	// at the cost of a quint64 rather than of a per-frame pixel walk.
 	// COMPARED THROUGH identity(), so that the sentence above is true of a

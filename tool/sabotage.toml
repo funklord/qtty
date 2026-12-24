@@ -2305,7 +2305,7 @@ file = "src/grid/grid_style.cpp"
 find = "\t\tif (n == QLatin1String(\"qt_calendar_prevmonth\"))\n\t\t\treturn rtl ? QStringLiteral(\"\u25B8\") : QStringLiteral(\"\u25C2\");"
 into = "\t\tif (false)\n\t\t\treturn QStringLiteral(\"\u25C2\");"
 count = 1
-check = "a calendar's month arrows say which way they go"
+check = "and in a calendar that runs from the right each points the way it"
 
 [[sabotage]]
 # Both arrows drawn the same way round, which is what a single glyph for
@@ -2494,7 +2494,7 @@ file = "src/grid/grid_style.cpp"
 find = "\treturn QRect(l, t, qMax(0, r - l), qMax(0, b - t));"
 into = "\treturn QRect(l + 1, t, qMax(0, r - l), qMax(0, b - t));"
 count = 1
-check = "every widget geometry landed on the grid (render)"
+check = "aligned at "
 
 [[sabotage]]
 # The shadow report blind to the application's own claims, so a window that
@@ -2694,7 +2694,7 @@ file = "src/render/cell_paint.cpp"
 find = "\tconst bool same_line = row == last_row_ && clip == last_clip_;"
 into = "\tconst bool same_line = row == last_row_;"
 count = 1
-check = "a widget drawn over another's text lands in its own columns"
+check = "text beside another widget's wide characters is not pushed along by them"
 
 [[sabotage]]
 # The line edit's panel painting no ground, so an item view's editor leaves
@@ -5461,7 +5461,7 @@ check = "a mark inside a row lands in that row"
 # something else.
 name = "a spanning shape takes the cell its top edge is in"
 file = "src/render/cell_paint.cpp"
-find = "\tconst int t = thin_y ? int(std::floor(m.center().y() / ch))\n\t                     : qRound(m.top() / ch);"
+find = "\tconst int t = thin_y ? int(std::floor(in_reach(m.center().y() / ch)))\n\t                     : qRound(in_reach(m.top() / ch));"
 into = "\tconst int t = int(std::floor(m.top() / ch));"
 count = 1
 check = "while a caret spanning a whole row still rounds"
@@ -5926,7 +5926,7 @@ check = "and a row the fallback answers for marks each disjoint part and neither
 [[sabotage]]
 name = "the coverage pass marks by overlap rather than covered pixels again"
 file = "src/render/cell_paint.cpp"
-find = "\t\t\t\tconst int first_px = int(std::ceil(lo - 0.5));\n\t\t\t\tconst int last_px = int(std::ceil(hi - 0.5)) - 1;"
+find = "\t\t\t\tconst int first_px = int(std::ceil(in_reach(lo - 0.5)));\n\t\t\t\tconst int last_px = int(std::ceil(in_reach(hi - 0.5))) - 1;"
 into = "\t\t\t\tconst int first_px = int(std::floor(lo / cw)) * cw;\n\t\t\t\tconst int last_px = (int(std::ceil(hi / cw)) - 1) * cw;"
 count = 1
 check = "a fill whose edge stops part way into a pixel never claims more cells than raster, at any fraction"
@@ -6542,7 +6542,7 @@ check = "a widget's own one-pixel bottom border is drawn in the widget's"
 # sibling is what notices.
 name = "a thin vertical extent rounds its edges"
 file = "src/render/cell_paint.cpp"
-find = "\tconst int l = thin_x ? int(std::floor(m.center().x() / cw))\n\t                     : qRound(m.left() / cw);"
+find = "\tconst int l = thin_x ? int(std::floor(in_reach(m.center().x() / cw)))\n\t                     : qRound(in_reach(m.left() / cw));"
 into = "\tconst int l = qRound(m.left() / cw);"
 count = 1
 check = "and no fill marks a cell raster leaves blank, which holds for the thin"
@@ -6554,7 +6554,7 @@ check = "and no fill marks a cell raster leaves blank, which holds for the thin"
 # correctly is -- and the description is drawn second.
 name = "a text run rounds its top edge to the nearest row"
 file = "src/render/cell_paint.cpp"
-find = "\tconst qreal body = fm.ascent() + fm.descent();\n\tint row = int(std::floor((q.y() - fm.ascent() + body / 2)\n\t                         / GridMetrics::ch()));"
+find = "\tconst qreal body = fm.ascent() + fm.descent();\n\tint row = int(std::floor(in_reach((q.y() - fm.ascent() + body / 2)\n\t                                  / GridMetrics::ch())));"
 into = "\tint row = qRound((q.y() - fm.ascent()) / GridMetrics::ch());"
 count = 1
 check = "a command link button shows its title as well as its description"
@@ -8902,7 +8902,7 @@ check = "and the cells differ from a capture with the focus already moved, so it
 [[sabotage]]
 name = "a pen's weight stops reaching the diagonal road again"
 file = "src/render/cell_paint.cpp"
-find = "\t\t\tif (pen_.widthF() > 1.0) cell.attrs |= Attr::Bold;\n\t\t\telse if"
+find = "\t\t\tif (pen_width() > 1.0) cell.attrs |= Attr::Bold;\n\t\t\telse if"
 into = "\t\t\tif (false) cell.attrs |= Attr::Bold;\n\t\t\telse if"
 count = 1
 check = "a pen wider than a pixel reaches the cells as weight, on a rule and a diagonal alike, and a hairline carries none"
@@ -11720,7 +11720,7 @@ check = "and a list's items are laid out in the width the view has"
 [[sabotage]]
 name = "a fill takes every row it reaches into"
 file = "src/render/cell_paint.cpp"
-find = "\t             thin_y ? 1 : qMax(1, qRound(m.bottom() / ch) - t));"
+find = "\t             thin_y ? 1 : qMax(1, qRound(in_reach(m.bottom() / ch)) - t));"
 into = "\t             thin_y ? 1 : qMax(1, int(std::ceil(m.bottom() / ch)) - t));"
 count = 1
 check = "a marked piece of a line is marked on its own row"
@@ -13076,3 +13076,100 @@ find = "\tconst bool pushed = g_kbd_wanted;"
 into = "\tconst bool pushed = false;"
 count = 1
 check = "a second run takes the keyboard's flags once and gives them back once"
+
+# WHAT THE PAINTER SAYS, of a picture and of a pen: 8.881.
+[[sabotage]]
+name = "a picture's key is its pixmap's"
+file = "src/render/cell_paint.cpp"
+find = "\t\tkey = pixels_key(pm);"
+into = "\t\tkey = quint64(pm.cacheKey());"
+count = 1
+check = "a picture a program makes anew at every frame is the picture it was"
+
+[[sabotage]]
+name = "an image's own key stands for its pixels"
+file = "src/render/cell_paint.cpp"
+find = "\tpicture(r, 0, QRect(), [&] {"
+into = "\tpicture(r, 1, QRect(), [&] {"
+count = 1
+check = "and one pixel of it changed makes it another"
+
+[[sabotage]]
+name = "a mirrored picture is upright"
+file = "src/render/cell_paint.cpp"
+find = "\t\tif (quarter || xf.m11() < 0 || xf.m22() < 0)"
+into = "\t\tif (quarter)"
+count = 1
+check = "a mirrored picture is mirrored"
+
+[[sabotage]]
+name = "a quarter turn is painted and not moved"
+file = "src/render/cell_paint.cpp"
+find = "\tif (xf.isAffine() && (straight || quarter)) {"
+into = "\tif (xf.isAffine() && straight) {"
+count = 1
+check = "one turned by a quarter has the same pixels, turned"
+
+[[sabotage]]
+name = "a leaning picture is upright"
+file = "src/render/cell_paint.cpp"
+find = "\t\tp.setTransform(xf * QTransform::fromTranslate(-at.left(), -at.top())\n\t\t               * QTransform::fromScale(k, k));\n\t\tp.drawPixmap(r, pm, QRectF(pm.rect()));"
+into = "\t\tp.drawPixmap(turned.rect(), pm);"
+count = 1
+check = "and one that leans leaves the corners around it bare"
+
+[[sabotage]]
+name = "a picture ignores the painter's opacity"
+file = "src/render/cell_paint.cpp"
+find = "\tif (opacity >= 1.0) return out;"
+into = "\tif (opacity >= 0.0) return out;"
+count = 1
+check = "a picture drawn at half opacity is half there, and at none is not"
+
+[[sabotage]]
+name = "each part of a joined emoji is a character"
+file = "src/render/cell_paint.cpp"
+find = "\treturn !at.isAtBoundary();"
+into = "\treturn false;"
+count = 1
+check = "a character of several emoji is one, with all its parts"
+
+[[sabotage]]
+name = "a pen's width ignores the scale"
+file = "src/render/cell_paint.cpp"
+find = "\tif (pen_.isCosmetic()) return pen_.widthF();\n"
+into = "\treturn pen_.widthF();\n"
+count = 1
+check = "a pen is as wide as the painter's scale makes it"
+
+[[sabotage]]
+name = "a wide pen is drawn beyond the window"
+file = "src/render/cell_paint.cpp"
+find = "\t                             2.0 * qMax(2 * buf.cols(), 4 * buf.rows())));"
+into = "\t                             2e9));"
+count = 1
+check = "and one far wider than the window covers it, at no cost"
+
+[[sabotage]]
+name = "a coordinate is cut to an int as it is"
+file = "src/render/cell_paint.cpp"
+find = "\treturn qBound(-1e8, cells, 1e8);"
+into = "\treturn cells;"
+count = 1
+check = "a line and a shape that go on for ever are drawn where they cross the"
+
+[[sabotage]]
+name = "the optional widgets are asked about at every frame"
+file = "src/runtime/compositor.cpp"
+find = "\tif (state.asked && *state.asked == what_it_rests_on()) return;"
+into = "\t;"
+count = 1
+check = "and leaves them so at the next frame, which is not another change"
+
+[[sabotage]]
+name = "what the optional widgets were hidden for is not asked"
+file = "src/runtime/compositor.cpp"
+find = "\tif (state.asked && *state.asked == what_it_rests_on()) return;"
+into = "\tif (state.asked && state.asked->term == term) return;"
+count = 1
+check = "until something else on the screen needs less room"

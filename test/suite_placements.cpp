@@ -50,7 +50,8 @@ int suite_placements() {
 	Qtty::render_once(w, buf, &pl);
 	CHECK(pl.size() == 1, "one drawPixmap -> one placement");
 	CHECK(!pl.isEmpty() && pl[0].cell_rect == QRect(3, 2, 10, 4), "placement at drawn cell rect");
-	CHECK(!pl.isEmpty() && pl[0].key == quint64(sticker.cacheKey()), "identity is pixmap cacheKey");
+	CHECK(!pl.isEmpty() && pl[0].key && pl[0].identity() == pl[0].key,
+	      "a placement of a picture has an identity of its own");
 	CHECK(buf.images.size() == 1, "placements travel with the frame buffer");
 
 	quint64 key_before = pl.isEmpty() ? 0 : pl[0].key;

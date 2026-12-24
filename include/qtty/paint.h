@@ -2,6 +2,7 @@
 // Advanced API: applications normally never touch this; tests, tools, and
 // custom ICellPainted widgets do.
 #pragma once
+#include <functional>
 #include <QWidget>
 #include <QPainter>
 #include <QPaintDevice>
@@ -14,6 +15,7 @@
 #include <QFont>
 #include <QTransform>
 #include <QPolygonF>
+#include <functional>
 #include <optional>
 #include "cell.h"
 
@@ -198,6 +200,8 @@ public:
 	void drawPoints(const QPoint *, int) override;
 	void drawPath(const QPainterPath &) override;
 	void drawPixmap(const QRectF &, const QPixmap &, const QRectF &) override;
+	void drawImage(const QRectF &, const QImage &, const QRectF &,
+	               Qt::ImageConversionFlags) override;
 	void drawPolygon(const QPointF *, int, PolygonDrawMode) override;
 	// Overridden because QPaintEngine's own implementation calls
 	// drawPixmap() once per TILE, and a partial tile at the far edge is a
@@ -315,6 +319,11 @@ private:
 	QPoint dash_cell_{-1, -1};
 	bool dash_on_ = true;
 	QVarLengthArray<int, 6> dash_pattern_;
+	// Both of the above. `source` names what `part` was cut from, 0 where
+	// nothing does; `pixels` makes the part, where it is not kept.
+	void picture(const QRectF &r, qint64 source, const QRect &part,
+	             const std::function<QPixmap()> &pixels);
+	double pen_width() const;                   // in the device's pixels
 	void fill_polygon(const QPolygonF &device_px, bool winding,
 	                  const std::optional<QRect> &clip);
 
@@ -362,6 +371,7 @@ private:
 		Color color;
 		int   alpha = 255;
 		Attrs attrs;
+		int   at = 0;                           // the column asked for
 		int   col = 0, cells = 0;               // as written, clip applied
 		int   under_at = 0;
 		QVector<Cell> under;

@@ -2219,6 +2219,15 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 				const quint32 id = wire_id_for(ek, &minted);
 				live_uploads.append(ek);
 				if (caps_.kitty_frames) {
+					// The same picture as last time is kept as it was made
+					// then: scaling a page of thumbnails at every frame cost
+					// more than drawing it.
+					if (sent.isNull())
+						for (const KittySlot &s : std::as_const(kitty_slots_))
+							if (s.key == ek && !s.stored.isNull()) {
+								sent = s.stored;
+								break;
+							}
 					if (sent.isNull())
 						sent = for_kitty(img, ci.drawn_px())
 						           .convertToFormat(QImage::Format_RGBA8888);

@@ -6386,10 +6386,11 @@ int suite_backend() {
 					const QByteArray quiet = take();
 
 					::raise(SIGCONT);                   // the terminal is new
+					// Where the turns are slow the frame is drawn in them.
 					for (int i = 0; i < 50; ++i) QCoreApplication::processEvents();
-					take();
+					QByteArray again = take();
 					sched.render_now();
-					const QByteArray again = take();
+					again += take();
 
 					// A frame that DOES change must put the cursor back, and
 					// this is the control the idle assertion needs rather
@@ -7487,7 +7488,9 @@ int suite_backend() {
 			(void)said;
 			QElapsedTimer since;
 			since.start();
-			while (since.elapsed() < 700) {
+			const int long_enough =
+			    qEnvironmentVariableIsEmpty("QTTY_UNDER_VALGRIND") ? 700 : 7000;
+			while (since.elapsed() < long_enough) {
 				QCoreApplication::processEvents();
 				usleep(1000);
 			}

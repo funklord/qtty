@@ -13,6 +13,9 @@
 #include <limits>
 #include <QVarLengthArray>
 #include "content_hash.h"
+#include "../standard_icons.h"
+#include <QCache>
+#include <QTextBoundaryFinder>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QSet>
@@ -1285,10 +1288,8 @@ void CellPaintDevice::settle_placements() {
 	marks_.clear();
 	settle_inks(buf_);
 	const QString blank = QStringLiteral(" ");
-	// From the last, so that a picture cut into several moves only those
-	// already seen to.
-	for (int n = under_.size() - 1; n >= 0; --n) {
-		const Under &u = under_.at(n);
+	QHash<int, QVector<CellImage>> cut;
+	for (const Under &u : std::as_const(under_)) {
 		QVector<QRect> over;
 		int i = 0;
 		for (int y = u.cells.top(); y <= u.cells.bottom(); ++y) {
@@ -1323,12 +1324,22 @@ void CellPaintDevice::settle_placements() {
 			for (const QRect &r : std::as_const(over)) all |= r;
 			over = {all};
 		}
-		int last = u.index + 1;
-		for (const QRect &r : std::as_const(over)) {
-			const int before = placements.size();
-			cut_placements(placements, u.index, last, r);
-			last += placements.size() - before;
+		if (over.isEmpty()) continue;
+		QVector<CellImage> pieces{placements.at(u.index)};
+		for (const QRect &r : std::as_const(over))
+			cut_placements(pieces, 0, int(pieces.size()), r);
+		cut.insert(u.index, pieces);
+	}
+	// All at once: a page of thumbnails with names on them moved every one
+	// behind each that was cut.
+	if (!cut.isEmpty()) {
+		QVector<CellImage> kept;
+		for (int i = 0; i < placements.size(); ++i) {
+			const auto pieces = cut.constFind(i);
+			if (pieces == cut.constEnd()) kept.append(placements.at(i));
+			else kept += *pieces;
 		}
+		placements = kept;
 	}
 	under_.clear();
 }
@@ -1447,6 +1458,12 @@ void CellPaintEngine::updateState(const QPaintEngineState &s) {
 	if (s.state() & DirtyCompositionMode) comp_ = s.compositionMode();
 }
 
+// A coordinate past what an int holds came out as the smallest there is: an
+// axis drawn "for ever" both ways, or a curve with a pole in it, was nowhere.
+static double in_reach(double cells) {
+	return qBound(-1e8, cells, 1e8);
+}
+
 // The clip in cells, or an invalid rect when there is none.
 //
 // design.md section 5.4 declares updateState() as carrying
@@ -1486,9 +1503,10 @@ std::optional<QRect> CellPaintEngine::clip_cells(bool painters, bool nearest) co
 		const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
 		const QRectF m = device_px.translated(dev_->origin);
 		if (nearest) {
-			const int x = qRound(m.left() / cw), y = qRound(m.top() / ch);
-			return QRect(x, y, qRound(m.right() / cw) - x,
-			             qRound(m.bottom() / ch) - y);
+			const int x = qRound(in_reach(m.left() / cw));
+			const int y = qRound(in_reach(m.top() / ch));
+			return QRect(x, y, qRound(in_reach(m.right() / cw)) - x,
+			             qRound(in_reach(m.bottom() / ch)) - y);
 		}
 		// No "+ 1". A QRectF's right() is EXCLUSIVE -- x + width, not
 		// x + width - 1 -- so ceil(right / cw) is already one past the last
@@ -1508,9 +1526,10 @@ std::optional<QRect> CellPaintEngine::clip_cells(bool painters, bool nearest) co
 		// ceil() of a fraction rounds up. The eight-pixel clip against a
 		// nineteen-pixel cell that this comment was written for gives
 		// ceil(8 / 19) - 0 = 1 row, not none.
-		const int l = int(std::floor(m.left() / cw)), t = int(std::floor(m.top() / ch));
-		return QRect(l, t, int(std::ceil(m.right() / cw)) - l,
-		             int(std::ceil(m.bottom() / ch)) - t);
+		const int l = int(std::floor(in_reach(m.left() / cw)));
+		const int t = int(std::floor(in_reach(m.top() / ch)));
+		return QRect(l, t, int(std::ceil(in_reach(m.right() / cw))) - l,
+		             int(std::ceil(in_reach(m.bottom() / ch))) - t);
 	};
 
 	std::optional<QRect> clip;
@@ -1601,13 +1620,23 @@ QRect CellPaintEngine::to_cells(const QRectF &r) const {
 	// found in the row below its widget, and its comment names this
 	// symptom. The line path was right and the fill path was not.
 	const bool thin_x = m.width() < cw, thin_y = m.height() < ch;
-	const int l = thin_x ? int(std::floor(m.center().x() / cw))
-	                     : qRound(m.left() / cw);
-	const int t = thin_y ? int(std::floor(m.center().y() / ch))
-	                     : qRound(m.top() / ch);
+	const int l = thin_x ? int(std::floor(in_reach(m.center().x() / cw)))
+	                     : qRound(in_reach(m.left() / cw));
+	const int t = thin_y ? int(std::floor(in_reach(m.center().y() / ch)))
+	                     : qRound(in_reach(m.top() / ch));
 	return QRect(l, t,
-	             thin_x ? 1 : qMax(1, qRound(m.right() / cw) - l),
-	             thin_y ? 1 : qMax(1, qRound(m.bottom() / ch) - t));
+	             thin_x ? 1 : qMax(1, qRound(in_reach(m.right() / cw)) - l),
+	             thin_y ? 1 : qMax(1, qRound(in_reach(m.bottom() / ch)) - t));
+}
+
+// Whether the text of two runs meets inside a character. ASCII never does, and
+// nearly everything drawn is that.
+static bool one_cluster(const QString &before, const QString &after) {
+	if (before.isEmpty() || after.isEmpty() || after.at(0).unicode() < 0x300)
+		return false;
+	QTextBoundaryFinder at(QTextBoundaryFinder::Grapheme, before + after);
+	at.setPosition(before.size());
+	return !at.isAtBoundary();
 }
 
 // Text colour policy (section 6). The application palette is consulted for one
@@ -1632,7 +1661,7 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 	if (segment_sink_) return;
 	QPointF q = xf_.map(p) + QPointF(dev_->origin);
 	QFontMetricsF fm(ti.font());
-	int col = qRound(q.x() / GridMetrics::cw());
+	int col = qRound(in_reach(q.x() / GridMetrics::cw()));
 	// THE ROW HOLDING MOST OF THE RUN, which is not the row its top edge is
 	// nearest. A run of this font is 16 px on a 19 px cell -- thinner than
 	// one cell, so it is placed by its centre, the same rule to_cells()
@@ -1650,8 +1679,8 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 	// grouping rule below was the plausible culprit and reported
 	// `grouped=0` for both.
 	const qreal body = fm.ascent() + fm.descent();
-	int row = int(std::floor((q.y() - fm.ascent() + body / 2)
-	                         / GridMetrics::ch()));
+	int row = int(std::floor(in_reach((q.y() - fm.ascent() + body / 2)
+	                                  / GridMetrics::ch())));
 	std::optional<QRect> clip = clip_cells();
 	// IN A PLOT A LABEL IS NOT CUT BY ITS OWN CLIP. A plot sets one hugging
 	// each label in pixels, and a label is narrower in pixels than in cells
@@ -1807,6 +1836,23 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 	// after its end, where they wrote over whatever stood there (8.800).
 	if (same_line && !over_itself && q.x() > last_x_ && col < last_end_col_)
 		col = last_end_col_;
+	// A CHARACTER IN SEVERAL RUNS IS ONE: Qt starts another where the font
+	// changes, inside a family of emoji joined by ZWJ and before a skin tone.
+	// Each part was laid over the one before, and only the last was seen.
+	if (same_line && !over_itself && !line_.isEmpty() && !line_.last().rtl
+	    && !(ti.renderFlags() & QTextItem::RightToLeft)
+	    && std::fabs(q.x() - line_.last().end) < GridMetrics::cw() / 2.0
+	    && one_cluster(line_.last().text, text)) {
+		TextRun &had = line_.last();
+		for (int k = 0; k < had.under.size(); ++k)
+			dev_->buffer().at(had.under_at + k, row) = had.under.at(k);
+		had.text += text;
+		had.end = run_end;
+		place_run(had, had.at, row, clip);
+		last_end_col_ = had.col + had.cells;
+		last_x_ = had.x;
+		return;
+	}
 	// Pulled back where the widget's edge would cut what its own clip let
 	// through, as lay_line() pulls back a line.
 	if (own_clip) {
@@ -1836,6 +1882,7 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 	const TextStyle ts = text_style_for(ink.rgba());
 	TextRun run;
 	run.x = q.x();
+	run.at = col;
 	run.end = run_end;
 	run.rtl = ti.renderFlags() & QTextItem::RightToLeft;
 	run.text = text;
@@ -2142,19 +2189,91 @@ void CellPaintEngine::drawPath(const QPainterPath &path) {
 	end_edge(e);
 }
 
+// WHAT A PICTURE'S PIXELS SAY and not whose they are. Its key decides whether
+// a frame differs from the last and whether the terminal has the picture, and a
+// QPixmap's own changes with every copy: a part cut out of a sheet, a QImage, a
+// pixmap scaled in paintEvent() were each a new picture at every frame, so a
+// program standing still sent them for ever.
+static quint64 pixels_key(const QPixmap &pm) {
+	QImage img = pm.toImage();
+	if (img.depth() != 32)                     // others pad their rows
+		img = img.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+	const quint64 of = content_hash(img.constBits(), size_t(img.sizeInBytes()))
+	                 ^ (quint64(img.width()) << 32);
+	return of ? of : 1;                        // 0 is no key
+}
+
+// As the transform and the opacity have it, `r` being where it is drawn, in
+// pixels that fill the upright rectangle the turned one fits in.
+static QPixmap as_painted(const QPixmap &pm, const QRectF &r, const QTransform &xf,
+                          qreal opacity) {
+	QPixmap out = pm;
+	const double most = std::max({std::fabs(xf.m11()), std::fabs(xf.m12()),
+	                              std::fabs(xf.m21()), std::fabs(xf.m22())});
+	const auto none = [&](double v) { return std::fabs(v) < 1e-9 * most; };
+	const auto sign = [&](double v) { return none(v) ? 0.0 : v < 0 ? -1.0 : 1.0; };
+	const bool straight = none(xf.m12()) && none(xf.m21());
+	const bool quarter = none(xf.m11()) && none(xf.m22());
+	if (xf.isAffine() && (straight || quarter)) {
+		// Mirrored or a quarter turned: the same pixels in other places.
+		if (quarter || xf.m11() < 0 || xf.m22() < 0)
+			out = pm.transformed(QTransform(sign(xf.m11()), sign(xf.m12()),
+			                                sign(xf.m21()), sign(xf.m22()), 0, 0));
+	} else {
+		const QRectF at = xf.mapRect(r);
+		// At the picture's own resolution where that is the finer, twice the
+		// grid's at most.
+		const double side = QLineF(xf.map(r.topLeft()), xf.map(r.topRight())).length();
+		const double k = qMin(qBound(1.0, pm.width() / qMax(side, 1.0), 2.0),
+		                      2048.0 / qMax(1.0, qMax(at.width(), at.height())));
+		QImage turned(QSize(qMax(1, qRound(at.width() * k)),
+		                    qMax(1, qRound(at.height() * k))),
+		              QImage::Format_ARGB32_Premultiplied);
+		turned.fill(Qt::transparent);
+		QPainter p(&turned);
+		p.setRenderHint(QPainter::SmoothPixmapTransform);
+		p.setTransform(xf * QTransform::fromTranslate(-at.left(), -at.top())
+		               * QTransform::fromScale(k, k));
+		p.drawPixmap(r, pm, QRectF(pm.rect()));
+		p.end();
+		out = QPixmap::fromImage(turned);
+	}
+	if (opacity >= 1.0) return out;
+	QImage faded(out.size(), QImage::Format_ARGB32_Premultiplied);
+	faded.fill(Qt::transparent);
+	QPainter p(&faded);
+	p.setOpacity(opacity);
+	p.drawPixmap(faded.rect(), out, out.rect());
+	p.end();
+	return QPixmap::fromImage(faded);
+}
+
 void CellPaintEngine::drawPixmap(const QRectF &r, const QPixmap &whole,
                                  const QRectF &sr) {
-	// The SOURCE rectangle, which this accepted and ignored. Qt passes the
-	// whole pixmap for the two-argument forms, so nothing in this tree ever
-	// exercised it -- measured, every drawPixmap the suite produces arrives
-	// with `source 0,0 WxH` for a WxH pixmap. The gap belongs to an
-	// application drawing one sprite out of an atlas: it got the ATLAS
-	// placed, at the right size and silently, which is a wrong picture
-	// rather than a missing one.
-	const QRect src = sr.toRect();
-	const QPixmap pm = (src.isValid() && src != whole.rect() && !whole.isNull())
-	                 ? whole.copy(src)
-	                 : whole;
+	if (segment_sink_) return;
+	// The SOURCE rectangle: an application drawing one sprite out of an atlas
+	// gets that sprite. Qt passes the whole pixmap for the forms without one.
+	QRect part = sr.toRect();
+	if (!part.isValid() || part == whole.rect()) part = QRect();
+	picture(r, whole.cacheKey(), part, [&] {
+		return part.isNull() || whole.isNull() ? whole : whole.copy(part);
+	});
+}
+
+// Qt's own answer makes a pixmap of the image and draws that. The image's key
+// is not asked: one laid over memory of the program's changes without it.
+void CellPaintEngine::drawImage(const QRectF &r, const QImage &image,
+                                const QRectF &sr, Qt::ImageConversionFlags flags) {
+	if (segment_sink_) return;
+	const QRect part = sr.toRect();
+	picture(r, 0, QRect(), [&] {
+		return QPixmap::fromImage(part.isValid() && part != image.rect()
+		                              ? image.copy(part) : image, flags);
+	});
+}
+
+void CellPaintEngine::picture(const QRectF &r, qint64 source, const QRect &part,
+                              const std::function<QPixmap()> &pixels) {
 	QRect c = to_cells(r);
 	if (!c.isValid()) return;
 	// Wholly outside the clip is nothing to draw. A partly-clipped placement
@@ -2170,6 +2289,56 @@ void CellPaintEngine::drawPixmap(const QRectF &r, const QPixmap &whole,
 	if (const auto near = clip_cells(true, true); near && near->intersects(c))
 		clip = near;
 	const bool clipped = clip && !clip->contains(c);
+	const qreal opacity = qBound(qreal(0), opacity_, qreal(1));
+	if (opacity * 255 < 0.5) return;
+	const bool changed = opacity < 1 || xf_.type() > QTransform::TxScale
+	                     || xf_.m11() < 0 || xf_.m22() < 0;
+	// Kept from frame to frame, since every frame draws it again: the key, and
+	// the pixels where making them was work. Only a hurry: what is not there
+	// is made again and is the same.
+	struct Made { QPixmap pixels; quint64 key; };
+	static thread_local QCache<QByteArray, Made> made(64 * 1024);     // KiB
+	static thread_local bool registered = false;
+	if (!registered) {
+		registered = true;
+		qAddPostRoutine([] { made.clear(); });
+	}
+	QByteArray from;
+	if (source && xf_.isAffine()) {
+		const qint64 of[] = {source, part.x(), part.y(), part.width(), part.height()};
+		from.append(reinterpret_cast<const char *>(of), sizeof of);
+		if (changed) {
+			const double as[] = {xf_.m11(), xf_.m12(), xf_.m21(), xf_.m22(),
+			                     r.width(), r.height(), opacity};
+			from.append(reinterpret_cast<const char *>(as), sizeof as);
+		}
+	}
+	QPixmap pm;
+	quint64 key = 0;
+	// One of the style's own icons goes by the name it was noted under, which
+	// is what a terminal without pictures shows a glyph for.
+	if (source && !changed && part.isNull() && standard_icon_of(quint64(source)) >= 0) {
+		pm = pixels();
+		key = quint64(source);
+	} else if (const Made *had = from.isEmpty() ? nullptr : made.object(from)) {
+		pm = had->pixels.isNull() ? pixels() : had->pixels;
+		key = had->key;
+	} else {
+		pm = pixels();
+		if (pm.isNull()) return;
+		const bool worked = changed || !part.isNull();
+		if (changed) {
+			qCDebug(lc_render_trace, "a picture at cells %d,%d %dx%d is made for"
+			        " its painter's transform and an opacity of %.2f", c.x(), c.y(),
+			        c.width(), c.height(), opacity);
+			pm = as_painted(pm, r, xf_, opacity);
+		}
+		key = pixels_key(pm);
+		if (!from.isEmpty())
+			made.insert(from, new Made{worked ? pm : QPixmap(), key},
+			            worked ? 1 + pm.width() * pm.height() / 256 : 1);
+	}
+	if (pm.isNull()) return;
 	// EVERY image is a placement, whatever its size. This gated on "two cells
 	// or more in each direction" and substituted a glyph for anything smaller
 	// -- section 8.6's "a picture is here" -- and the threshold was a guess at
@@ -2223,7 +2392,7 @@ void CellPaintEngine::drawPixmap(const QRectF &r, const QPixmap &whole,
 	    && stamp_dots(at, pm.toImage(), clip))
 		return;
 	CellImage tiled;                            // field by field: see 8.588
-	tiled.key = quint64(pm.cacheKey());
+	tiled.key = key;
 	tiled.cell_rect = c;
 	tiled.pixmap = pm;
 	tiled.drawn = xf_.mapRect(r).size().toSize().expandedTo(QSize(1, 1));
@@ -2272,6 +2441,7 @@ bool CellPaintEngine::stamp_dots(const QRectF &at, const QImage &image,
 	const double mid = at.top() + top * sy + tall / 2;
 	const QPen had = pen_;
 	pen_ = QPen(QColor(ink), qMax(1.0, tall));
+	pen_.setCosmetic(true);                 // these are the device's pixels
 	dash_begin(0);
 	stroke_dots(QPointF(at.left() + left * sx, mid),
 	            QPointF(at.left() + left * sx + wide, mid), clip);
@@ -2785,10 +2955,10 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 			const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
 			const bool along = m.width() > m.height();
 			const QColor pen = brush_colour(brush_);
-			QRect cells(QPoint(int(std::floor(m.left() / cw)),
-			                   int(std::floor(m.top() / ch))),
-			            QPoint(int(std::ceil(m.right() / cw)) - 1,
-			                   int(std::ceil(m.bottom() / ch)) - 1));
+			QRect cells(QPoint(int(std::floor(in_reach(m.left() / cw))),
+			                   int(std::floor(in_reach(m.top() / ch)))),
+			            QPoint(int(std::ceil(in_reach(m.right() / cw))) - 1,
+			                   int(std::ceil(in_reach(m.bottom() / ch))) - 1));
 			if (along) cells.setBottom(cells.top());
 			else       cells.setRight(cells.left());
 			if (clip) cells &= *clip;
@@ -3529,7 +3699,8 @@ static bool grid_of_short_rows(const QPainter *p, double y) {
 // can be in, and a short rule on a blank row is a thing this draws on
 // purpose.
 static QPair<int, int> covered(double lo, double hi, int size) {
-	int first = int(std::floor(lo / size)), last = int(std::floor(hi / size));
+	int first = int(std::floor(in_reach(lo / size)));
+	int last = int(std::floor(in_reach(hi / size)));
 	if (first < last && (first + 1) * double(size) - lo < size / 2.0) ++first;
 	if (last > first && hi - last * double(size) < size / 2.0) --last;
 	return QPair<int, int>(first, last);
@@ -3663,7 +3834,9 @@ void CellPaintEngine::line(const QLineF &l) {
 	// 40-column buffer. CellBuffer::at() returns a scratch cell out of range,
 	// so it wrote nowhere rather than corrupting anything; it was invisible
 	// for that reason rather than harmless by design.
-	const auto cell_of = [](double px, int size) { return int(std::floor(px / size)); };
+	const auto cell_of = [](double px, int size) {
+		return int(std::floor(in_reach(px / size)));
+	};
 
 	// A rule goes where a rule fits, and nowhere else.
 	//
@@ -3758,6 +3931,8 @@ void CellPaintEngine::line(const QLineF &l) {
 	if (qAbs(m.dy()) < ch / 2.0 && one_row) {
 		const int y = cell_of(m.y1(), ch);
 		auto span = covered(qMin(m.x1(), m.x2()), qMax(m.x1(), m.x2()), cw);
+		span.first = qMax(span.first, -1);     // its ends stay out of sight
+		span.second = qMin(span.second, b.cols());
 		if (clip) {
 			if (y < clip->top() || y > clip->bottom()) return;
 			span.first = qMax(span.first, clip->left());
@@ -3788,11 +3963,13 @@ void CellPaintEngine::line(const QLineF &l) {
 			// must, or weight would appear on a diagonal and not on a rule
 			// -- which is the angle-dependence that ruled out the heavy
 			// box-drawing family in the first place.
-			if (pen_.widthF() > 1.0) b.at(x, y).attrs |= Attr::Bold;
+			if (pen_width() > 1.0) b.at(x, y).attrs |= Attr::Bold;
 		}
 	} else if (qAbs(m.dx()) < cw / 2.0 && one_col) {
 		const int x = cell_of(m.x1(), cw);
 		auto span = covered(qMin(m.y1(), m.y2()), qMax(m.y1(), m.y2()), ch);
+		span.first = qMax(span.first, -1);
+		span.second = qMin(span.second, b.rows());
 		if (clip) {
 			if (x < clip->left() || x > clip->right()) return;
 			span.first = qMax(span.first, clip->top());
@@ -3808,7 +3985,7 @@ void CellPaintEngine::line(const QLineF &l) {
 			              y == span.second, false)) continue;
 			b.at(x, y).fg = readable(ink_over(ink, pi.alpha(), b.at(x, y).bg),
 			                         b.at(x, y).bg);
-			if (pen_.widthF() > 1.0) b.at(x, y).attrs |= Attr::Bold;
+			if (pen_width() > 1.0) b.at(x, y).attrs |= Attr::Bold;
 		}
 	} else {
 		// Everything that is neither a row nor a column, which until this
@@ -4088,6 +4265,14 @@ static QString segment_glyph(double across, double down, double dx, double dy,
 	return (dx >= 0) == (dy >= 0) ? QStringLiteral("╲") : QStringLiteral("╱");
 }
 
+// In the device's pixels. A plot of metres scaled to the window has a pen a
+// hundredth wide, and a drawing of millimetres shrunk to it has one of twenty:
+// taken as they stand, the second was a slab.
+double CellPaintEngine::pen_width() const {
+	if (pen_.isCosmetic()) return pen_.widthF();
+	return pen_.widthF() * std::sqrt(std::fabs(xf_.determinant()));
+}
+
 // A stroke at the resolution braille has, two dots across a cell and four
 // down. Its cells are shared: two curves that cross leave both their dots,
 // in the colour of the later. It passes OVER a rule drawn before it, as it
@@ -4119,7 +4304,10 @@ void CellPaintEngine::stroke_dots(const QPointF &a, const QPointF &b,
 		if (run[i].share > run[best].share) best = i;
 	}
 	// A pen wider than a dot is as many dots, on the axis it crosses.
-	const int thick = qMax(1, qRound(pen_.widthF() / dw));
+	// No more of them than there are to draw: a pen that zooming made a
+	// million wide took seconds a frame.
+	const int thick = int(qBound(1.0, std::round(pen_width() / dw),
+	                             2.0 * qMax(2 * buf.cols(), 4 * buf.rows())));
 	const bool flat = std::fabs(b.x() - a.x()) >= std::fabs(b.y() - a.y());
 	for (int i = 0; i < run.size(); ++i) {
 		if (kept > 0 ? run[i].share < 0.5 : i != best) continue;
@@ -4153,7 +4341,7 @@ void CellPaintEngine::stroke_dots(const QPointF &a, const QPointF &b,
 			const char16_t had = dots ? cell.ch.at(0).unicode() : char16_t(0x2800);
 			cell.ch = QChar(char16_t(had | bit[py % 4][px % 2]));
 			cell.fg = ink_over(ink, pen.alpha(), cell.bg);
-			if (pen_.widthF() > 1.0) cell.attrs |= Attr::Bold;
+			if (pen_width() > 1.0) cell.attrs |= Attr::Bold;
 			else if (!dots) cell.attrs &= ~Attrs(Attr::Bold);
 		}
 	}
@@ -4289,7 +4477,7 @@ void CellPaintEngine::stroke_segment(const QPointF &a, const QPointF &b,
 		//
 		// Above one pixel, because Qt spells a hairline as 0 and as 1 and
 		// both are the ordinary case.
-		if (pen_.widthF() > 1.0) cell.attrs |= Attr::Bold;
+		if (pen_width() > 1.0) cell.attrs |= Attr::Bold;
 	}
 }
 
@@ -4366,11 +4554,11 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 	if (!std::isfinite(box_px.left()) || !std::isfinite(box_px.top())
 	 || !std::isfinite(box_px.right()) || !std::isfinite(box_px.bottom())) return;
 
-	QRect cells(int(std::floor(box_px.left() / cw)),
-	            int(std::floor(box_px.top() / ch)),
+	QRect cells(int(std::floor(in_reach(box_px.left() / cw))),
+	            int(std::floor(in_reach(box_px.top() / ch))),
 	            0, 0);
-	cells.setRight(int(std::floor(box_px.right() / cw)));
-	cells.setBottom(int(std::floor(box_px.bottom() / ch)));
+	cells.setRight(int(std::floor(in_reach(box_px.right() / cw))));
+	cells.setBottom(int(std::floor(in_reach(box_px.bottom() / ch))));
 	QRect bounded = cells & QRect(0, 0, buf.cols(), buf.rows());
 	if (clip) bounded &= *clip;
 	if (bounded.isEmpty()) return;
@@ -4594,8 +4782,8 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 				// pixels are in. That is the same question raster asks, one
 				// step coarser, and it cannot claim a cell whose every
 				// pixel centre is outside the shape.
-				const int first_px = int(std::ceil(lo - 0.5));
-				const int last_px = int(std::ceil(hi - 0.5)) - 1;
+				const int first_px = int(std::ceil(in_reach(lo - 0.5)));
+				const int last_px = int(std::ceil(in_reach(hi - 0.5))) - 1;
 				if (last_px < first_px) continue;
 				if (washing || quarters) {
 					count(qMax(first_px, 0), last_px, s - top > (ch + 1) / 2);
@@ -4666,8 +4854,8 @@ void CellPaintEngine::fill_polygon(const QPolygonF &pts, bool winding,
 			const double lo = crossings[order[i]], hi = crossings[order[i + 1]];
 			// A cell is in the span when its CENTRE is, which is the same
 			// question the row sample above asks, asked along the other axis.
-			int first = int(std::ceil(lo / cw - 0.5));
-			int last = int(std::floor(hi / cw - 0.5));
+			int first = int(std::ceil(in_reach(lo / cw - 0.5)));
+			int last = int(std::floor(in_reach(hi / cw - 0.5)));
 			// THE SUB-CELL SPAN RESCUE WAS HERE AND IS GONE, SUBSUMED --
 			// the same removal 8.384's row-band pass got, for the same
 			// reason, and it was the remaining half of that pair.
