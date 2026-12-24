@@ -10469,14 +10469,8 @@ into = "\telse if (false) d = 0;"
 count = 1
 check = "a translucent shape over the terminal's own ground is mixed with the background the terminal reported"
 
-# A transparent shape drawn, as the rectangle's entry above. 8.800.
-[[sabotage]]
-name = "a transparent shape paints its RGB bytes"
-file = "src/render/cell_paint.cpp"
-find = "\tif (alpha <= 0) return;                     // a shape Qt draws nothing of"
-into = "\t;"
-count = 1
-check = "nor has an area with no colour at all"
+# No entry for fill_polygon()'s early return at an alpha of nothing: it saves
+# work, and a cell's own share of nothing is refused below it all the same.
 
 # A bar a quarter of a row thick takes the label in that row. 8.800.
 [[sabotage]]
