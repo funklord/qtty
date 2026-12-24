@@ -356,12 +356,21 @@ inline bool decoration_beside(QStyleOptionViewItem::Position at) {
 // of 20 as it should. A style that XORed the direction in here would double
 // mirror any caller that set both, and the scroll bar's own XOR is NOT a
 // precedent: QScrollBar leaves direction alone and needs it.
+//
+// To the NEAREST cell and from the end the control counts from, as
+// QStyle::sliderPositionFromValue() has it, which undoes what a click did.
+// Cut down and then mirrored, the handle of every vertical slider's lower
+// half stood a cell below the one pressed. In 64 bits: a position in a film
+// or a large file times the length is past 32.
 inline int slider_cell(const QStyleOptionSlider *sl, int len) {
-	const int span = sl->maximum - sl->minimum;
-	int pos = span > 0
-	    ? (len - 1) * (sl->sliderPosition - sl->minimum) / span : 0;
-	if (sl->upsideDown) pos = len - 1 - pos;
-	return qBound(0, pos, len - 1);
+	const qint64 span = qint64(sl->maximum) - sl->minimum;
+	const qint64 off = sl->upsideDown
+	    ? qint64(sl->maximum) - sl->sliderPosition
+	    : qint64(sl->sliderPosition) - sl->minimum;
+	const qint64 pos = span > 0
+	    ? (2 * off * (len - 1) + span) / (2 * span)
+	    : sl->upsideDown ? len - 1 : 0;
+	return int(qBound(qint64(0), pos, qint64(len - 1)));
 }
 
 // An element's position, measured from the LEADING edge rather than the left

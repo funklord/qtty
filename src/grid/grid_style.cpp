@@ -43,7 +43,14 @@
 #include <QIconEngine>
 #include <QAbstractItemView>
 #include <QItemDelegate>
+#include <QComboBox>
 #include <QCommandLinkButton>
+#include <QDial>
+#include <QMouseEvent>
+#include <QProgressBar>
+#include <QStylePainter>
+#include <QTextBoundaryFinder>
+#include <QSpinBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMdiSubWindow>
@@ -69,6 +76,7 @@
 #include <QDockWidget>
 #include <QTableView>
 #include <utility>
+#include <QTreeView>
 
 // A font, a cell or a geometry the grid refused.
 namespace {
@@ -2584,7 +2592,9 @@ QRect GridStyle::sub_control_rect(ComplexControl cc,
 			}
 			if (len >= 2) {
 				const int track = len - 2;
-				const int span = sb->maximum - sb->minimum;
+				// In 64 bits: a track times the position in a long file or
+				// a picture of many rows is past 32.
+				const qint64 span = qint64(sb->maximum) - sb->minimum;
 				// A BAR WITH NOTHING TO SCROLL FILLS ITS TRACK, which is
 				// Qt's answer and was not this one's. Measured on Fusion
 				// with the option QScrollBar itself fills: at range 4..4 it
@@ -2606,10 +2616,11 @@ QRect GridStyle::sub_control_rect(ComplexControl cc,
 				// paragraph above is about.
 				int thumb_len = track, thumb_pos = 0;
 				if (span > 0 && track > 0) {
-					thumb_len = qBound(1, track * sb->pageStep
-					                     / qMax(1, span + sb->pageStep), track);
-					thumb_pos = (track - thumb_len)
-					          * (sb->sliderPosition - sb->minimum) / span;
+					thumb_len = int(qBound(qint64(1), qint64(track) * sb->pageStep
+					                / qMax(qint64(1), span + sb->pageStep),
+					                qint64(track)));
+					thumb_pos = int((track - thumb_len)
+					          * (qint64(sb->sliderPosition) - sb->minimum) / span);
 					// Mirrored here TOO, and that is the point of doing both
 					// in one change: this is the hit-test geometry and the
 					// other is the drawing. Fixing one alone would put the
@@ -2638,14 +2649,19 @@ QRect GridStyle::sub_control_rect(ComplexControl cc,
 					    ? QRect(r.left(), r.top() + first * ch, r.width(), count * ch)
 					    : QRect(r.left() + first * cw, r.top(), count * cw, r.height());
 				};
+				// The parts change ends with the layout, as the thumb
+				// does: Qt mirrors all of their rectangles, and the arrow
+				// at the left goes left whichever way the page reads.
+				const bool rtl = !vert && sb->direction == Qt::RightToLeft;
+				const QRect before = band(1, thumb_pos);
+				const QRect after = band(1 + thumb_pos + thumb_len,
+				                         track - thumb_pos - thumb_len);
 				switch (sc) {
-				case SC_ScrollBarSubLine: return band(0, 1);
-				case SC_ScrollBarAddLine: return band(len - 1, 1);
+				case SC_ScrollBarSubLine: return band(rtl ? len - 1 : 0, 1);
+				case SC_ScrollBarAddLine: return band(rtl ? 0 : len - 1, 1);
 				case SC_ScrollBarSlider:  return band(1 + thumb_pos, thumb_len);
-				case SC_ScrollBarSubPage: return band(1, thumb_pos);
-				case SC_ScrollBarAddPage:
-					return band(1 + thumb_pos + thumb_len,
-					            track - thumb_pos - thumb_len);
+				case SC_ScrollBarSubPage: return rtl ? after : before;
+				case SC_ScrollBarAddPage: return rtl ? before : after;
 				case SC_ScrollBarGroove:  return band(1, track);
 				case SC_ScrollBarFirst:
 				case SC_ScrollBarLast:    return QRect();
@@ -5150,7 +5166,9 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 					return;
 				}
 				const int track = len - 2;
-				const int span = sb->maximum - sb->minimum;
+				// In 64 bits: a track times the position in a long file or
+				// a picture of many rows is past 32.
+				const qint64 span = qint64(sb->maximum) - sb->minimum;
 				// A BAR WITH NOTHING TO SCROLL FILLS ITS TRACK, which is
 				// Qt's answer and was not this one's. Measured on Fusion
 				// with the option QScrollBar itself fills: at range 4..4 it
@@ -5172,9 +5190,11 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 				// paragraph above is about.
 				int thumb_len = track, thumb_pos = 0;
 				if (span > 0 && track > 0) {
-					thumb_len = qBound(1, track * sb->pageStep
-					                     / qMax(1, span + sb->pageStep), track);
-					thumb_pos = (track - thumb_len) * (sb->sliderPosition - sb->minimum) / span;
+					thumb_len = int(qBound(qint64(1), qint64(track) * sb->pageStep
+					                / qMax(qint64(1), span + sb->pageStep),
+					                qint64(track)));
+					thumb_pos = int((track - thumb_len)
+					          * (qint64(sb->sliderPosition) - sb->minimum) / span);
 					// invertedAppearance, which this ignored: an inverted bar
 					// drew identically to an ordinary one, so its thumb sat
 					// at the wrong end of the track at every value.
@@ -5509,9 +5529,6 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 			// as a border.
 			if (auto *dl = qstyleoption_cast<const QStyleOptionSlider *>(opt)) {
 				const int len = c.width();
-				const int span = dl->maximum - dl->minimum;
-				int pos = span > 0 && len > 1
-				    ? (len - 1) * (dl->sliderPosition - dl->minimum) / span : 0;
 				// The SAME flag as the slider above, read with the OPPOSITE
 				// polarity, and copying that line is how this gets broken.
 				// Measured on a dial of each kind, printing what Qt put in
@@ -5527,7 +5544,9 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 				// found the other way round -- the whole control upside down
 				// -- which is why the flag was checked here at all rather
 				// than assumed to be about vertical layout.
-				if (!dl->upsideDown) pos = len - 1 - pos;
+				QStyleOptionSlider line = *dl;
+				line.upsideDown = !dl->upsideDown;
+				const int pos = slider_cell(&line, len);
 				const int row = c.top() + c.height() / 2;
 				const Attrs a = with_state(opt);
 				const Attrs held = ((opt->state & State_Sunken) ? Attrs(Attr::Reverse)

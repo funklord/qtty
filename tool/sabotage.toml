@@ -1764,8 +1764,8 @@ check = "every standard widget draws a focus mark"
 # to anybody using it. 8.136.
 name = "a dial ignores which way round it reads"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\t\tif (!dl->upsideDown) pos = len - 1 - pos;"
-into = "\t\t\t\tif (false) pos = len - 1 - pos;"
+find = "\t\t\t\tline.upsideDown = !dl->upsideDown;"
+into = "\t\t\t\tline.upsideDown = false;"
 count = 1
 check = "and leftwards when its appearance is inverted"
 
@@ -1775,8 +1775,8 @@ check = "and leftwards when its appearance is inverted"
 # every ordinary dial would then put 0 at its right-hand end. 8.136.
 name = "a dial reads its direction flag with the slider's polarity"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\t\tif (!dl->upsideDown) pos = len - 1 - pos;"
-into = "\t\t\t\tif (dl->upsideDown) pos = len - 1 - pos;"
+find = "\t\t\t\tline.upsideDown = !dl->upsideDown;"
+into = "\t\t\t\tline.upsideDown = dl->upsideDown;"
 count = 1
 check = "a dial's handle moves rightwards as its value rises"
 
@@ -6490,8 +6490,8 @@ check = "and a mirrored tool button's menu still opens from the cell"
 [[sabotage]]
 name = "the shared slider position ignores upsideDown"
 file = "src/cell_geometry.h"
-find = "\tif (sl->upsideDown) pos = len - 1 - pos;"
-into = "\tif (false) pos = len - 1 - pos;"
+find = "\tconst qint64 off = sl->upsideDown\n"
+into = "\tconst qint64 off = false\n"
 count = 1
 check = "and a mirrored one puts it the same distance from the other"
 
@@ -6555,7 +6555,7 @@ check = "a scroll bar with nothing to scroll fills its track"
 # full": a bar that really can scroll must not fill its track either.
 name = "every scroll bar fills its track, scrollable or not"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\t\t\tthumb_len = qBound(1, track * sb->pageStep\n\t\t\t\t\t                     / qMax(1, span + sb->pageStep), track);"
+find = "\t\t\t\t\tthumb_len = int(qBound(qint64(1), qint64(track) * sb->pageStep\n\t\t\t\t\t                / qMax(qint64(1), span + sb->pageStep),\n\t\t\t\t\t                qint64(track)));"
 into = "\t\t\t\t\tthumb_len = track;"
 count = 2
 check = "and one that really can scroll still does not"
@@ -13506,3 +13506,52 @@ find = "\t\t\t\tlay_own_ground(dev->buffer(), widget_cells(w->rect(), p, dev, w)
 into = ""
 count = 1
 check = "and a combo box and a button"
+
+[[sabotage]]
+name = "a slider's handle is cut down to a cell, not rounded"
+file = "src/cell_geometry.h"
+find = "(2 * off * (len - 1) + span) / (2 * span)"
+into = "off * (len - 1) / span"
+count = 1
+check = "a slider's handle stands in the cell pressed, up, down and mirrored"
+
+[[sabotage]]
+name = "a slider over a long range is counted in 32 bits"
+file = "src/cell_geometry.h"
+find = "(2 * off * (len - 1) + span) / (2 * span)"
+into = "int(off) * (len - 1) / int(span)"
+count = 1
+check = "a slider and a dial over a long range stand where their value is"
+
+[[sabotage]]
+name = "a mirrored scroll bar's arrows stay where they were"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\tcase SC_ScrollBarSubLine: return band(rtl ? len - 1 : 0, 1);\n\t\t\t\tcase SC_ScrollBarAddLine: return band(rtl ? 0 : len - 1, 1);"
+into = "\t\t\t\tcase SC_ScrollBarSubLine: return band(0, 1);\n\t\t\t\tcase SC_ScrollBarAddLine: return band(len - 1, 1);"
+count = 1
+check = "the left arrow of a mirrored scroll bar goes left"
+
+[[sabotage]]
+name = "a mirrored scroll bar pages away from the press"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\tcase SC_ScrollBarSubPage: return rtl ? after : before;\n\t\t\t\tcase SC_ScrollBarAddPage: return rtl ? before : after;"
+into = "\t\t\t\tcase SC_ScrollBarSubPage: return before;\n\t\t\t\tcase SC_ScrollBarAddPage: return after;"
+count = 1
+check = "and its track pages towards the press"
+
+[[sabotage]]
+name = "a scroll bar over a long range is counted in 32 bits"
+file = "src/grid/grid_style.cpp"
+find = "(qint64(sb->sliderPosition) - sb->minimum) / span);"
+into = "(sb->sliderPosition - sb->minimum) / int(span));"
+count = 2
+check = "a scroll bar over a long range has its thumb where and as long as it should be"
+
+[[sabotage]]
+name = "a scroll bar's thumb over a long range is pressed elsewhere"
+file = "src/grid/grid_style.cpp"
+find = "(qint64(sb->sliderPosition) - sb->minimum) / span);\n\t\t\t\t\t// Mirrored here TOO"
+into = "(sb->sliderPosition - sb->minimum) / int(span));\n\t\t\t\t\t// Mirrored here TOO"
+count = 1
+check = "and is pressed there"
+

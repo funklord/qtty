@@ -104,6 +104,127 @@ static void keep_sheet_words(QtMsgType, const QMessageLogContext &,
 	if (m.contains(QLatin1String("style sheet"))) s_sheet_said.append(m);
 }
 
+// Controls read and pressed as a user does, after a review of the style: what
+// is drawn against what a press reaches, and what is left out of a control at
+// the size it asks for.
+static void controls_reviewed() {
+	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+	const auto up = [](QWidget &w, int cols, int rows) {
+		w.setAttribute(Qt::WA_DontShowOnScreen);
+		w.resize(GridMetrics::cells(cols, rows));
+		w.show();
+		QCoreApplication::processEvents();
+		CellBuffer b(cols, rows);
+		render_once(w, b);
+		return b;
+	};
+	const auto row_of = [](const CellBuffer &b, int y) {
+		QString line;
+		for (int x = 0; x < b.cols(); ++x) line += b.at(x, y).ch;
+		return line;
+	};
+	const auto press = [](QWidget &w, int x, int y) {
+		InputRouter router(&w);
+		MouseEvent m;
+		m.cell = QPoint(x, y);
+		m.button = 1;
+		m.press = true;
+		router.on_mouse(m);
+		m.press = false;
+		m.release = true;
+		router.on_mouse(m);
+		QCoreApplication::processEvents();
+	};
+	const QString handle = QStringLiteral("\u25cf");
+	const QString thumb = QStringLiteral("\u2588");
+
+	// ------------------------------------------------ what a press reaches
+	{
+		int beside = 0, pressed = 0;
+		for (const bool mirrored : { false, true }) {
+			for (const Qt::Orientation way : { Qt::Horizontal, Qt::Vertical }) {
+				const bool down = way == Qt::Vertical;
+				QSlider s(way);
+				if (mirrored) s.setLayoutDirection(Qt::RightToLeft);
+				s.setRange(0, 100);
+				const int cols = down ? 1 : 22, rows = down ? 10 : 1;
+				up(s, cols, rows);
+				for (int i = 0; i < qMax(cols, rows); ++i) {
+					const QPoint at(down ? 0 : i, down ? i : 0);
+					press(s, at.x(), at.y());
+					CellBuffer b(cols, rows);
+					render_once(s, b);
+					++pressed;
+					if (b.at(at.x(), at.y()).ch != handle) ++beside;
+				}
+			}
+		}
+		printf("info: %d of %d presses left a slider's handle in another"
+		       " cell\n", beside, pressed);
+		CHECK(pressed == 64 && beside == 0,
+		      "a slider's handle stands in the cell pressed, up, down and"
+		      " mirrored");
+	}
+	{
+		const auto after = [&](int x) {
+			QScrollBar bar(Qt::Horizontal);
+			bar.setLayoutDirection(Qt::RightToLeft);
+			bar.setRange(0, 100);
+			bar.setPageStep(20);
+			bar.setSingleStep(5);
+			up(bar, 30, 1);
+			bar.setValue(50);
+			press(bar, x, 0);
+			return bar.value();
+		};
+		const int left = after(0), before = after(3);
+		const int behind = after(26), right = after(29);
+		printf("info: a mirrored bar at 50 goes to %d, %d, %d and %d\n",
+		       left, before, behind, right);
+		CHECK(left == 55 && right == 45,
+		      "the left arrow of a mirrored scroll bar goes left");
+		CHECK(before == 70 && behind == 30,
+		      "and its track pages towards the press");
+	}
+
+	// ------------------------------------------------------- long ranges
+	{
+		const int far = 200000000;
+		QSlider s(Qt::Horizontal);
+		s.setRange(0, far);
+		s.setValue(far / 4 * 3);
+		const int at = int(row_of(up(s, 41, 1), 0).indexOf(handle));
+		QDial d;
+		d.setRange(0, far);
+		d.setValue(far / 4 * 3);
+		const int dial_at = int(row_of(up(d, 41, 1), 0).indexOf(handle));
+		CHECK(at == 30 && dial_at == 30,
+		      "a slider and a dial over a long range stand where their value"
+		      " is");
+		QScrollBar bar(Qt::Horizontal);
+		bar.setRange(0, far);
+		bar.setPageStep(far);
+		bar.setValue(far / 4 * 3);
+		const QString drawn = row_of(up(bar, 42, 1), 0);
+		QStyleOptionSlider o;
+		o.initFrom(&bar);
+		o.orientation = Qt::Horizontal;
+		o.minimum = 0;
+		o.maximum = far;
+		o.pageStep = far;
+		o.sliderPosition = o.sliderValue = bar.value();
+		const QRect hit = bar.style()->subControlRect(QStyle::CC_ScrollBar, &o,
+		    QStyle::SC_ScrollBarSlider, &bar);
+		printf("info: a long bar [%s], its thumb pressed at %d for %d\n",
+		       qPrintable(drawn), hit.left() / cw, hit.width() / cw);
+		CHECK(drawn.count(thumb) == 20 && drawn.indexOf(thumb) == 16,
+		      "a scroll bar over a long range has its thumb where and as long"
+		      " as it should be");
+		CHECK(hit == QRect(16 * cw, 0, 20 * cw, ch),
+		      "and is pressed there");
+	}
+}
+
 int suite_widgets() {
 	fails = 0;
 	// A FIXED-WIDTH TABLE LOSES QT'S SEPARATORS AS SOON AS IT HAS AN
@@ -11494,7 +11615,8 @@ int suite_widgets() {
 		const int r = drawn_cell(Qt::RightToLeft);
 		printf("info: a slider at 20 of 100 draws its handle in cell %d"
 		       " left-to-right and %d mirrored, of %d\n", l, r, cols);
-		CHECK(l == 3,
+		// The nearest cell to 3.8, which is Qt's rounding.
+		CHECK(l == 4,
 		      "a left-to-right slider at a fifth of its range draws its"
 		      " handle a fifth along, which is where it was measured");
 		CHECK(r == cols - 1 - l,
@@ -12858,6 +12980,8 @@ int suite_widgets() {
 		CHECK(rows.value(0).count(QChar(0x2502)) == 1,
 		      "and one that stands up is a column and not two");
 	}
+	controls_reviewed();
+	GridGuard::reset();
 
 	return fails;
 }
