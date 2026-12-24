@@ -5545,6 +5545,22 @@ int suite_runtime() {
 		if (!wide.isEmpty()) wide.first()->close();
 		QCoreApplication::processEvents();
 
+		// ONE THAT IS ENCODED, copied so and not as it reads: decoded it was
+		// two words and a letter no link may hold.
+		const QByteArray coded("https://qtty.invalid/my%20report%20%C3%A5.pdf?q=a%26b");
+		QDesktopServices::openUrl(QUrl::fromEncoded(coded));
+		QCoreApplication::processEvents();
+		const QVector<QMessageBox *> coded_box = boxes();
+		CHECK(board->text() == QString::fromLatin1(coded),
+		      "a link with a space and a letter of another alphabet is copied"
+		      " percent-encoded, as a browser takes it");
+		CHECK(coded_box.size() == 1
+		      && coded_box.first()->text().contains(
+		             QString::fromUtf8("/my%20report%20\xc3\xa5.pdf")),
+		      "and shown with its letters to be read, still one word");
+		if (!coded_box.isEmpty()) coded_box.first()->close();
+		QCoreApplication::processEvents();
+
 		// AND A LINK THAT IS NOT ASCII, which the fold measured in code
 		// units. The comment on message_columns() says "in characters" and
 		// records the incident this is the other half of -- a box wider

@@ -3144,7 +3144,7 @@ check = "QDesktopServices::openUrl() is accepted"
 # that still works when the program is remote is the one missing. 8.236.
 name = "a link is shown but never copied"
 file = "src/runtime/application.cpp"
-find = "\t\tboard->setText(text);"
+find = "\t\tboard->setText(link);"
 into = "\t\t(void)board;"
 count = 1
 check = "the link goes on the clipboard"
@@ -13907,6 +13907,22 @@ find = "\t\t\tbackend_->present(cells, pix & low);\n"
 into = ""
 count = 1
 check = "and that row goes out as text, with the overlay in half blocks"
+
+[[sabotage]]
+name = "a link is copied as it reads"
+file = "src/runtime/application.cpp"
+find = "\t\tboard->setText(link);"
+into = "\t\tboard->setText(text);"
+count = 1
+check = "a link with a space and a letter of another alphabet is copied percent-encoded, as a browser takes it"
+
+[[sabotage]]
+name = "a link is shown in two words"
+file = "src/runtime/application.cpp"
+find = "url.toString(QUrl::EncodeSpaces)"
+into = "url.toString()"
+count = 1
+check = "and shown with its letters to be read, still one word"
 
 [[sabotage]]
 name = "a line break in a title joins two words"

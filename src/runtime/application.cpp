@@ -818,12 +818,15 @@ QString fold_to_columns(const QString &text, int cols) {
 }
 
 void UrlOpener::open_url(const QUrl &url) {
-	// toString(), not toDisplayString(): what goes on the clipboard has to
-	// be what the user pastes into a browser, so the percent-encoding stays
-	// and nothing is prettified out of it.
-	const QString text = url.toString();
+	// ENCODED: what goes on the clipboard has to be what the user pastes into
+	// a browser or a message. toString() decodes for reading, and a link to
+	// "my%20report.pdf" came out in two words, of which a chat linked the
+	// first. The box is for reading, so there the letters are letters, and
+	// only a space stays encoded, a link being one word.
+	const QString link = QString::fromLatin1(url.toEncoded());
+	const QString text = url.toString(QUrl::EncodeSpaces);
 	if (QClipboard *board = QGuiApplication::clipboard())
-		board->setText(text);
+		board->setText(link);
 	// QUEUED, and this is the load-bearing half of the design rather than a
 	// tidy-up. openUrl() returns immediately on every desktop platform and
 	// an application is entitled to code written against that: it may
