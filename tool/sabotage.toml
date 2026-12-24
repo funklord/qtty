@@ -11656,8 +11656,8 @@ check = "and an item dropped on a row one cell high goes after it"
 [[sabotage]]
 name = "a drag has to be accepted again at every move"
 file = "src/runtime/drag.cpp"
-find = "\tif (g_live->over_accepts) {\n\t\tmove.setDropAction(g_live->preferred);"
-into = "\tif (false) {\n\t\tmove.setDropAction(g_live->preferred);"
+find = "\tif (g_live->over_accepts) {\n\t\tmove.setDropAction(g_live->accepted);"
+into = "\tif (false) {\n\t\tmove.setDropAction(g_live->accepted);"
 count = 1
 check = "a target that accepts a drag as it enters is given the drop"
 
@@ -13262,6 +13262,22 @@ find = "\treturn w->isVisible() && w->isEnabled();\n}\n\n// WHERE"
 into = "\treturn w->isEnabled();\n}\n\n// WHERE"
 count = 1
 check = "a tool button's menu answers its keys while the button is there"
+
+[[sabotage]]
+name = "a drag with no preference offers a copy"
+file = "src/runtime/drag.cpp"
+find = "{Qt::MoveAction, Qt::CopyAction, Qt::LinkAction})\n\t\tif (live.preferred"
+into = "{Qt::CopyAction, Qt::MoveAction, Qt::LinkAction})\n\t\tif (live.preferred"
+count = 1
+check = "a drag that says no preference offers a move before a copy, and a link where that is all there is"
+
+[[sabotage]]
+name = "the keys held do not choose what a drag does"
+file = "src/runtime/drag.cpp"
+find = "\telse if (ctrl)\n"
+into = "\telse if (false)\n"
+count = 1
+check = "and Ctrl held as it is dropped makes a copy of it"
 
 [[sabotage]]
 name = "a paste is a key to an editor"

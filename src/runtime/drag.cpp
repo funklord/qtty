@@ -2,6 +2,7 @@
 // why it has to be supplied at all.
 #include "qtty/drag.h"
 
+#include "qtty/application.h"
 #include "qtty/grid.h"
 #include <QAbstractItemView>
 #include <QApplication>
@@ -12,14 +13,18 @@
 #include <QDropEvent>
 #include <QEventLoop>
 #include <QListView>
+#include <QLoggingCategory>
 #include <QMimeData>
 #include <QPointer>
 #include <QTreeView>
 #include <QWidget>
+#include <utility>
 
 namespace Qtty {
 
 namespace {
+
+Q_LOGGING_CATEGORY(lc_drag, "qtty.input.drag", QtInfoMsg)
 
 // One drag at a time, which is what a pointer can do. Kept in a file static
 // rather than passed around because InputRouter has to reach it from a
@@ -62,7 +67,8 @@ struct Live {
 	// QDrag has gone is what keeps this from being followed afterwards.
 	const QMimeData *mime = nullptr;
 	Qt::DropActions supported = Qt::IgnoreAction;
-	Qt::DropAction preferred = Qt::IgnoreAction;
+	Qt::DropAction preferred = Qt::IgnoreAction;   // what the source asked for
+	Qt::DropAction accepted = Qt::IgnoreAction;    // what the target last took
 	Qt::DropAction result = Qt::IgnoreAction;
 	QPointer<QWidget> over;          // the widget the pointer is inside now
 	bool over_accepts = false;       // and whether it took the last event
@@ -79,6 +85,41 @@ Live *g_live = nullptr;
 // Whether this drag is still going on, after something that ran a handler of
 // the application's. Compared before it is read: a handler may run a loop.
 bool underway(const Live *live) { return g_live == live && !live->finished; }
+
+// What a target is offered, by QPlatformDrag::defaultAction()'s rule: the keys
+// held choose, Ctrl to copy, Shift to move and both or Alt to link, else it is
+// what the source would rather have; and where the source does not allow that
+// one, the first of copy, move and link that it does.
+Qt::DropAction offered(const Live *live, Qt::KeyboardModifiers held) {
+	Qt::DropAction action = live->preferred;
+	const bool ctrl = held & Qt::ControlModifier, shift = held & Qt::ShiftModifier;
+	if ((ctrl && shift) || (!ctrl && !shift && (held & Qt::AltModifier)))
+		action = Qt::LinkAction;
+	else if (ctrl)
+		action = Qt::CopyAction;
+	else if (shift)
+		action = Qt::MoveAction;
+	if (live->supported & action) return action;
+	for (const Qt::DropAction other : {Qt::CopyAction, Qt::MoveAction, Qt::LinkAction})
+		if (live->supported & other) return other;
+	return Qt::IgnoreAction;
+}
+
+// An event that offers that. Its constructor asks Qt's platform for the action,
+// which knows of no drag and says copy; what proposedAction() answers has no
+// setter, and is open to a class made from it.
+template <typename Event>
+struct Offering : Event {
+	template <typename... Rest>
+	explicit Offering(Qt::DropAction action, Rest &&...rest)
+	    : Event(std::forward<Rest>(rest)...) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		this->m_defaultAction = this->m_dropAction = action;
+#else
+		this->default_action = this->drop_action = action;
+#endif
+	}
+};
 
 // The widget a drop should be offered to: the deepest one under the pointer
 // that accepts drops. Qt walks up from the child on the desktop too -- a
@@ -188,12 +229,14 @@ void drag_move_to(QWidget *under, const QPoint &local, const QPoint &screen)
 			// that never contains `under`. So the bug was a wrong drag
 			// coordinate on one arm and a crash on the other. 8.629.
 			const QPoint p = between_rows(target, at);
-			QDragEnterEvent enter(p, g_live->supported, g_live->mime,
-			                      Qt::LeftButton, Qt::NoModifier);
+			const Qt::KeyboardModifiers held = held_modifiers();
+			Offering<QDragEnterEvent> enter(
+			    offered(live, held), p, live->supported, live->mime,
+			    Qt::LeftButton, held);
 			QApplication::sendEvent(target, &enter);
 			if (!underway(live)) return;
 			g_live->over_accepts = enter.isAccepted();
-			if (g_live->over_accepts) g_live->preferred = enter.dropAction();
+			if (g_live->over_accepts) g_live->accepted = enter.dropAction();
 		}
 		return;
 	}
@@ -201,20 +244,21 @@ void drag_move_to(QWidget *under, const QPoint &local, const QPoint &screen)
 	if (!target) return;
 	// The same inversion as above, and the same fix: see there. 8.629.
 	const QPoint p = between_rows(target, at);
-	QDragMoveEvent move(p, g_live->supported, g_live->mime,
-	                    Qt::LeftButton, Qt::NoModifier);
+	const Qt::KeyboardModifiers held = held_modifiers();
+	Offering<QDragMoveEvent> move(offered(live, held), p, live->supported,
+	                              live->mime, Qt::LeftButton, held);
 	// Accepted already where the last event was, as Qt sends it: "handling
 	// DragEnter should suffice for the application". It did not here, and a
 	// target with no dragMoveEvent of its own -- Qt's draggabletext -- was
 	// told of every move and never given the drop.
 	if (g_live->over_accepts) {
-		move.setDropAction(g_live->preferred);
+		move.setDropAction(g_live->accepted);
 		move.accept();
 	}
 	QApplication::sendEvent(target, &move);
 	if (!underway(live)) return;
 	g_live->over_accepts = move.isAccepted();
-	if (g_live->over_accepts) g_live->preferred = move.dropAction();
+	if (g_live->over_accepts) g_live->accepted = move.dropAction();
 }
 
 QObject *drag_source() { return g_live && g_live->drag ? g_live->drag->source() : nullptr; }
@@ -250,10 +294,16 @@ void drag_drop_at(QWidget *under, const QPoint &local, const QPoint &screen)
 		// The third site of the inversion above, in the DROP rather than the
 		// move -- so a drop on a child of the drop area carried the wrong
 		// point on Qt 6 and crashed on Qt 5 exactly as a move did. 8.629.
-		QDropEvent drop(QPointF(between_rows(target, at)),
-		                live->supported, live->mime,
-		                Qt::LeftButton, Qt::NoModifier);
-		drop.setDropAction(live->preferred);
+		// What it is offered now, as Qt sends a drop, and not what it took on
+		// the way: a key pressed since is the user's last word.
+		const Qt::KeyboardModifiers held = held_modifiers();
+		const Qt::DropAction action = offered(live, held);
+		qCDebug(lc_drag, "dropped on a %s, offering action %d of %d",
+		        target->metaObject()->className(), int(action),
+		        int(live->supported));
+		Offering<QDropEvent> drop(action, QPointF(between_rows(target, at)),
+		                          live->supported, live->mime,
+		                          Qt::LeftButton, held);
 		QApplication::sendEvent(target, &drop);
 		live->result = drop.isAccepted() ? drop.dropAction()
 		                                 : Qt::IgnoreAction;
@@ -309,10 +359,12 @@ Qt::DropAction exec_drag(QDrag *drag, Qt::DropActions supported,
 	live.drag = drag;
 	live.mime = drag->mimeData();
 	live.supported = supported;
-	live.preferred = preferred == Qt::IgnoreAction
-	                     ? (supported & Qt::CopyAction ? Qt::CopyAction
-	                                                   : Qt::MoveAction)
-	                     : preferred;
+	// QDrag::exec()'s order where the source does not say, which is not the
+	// order of offered() above: it would rather move.
+	live.preferred = preferred;
+	for (const Qt::DropAction action : {Qt::MoveAction, Qt::CopyAction, Qt::LinkAction})
+		if (live.preferred == Qt::IgnoreAction && (supported & action))
+			live.preferred = action;
 	QEventLoop loop;
 	live.loop = &loop;
 	g_live = &live;

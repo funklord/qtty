@@ -18225,6 +18225,73 @@ int suite_router() {
 		      "a tool button's menu answers its keys while the button is there");
 	}
 
+	// ---- what a drag offers ----------------------------------------------
+	{
+		struct Target : QWidget {
+			QStringList offers;
+			void note(const char *what, const QDropEvent *e) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+				const auto held = e->modifiers();
+#else
+				const auto held = e->keyboardModifiers();
+#endif
+				offers << QStringLiteral("%1 %2%3").arg(QLatin1String(what))
+				              .arg(int(e->proposedAction()))
+				              .arg(held & Qt::ControlModifier ? "^" : "");
+			}
+			void dragEnterEvent(QDragEnterEvent *e) override {
+				note("enter", e);
+				e->acceptProposedAction();
+			}
+			void dropEvent(QDropEvent *e) override {
+				note("drop", e);
+				e->acceptProposedAction();
+			}
+		} target;
+		target.setAttribute(Qt::WA_DontShowOnScreen);
+		target.setAcceptDrops(true);
+		target.resize(GridMetrics::cells(12, 4));
+		target.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&target);
+		const auto drag = [&](Qt::DropActions actions, bool ctrl) {
+			target.offers.clear();
+			auto *d = new QDrag(&target);
+			auto *mime = new QMimeData;
+			mime->setText(QStringLiteral("x"));
+			d->setMimeData(mime);
+			QTimer rescue;
+			rescue.setSingleShot(true);
+			QObject::connect(&rescue, &QTimer::timeout,
+			                 &rescue, [] { Qtty::drag_cancel(); });
+			rescue.start(5000);
+			QTimer::singleShot(0, &target, [&] {
+				MouseEvent m{QPoint(2, 1), 1, false, false, true};
+				r.on_mouse(m);
+				m.motion = false;
+				m.release = true;
+				m.ctrl = ctrl;
+				r.on_mouse(m);
+			});
+			const Qt::DropAction did = Qtty::exec_drag(d, actions);
+			target.offers << QString::number(int(did));
+			return target.offers.join(QLatin1Char(' '));
+		};
+		const QString plain = drag(Qt::CopyAction | Qt::MoveAction, false);
+		const QString copied = drag(Qt::CopyAction | Qt::MoveAction, true);
+		const QString linked = drag(Qt::LinkAction, false);
+		Qtty::forget_mouse_state();
+		printf("info: a drag offered \"%s\", with Ctrl at the drop \"%s\", and"
+		       " a link \"%s\"\n", qPrintable(plain), qPrintable(copied),
+		       qPrintable(linked));
+		CHECK(plain == QLatin1String("enter 2 drop 2 2")
+		      && linked == QLatin1String("enter 4 drop 4 4"),
+		      "a drag that says no preference offers a move before a copy, and"
+		      " a link where that is all there is");
+		CHECK(copied == QLatin1String("enter 2 drop 1^ 1"),
+		      "and Ctrl held as it is dropped makes a copy of it");
+	}
+
 	// ---- a paste that does not begin with a letter -----------------------
 	{
 		struct Editor : QPlainTextEdit {
