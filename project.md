@@ -66082,3 +66082,32 @@ ones. That is the cost, and it is the same as `raise_frame_line()`'s.
 
 Rejected: rounding up what would be rounded to nothing. The row it takes is
 another widget's.
+
+### 8.886 What the standard controls left out (2026-12-24)
+
+A review of the style and the item views, each fault measured against what Qt
+answers for the same control:
+
+- **A slider's handle goes to the nearest cell and from the end it counts from**,
+  which undoes `QStyle::sliderValueFromPosition()`; cut down and then mirrored,
+  the lower half of every vertical slider stood a cell below the one pressed. A
+  mirrored scroll bar's arrows and track are mirrored for the press too.
+  Positions are counted in 64 bits: a track times the place in a long file.
+- **An item draws every line it has**, `text_rows()` breaking it for the style and
+  the delegate, for the drawing and the measure. A word is not broken, since a
+  number on two rows reads as two; it is elided. A tree's words stay on an item's
+  first row, where the branch marks are. A caption beside a two-row icon is where
+  its alignment asks for it, which a check had pinned to the first row.
+- **A control is as wide as what it has to say**: wide letters in a combo box and a
+  spin box, which the font measures at less than two cells, a spin box's special
+  value and a button's menu mark.
+- A tab on the right has its close button in its own row, a menu's section its
+  name, a heading its icon, a row's number is beside its words, an empty progress
+  format is no percentage, and a centred group box title takes its check box along.
+- **A dial is pressed along the line it is drawn as and a command link breaks its
+  words by cells.** Both widgets answer for themselves in pixels, past any style,
+  so `OwnWay` filters their events: exactly these two classes, since a subclass
+  draws and answers for itself.
+
+Left: Qt 5's wrapping list can leave a blank row under an item where its scroll bar
+comes as needed, measuring as if the bar were there.

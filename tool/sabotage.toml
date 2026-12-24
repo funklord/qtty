@@ -13540,6 +13540,14 @@ count = 1
 check = "and its track pages towards the press"
 
 [[sabotage]]
+name = "a dial answers a press by its angle"
+file = "src/grid/grid_style.cpp"
+find = "\t\tif (typeid(*w) == typeid(QDial)) return turn(static_cast<QDial *>(w), event);"
+into = "\t\tif (false) return turn(static_cast<QDial *>(w), event);"
+count = 1
+check = "a dial takes the value of the column pressed, from end to end"
+
+[[sabotage]]
 name = "a scroll bar over a long range is counted in 32 bits"
 file = "src/grid/grid_style.cpp"
 find = "(qint64(sb->sliderPosition) - sb->minimum) / span);"
@@ -13675,3 +13683,10 @@ into = "\t\t\t(void)spare;"
 count = 1
 check = "a group box's title keeps its check box beside it, wherever it is aligned"
 
+[[sabotage]]
+name = "a command link's words are left to Qt"
+file = "src/grid/grid_style.cpp"
+find = "\t\tif (typeid(*w) == typeid(QCommandLinkButton)\n"
+into = "\t\tif (false\n"
+count = 1
+check = "a command link loses no word of its description"

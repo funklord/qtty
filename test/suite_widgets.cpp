@@ -186,6 +186,26 @@ static void controls_reviewed() {
 		CHECK(before == 70 && behind == 30,
 		      "and its track pages towards the press");
 	}
+	{
+		QDial dial;
+		dial.setRange(0, 100);
+		up(dial, 30, 5);
+		int beside = 0;
+		for (int x = 0; x < 30; ++x) {
+			press(dial, x, 2);
+			CellBuffer b(30, 5);
+			render_once(dial, b);
+			if (b.at(x, 2).ch != handle) ++beside;
+		}
+		press(dial, 0, 2);
+		const int low = dial.value();
+		press(dial, 29, 2);
+		printf("info: a dial pressed at its ends is %d and %d, and %d of 30"
+		       " presses miss\n", low, dial.value(), beside);
+		CHECK(beside == 0 && low == 0 && dial.value() == 100
+		      && !dial.isSliderDown(),
+		      "a dial takes the value of the column pressed, from end to end");
+	}
 
 	// ------------------------------------------------------- long ranges
 	{
@@ -397,6 +417,21 @@ static void controls_reviewed() {
 		CHECK(left == 0 && middle == 10 && right == 20,
 		      "a group box's title keeps its check box beside it, wherever it"
 		      " is aligned");
+	}
+	{
+		QCommandLinkButton link(QStringLiteral("Link"),
+		                        QStringLiteral("Some description text"));
+		const CellBuffer b = up(link, 17, 4);
+		CHECK(row_of(b, 0).trimmed() == QStringLiteral("Link")
+		      && row_of(b, 1).trimmed() == QStringLiteral("Some")
+		      && row_of(b, 2).trimmed() == QStringLiteral("description")
+		      && row_of(b, 3).trimmed() == QStringLiteral("text"),
+		      "a command link loses no word of its description");
+		QCommandLinkButton other(wide, QStringLiteral("What"));
+		const CellBuffer c = up(other, 20, 3);
+		CHECK(row_of(c, 0).contains(wide)
+		      && row_of(c, 1).contains(QStringLiteral("What")),
+		      "nor its title, in wide characters");
 	}
 }
 

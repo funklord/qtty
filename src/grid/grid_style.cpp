@@ -3455,7 +3455,102 @@ QIcon GridStyle::standardIcon(StandardPixmap which, const QStyleOption *opt,
 	return QIcon(new GridIconEngine(which, base));
 }
 
+// Two of Qt's widgets answer for themselves what a style answers for the
+// rest, and in pixels: a dial the value under the pointer, by its angle round a
+// circle, and a command link the drawing of its words, in two fonts. This
+// style draws the dial as a line, and a cell has one size of letter.
+//
+// Qt's own classes only. One a program has derived draws and answers itself.
+class OwnWay : public QObject {
+public:
+	using QObject::QObject;
+
+protected:
+	bool eventFilter(QObject *obj, QEvent *event) override {
+		auto *w = qobject_cast<QWidget *>(obj);
+		if (!w || w->style()->styleHint(kGridStyleHint, nullptr, w)
+		          != kGridStyleAnswer) return false;
+		if (typeid(*w) == typeid(QDial)) return turn(static_cast<QDial *>(w), event);
+		if (typeid(*w) == typeid(QCommandLinkButton)
+		    && event->type() == QEvent::Paint)
+			return write(static_cast<QCommandLinkButton *>(w));
+		return false;
+	}
+
+private:
+	// The column pressed is the value, by the same line it is drawn on; the
+	// rest is QDial's.
+	static bool turn(QDial *dial, QEvent *event) {
+		const auto type = event->type();
+		if (type != QEvent::MouseButtonPress && type != QEvent::MouseMove
+		    && type != QEvent::MouseButtonRelease) return false;
+		auto *mouse = static_cast<QMouseEvent *>(event);
+		const bool left = type == QEvent::MouseMove
+		    ? mouse->buttons() & Qt::LeftButton
+		    : mouse->button() == Qt::LeftButton;
+		if (!dial->isEnabled() || !left || dial->minimum() == dial->maximum())
+			return false;
+		const int cw = GridMetrics::cw();
+		const int value = QStyle::sliderValueFromPosition(
+		    dial->minimum(), dial->maximum(),
+		    qFloor(event_position(mouse).x() / double(cw)),
+		    qMax(1, dial->width() / cw - 1), dial->invertedAppearance());
+		if (type == QEvent::MouseButtonRelease) {
+			dial->setValue(value);
+			dial->setSliderDown(false);
+		} else {
+			dial->setSliderPosition(value);
+			if (type == QEvent::MouseButtonPress) dial->setSliderDown(true);
+		}
+		event->accept();
+		return true;
+	}
+
+	// The title, and the description under it broken by cells: Qt broke it
+	// for a smaller font, and what did not fit in the cells was lost.
+	static bool write(QCommandLinkButton *link) {
+		QStylePainter p(link);
+		auto *dev = cell_target(&p);
+		if (!dev) return false;
+		QStyleOptionButton opt;
+		opt.initFrom(link);
+		if (link->isDown()) opt.state |= QStyle::State_Sunken;
+		if (link->isChecked()) opt.state |= QStyle::State_On;
+		p.drawControl(QStyle::CE_PushButton, opt);
+		const QRect all = widget_cells(link->rect(), &p, dev, link);
+		const CellClip bound(dev, widget_cells(visible_rect(link), &p, dev, link));
+		const bool held = owns_focus(link)
+		    || opt.state & (QStyle::State_Sunken | QStyle::State_On);
+		const Attrs a = label_attrs(&opt, link, held ? Attrs(Attr::Reverse) : Attrs());
+		const int in = 3, room = all.width() - in;       // Qt's place for an icon
+		if (!link->icon().isNull() && room > 0)
+			draw_button_icon(&p, &opt, link->icon(), QSize(),
+			                 QRect(0, 0, (in - 1) * GridMetrics::cw(),
+			                       GridMetrics::ch()));
+		QStringList rows(elide_to_cells(strip_mnemonic(link->text()), room));
+		const int left = all.height() - 1;
+		if (left > 0 && !link->description().isEmpty())
+			rows += text_rows(link->description(), room, left, true);
+		for (int i = 0; i < rows.size(); ++i) {
+			const int x = leading_edge(all.left(), all.right(), in,
+			                           text_cells(rows.at(i)), opt.direction);
+			dev->buffer().text(x, all.top() + i, rows.at(i), Color(), Color(),
+			                   i ? a : a | Attr::Bold, opt.direction);
+		}
+		mark_mnemonic(dev, leading_edge(all.left(), all.right(), in,
+		                                text_cells(rows.at(0)), opt.direction),
+		              all.top(), rows.at(0), strip_mnemonic(link->text()),
+		              mnemonic_index(link->text()), opt.direction);
+		return true;
+	}
+};
+
 void GridStyle::polish(QWidget *w) {
+	if (qobject_cast<QDial *>(w) || qobject_cast<QCommandLinkButton *>(w)) {
+		static QPointer<OwnWay> own;
+		if (!own) own = new OwnWay(qApp);
+		w->installEventFilter(own);               // once, however often asked
+	}
 	// DEFERRED, AND THE IMMEDIATE VERSION CRASHED. polish() arrives from
 	// inside the status bar's OWN setSizeGripEnabled(true): the QStatusBar
 	// constructor calls it, it calls reformat(), reformat() activates the
