@@ -1860,12 +1860,57 @@ QStringList text_rows(const QString &text, int cells, int most, bool wrap,
 	return out;
 }
 
+// How many pixels the cells of a text's wide clusters are past the width the
+// font gives them. Qt measures by the font and a CJK character is narrower in
+// it than the two cells it is drawn in.
+static int wide_excess(const QString &text, const QFontMetrics &fm) {
+	int past = 0;
+	for (const QString &cl : to_clusters(text))
+		if (cluster_width(cl) == 2)
+			past += qMax(0, 2 * GridMetrics::cw() - fm.horizontalAdvance(cl));
+	return past;
+}
+
+// What Qt's measure of a combo box is short of its widest item in cells.
+static int combo_excess(const QComboBox *box) {
+	const auto policy = box->sizeAdjustPolicy();
+	if (policy != QComboBox::AdjustToContents
+	    && policy != QComboBox::AdjustToContentsOnFirstShow) return 0;
+	const QFontMetrics fm = box->fontMetrics();
+	int by_font = 0, by_cells = 0;
+	for (int i = 0; i < box->count(); ++i) {
+		const int icon = box->itemIcon(i).isNull()
+		    ? 0 : box->iconSize().width() + 4;             // QComboBox's own
+		const int wide = fm.horizontalAdvance(box->itemText(i)) + icon;
+		by_font = qMax(by_font, wide);
+		by_cells = qMax(by_cells, wide + wide_excess(box->itemText(i), fm));
+	}
+	return by_cells - by_font;
+}
+
+// The columns a spin box needs past Qt's measure of it. Its prefix, its suffix
+// and a date's own words are in every value it shows.
+static int spin_excess(const QAbstractSpinBox *box) {
+	QString always = box->text();
+	if (const auto *whole = qobject_cast<const QSpinBox *>(box))
+		always = whole->prefix() + whole->suffix();
+	else if (const auto *real = qobject_cast<const QDoubleSpinBox *>(box))
+		always = real->prefix() + real->suffix();
+	return wide_excess(always, box->fontMetrics());
+}
+
 // Whether a pixel of a table's rows is its own grid line's: Qt adds one to
 // what the row's items ask for, which on this grid put a blank or a ruled row
 // between two of them every nineteen.
 bool row_pays_for_grid(const QWidget *view) {
 	const auto *table = qobject_cast<const QTableView *>(view);
 	return table && table->showGrid();
+}
+
+// Whether a tab stands in a bar down the left or the right side.
+static bool side_tab(QTabBar::Shape shape) {
+	return shape == QTabBar::RoundedWest || shape == QTabBar::RoundedEast
+	    || shape == QTabBar::TriangularWest || shape == QTabBar::TriangularEast;
 }
 
 GridStyle::GridStyle() : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion"))) {}
@@ -2358,6 +2403,14 @@ QRect GridStyle::sub_element_rect(SubElement se, const QStyleOption *opt,
 		// tab (CE_TabBarTab) Qt's own position is already inside it. The
 		// sabotage said so, and the line came out: a fix that cannot be shown
 		// to do anything is a fix for a defect that was somewhere else.
+		//
+		// Down the side the second row is the button's (CT_TabBarTab). Qt
+		// puts it at the end a tab's words run to, which for a bar on the
+		// right is the top: the row the words are on.
+		if (const auto *t = qstyleoption_cast<const QStyleOptionTab *>(opt))
+			if (side_tab(t->shape) && t->rect.height() >= 2 * ch
+			    && r.top() < t->rect.top() + ch)
+				r.moveTop(t->rect.top() + ch);
 	}
 	// Measured 2026-10-21, each widget asked only for ITS OWN sub-elements
 	// at 1, 2, 3, 6 and 14 cells: 18 of 90 answers came back with a negative
@@ -2787,6 +2840,19 @@ QRect GridStyle::sub_control_rect(ComplexControl cc,
 		const QRect r = opt->rect;
 		const int title = title_rows(opt);
 		const bool checkable = opt->subControls & SC_GroupBoxCheckBox;
+		// A title in the middle or at the far end takes its check box
+		// along, in whole cells.
+		int moved = 0, title_wide = 0;
+		if (const auto *gb = qstyleoption_cast<const QStyleOptionGroupBox *>(opt);
+		    gb && checkable
+		    && gb->textAlignment & (Qt::AlignHCenter | Qt::AlignRight)) {
+			title_wide = opt->fontMetrics.size(Qt::TextShowMnemonic,
+			                                   gb->text).width();
+			const int spare = r.width() / cw - 4
+			                - text_cells(strip_mnemonic(gb->text));
+			moved = qMax(0, gb->textAlignment & Qt::AlignRight
+			                ? spare : spare / 2) * cw;
+		}
 		switch (sc) {
 		// The indicator's own cells. QCommonStyle places it at eight PIXELS
 		// in -- cell 1 at a ten-pixel cell, cell 2 at a four-pixel one --
@@ -2811,7 +2877,7 @@ QRect GridStyle::sub_control_rect(ComplexControl cc,
 		// carries its own arithmetic.
 		case SC_GroupBoxCheckBox:
 			return checkable
-			    ? QRect(leading_edge(r.left(), r.right(), 0, 3 * cw,
+			    ? QRect(leading_edge(r.left(), r.right(), moved, 3 * cw,
 			                         opt->direction),
 			            r.top(), 3 * cw, ch)
 			    : QRect();
@@ -2820,11 +2886,13 @@ QRect GridStyle::sub_control_rect(ComplexControl cc,
 		// alone would leave the title centred across it again on a box
 		// narrow enough, which is exactly the case this was found in.
 		case SC_GroupBoxLabel: {
-			const int in = checkable ? 4 * cw : 0;
+			const int in = checkable ? moved + 4 * cw : 0;
 			// And the label keeps its WIDTH and changes which end it starts
 			// at, so the cells it gives up to the indicator are the ones on
 			// the indicator's side.
-			const int wide = qMax(cw, r.width() - in);
+			// Where the pair was moved the title is no wider than its
+			// words, or Qt would move it again within its rectangle.
+			const int wide = qMax(cw, moved ? title_wide : r.width() - in);
 			return title ? QRect(leading_edge(r.left(), r.right(), in, wide,
 			                                  opt->direction),
 			                     r.top(), wide, ch)
@@ -2999,17 +3067,20 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 		// `[ ] ` -- the three-cell indicator and a space, which is where
 		// CE_CheckBox puts the label.
 		return QSize(qMax(width, label_floor(4)), ch);
-	case CT_PushButton:
-		if (const auto *b = qstyleoption_cast<const QStyleOptionButton *>(o))
-			if (b->text.isEmpty() && !b->icon.isNull()
-			    && !qobject_cast<const QCommandLinkButton *>(w)) {
-				const QString label = push_button_label(b, w);
-				const QSize icon = icon_cells(b->iconSize);
-				return label.isEmpty()
-				    ? QSize((icon.width() + 2) * cw, icon.height() * ch)
-				    : QSize((text_cells(label) + 2) * cw, ch);
-			}
-		return QSize(qMax(width, label_floor(2)), ch);   // `<label>`
+	case CT_PushButton: {
+		const auto *b = qstyleoption_cast<const QStyleOptionButton *>(o);
+		if (b && b->text.isEmpty() && !b->icon.isNull()
+		    && !qobject_cast<const QCommandLinkButton *>(w)) {
+			const QString label = push_button_label(b, w);
+			const QSize icon = icon_cells(b->iconSize);
+			return label.isEmpty()
+			    ? QSize((icon.width() + 2) * cw, icon.height() * ch)
+			    : QSize((text_cells(label) + 2) * cw, ch);
+		}
+		// `<label>`, and a menu's mark before the closing bracket.
+		const bool menu = b && (b->features & QStyleOptionButton::HasMenu);
+		return QSize(qMax(width, label_floor(menu ? 3 : 2)), ch);
+	}
 	case CT_MenuBarItem:
 		// A LEADING CELL, which is where CE_MenuBarItem starts the label
 		// and the whole of its budget: it elides to `c.width() - 1`. The
@@ -3020,8 +3091,23 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 		// is not cut at all: it writes into the next item's cells."
 		return QSize(qMax(width, label_floor(1)), ch);
 	case CT_LineEdit:
+		return QSize(width, ch);
+	// AND ROOM FOR WHAT IT SHOWS, where Qt's measure is short of it: by the
+	// font, for wide characters; and for a special value, to which Qt adds
+	// none of the blank that stands for the chrome in every other's measure.
 	case CT_ComboBox:
+		if (const auto *box = qobject_cast<const QComboBox *>(w))
+			return QSize(((s.width() + combo_excess(box) + cw - 1) / cw) * cw, ch);
+		return QSize(width, ch);
 	case CT_SpinBox:
+		if (const auto *box = qobject_cast<const QAbstractSpinBox *>(w)) {
+			const SpinCells div = spin_cells(o, INT_MAX);
+			const int special = box->specialValueText().isEmpty() ? 0
+			    : text_cells(box->specialValueText()) + 2 * div.edge + div.arrows;
+			return QSize(qMax(((s.width() + spin_excess(box) + cw - 1) / cw) * cw,
+			                  special * cw), ch);
+		}
+		return QSize(width, ch);
 	// A tab bar down the side is a column of rows, not a rotated strip. Qt
 	// hands a West or East tab its contents size already rotated -- narrow
 	// and tall -- so taking that width gave a tab two cells wide and the
@@ -3031,11 +3117,7 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 	// application with side tabs looks like.
 	case CT_TabBarTab:
 		if (auto *t = qstyleoption_cast<const QStyleOptionTab *>(o)) {
-			const bool vertical = t->shape == QTabBar::RoundedWest
-			                   || t->shape == QTabBar::RoundedEast
-			                   || t->shape == QTabBar::TriangularWest
-			                   || t->shape == QTabBar::TriangularEast;
-			if (vertical) {
+			if (side_tab(t->shape)) {
 				int cells = 0;
 				for (const QString &cl : to_clusters(strip_mnemonic(tab_label(t, w))))
 					cells += cluster_width(cl);
@@ -3155,7 +3237,9 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 			const int sep = across
 			    ? grid_sep_cells(w ? w->parentWidget() : nullptr,
 			                     hd->section) : 0;
-			return QSize(qMax(width, label_floor((across ? 1 : 0) + sep)),
+			const int icon = hd->icon.isNull() ? 0
+			    : icon_cells(QSize()).width() + 1;
+			return QSize(qMax(width, label_floor((across ? 1 : 0) + sep + icon)),
 			             ch);
 		}
 		return QSize(width, ch);
@@ -3223,6 +3307,8 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 			else if (mi->menuHasCheckableItems)
 				chrome += 2;
 			if (mi->menuItemType == QStyleOptionMenuItem::SubMenu) ++chrome;
+			// A section has a space each side of its name and some rule.
+			if (mi->menuItemType == QStyleOptionMenuItem::Separator) chrome = 3;
 			return QSize(qMax(width, label_floor(chrome)), ch);
 		}
 		return QSize(width, ch);
@@ -4131,6 +4217,17 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 					for (int x = c.left(); x <= c.right(); ++x)
 						dev->buffer().put_cluster(x, c.top(), QStringLiteral("─"),
 						                          Color(), Color(), with_state(opt));
+					// A section's name, over the start of its rule.
+					const QString name = elide_to_cells(strip_mnemonic(mi->text),
+					                                    c.width() - 3);
+					if (!name.isEmpty())
+						dev->buffer().text(leading_edge(c.left(), c.right(), 0,
+						                                text_cells(name) + 2,
+						                                opt->direction),
+						                   c.top(), QLatin1Char(' ') + name
+						                   + QLatin1Char(' '), Color(), Color(),
+						                   label_attrs(opt, w, mi->font, Attrs()),
+						                   opt->direction);
 					return;
 				}
 				const Attrs a = with_state(opt, (opt->state & State_Selected)
@@ -4710,8 +4807,14 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				const int head_sep = h->orientation == Qt::Horizontal
 				    ? grid_sep_cells(w ? w->parentWidget() : nullptr,
 				                     h->section) : 0;
+				// A heading's icon, at its leading edge with a space after it:
+				// a mark where it is one of Qt's own, else the picture.
+				const QString mark = standard_mark(h->icon, opt->direction);
+				const int pictured = h->icon.isNull() ? 0
+				    : mark.isEmpty() ? icon_cells(QSize()).width() + 1 : 2;
 				const QString label = elide_to_cells(h->text, c.width()
-				    - (h->orientation == Qt::Horizontal ? 1 : 0) - head_sep);
+				    - (h->orientation == Qt::Horizontal ? 1 : 0) - head_sep
+				    - pictured);
 				// AlignRight only, and CENTRING is deliberately still
 				// ignored. Qt centres a horizontal header by default, and
 				// the decision above -- line the heading up with the data --
@@ -4791,9 +4894,27 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				const int sep = h->orientation == Qt::Horizontal
 				    ? grid_sep_cells(w ? w->parentWidget() : nullptr,
 				                     h->section) : 0;
-				const int room = c.width() - indent - sep;
+				const int room = c.width() - indent - sep - pictured;
 				const int from = leading_edge(c.left(), c.right() - sep,
-				                              indent, room, opt->direction);
+				                              indent + pictured, room,
+				                              opt->direction);
+				// A row's name beside that row's words, where they are.
+				const int row = c.top() + (h->orientation == Qt::Vertical
+				    ? aligned_row(c.height(), 1, h->textAlignment) : 0);
+				if (pictured && room >= 0) {
+					const int wide = pictured - 1;
+					const int left = leading_edge(c.left(), c.right() - sep,
+					                              indent, wide, opt->direction);
+					const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+					if (!mark.isEmpty())
+						dev->buffer().text(left, row, mark, Color(), Color(),
+						                   with_state(opt));
+					else
+						draw_button_icon(p, opt, h->icon, QSize(),
+						    QRect(opt->rect.left() + (left - c.left()) * cw,
+						          opt->rect.top() + (row - c.top()) * ch,
+						          wide * cw, ch));
+				}
 				const int fits = text_cells(label);
 				const Qt::Alignment hal =
 				    QStyle::visualAlignment(opt->direction, h->textAlignment);
@@ -4806,7 +4927,7 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				    || (opt->direction == Qt::RightToLeft
 				        && !(hal & Qt::AlignLeft)))
 					at = from + room - fits;
-				dev->buffer().text(at, c.top(), label, Color(), Color(),
+				dev->buffer().text(at, row, label, Color(), Color(),
 				                   label_attrs(opt, w, Attr::Bold),
 				                   opt->direction);
 				// AND THE SEPARATOR, on the heading's row too.
@@ -5055,7 +5176,11 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// option built by hand with no text in it, which is how this
 				// style is driven from a QStyleOption directly. What is
 				// separated out is Qt's own refusal to name a percentage.
-				const bool no_progress = pb->progress < pb->minimum;
+				//
+				// Of a QProgressBar an empty text is always its own answer:
+				// setFormat("") asks for a bar with no words.
+				const bool no_progress = pb->progress < pb->minimum
+				    || (pb->text.isEmpty() && qobject_cast<const QProgressBar *>(w));
 				// AND ONLY IF IT FITS WHOLE. The label was centred by
 				// subtracting half its length from the middle, which goes
 				// NEGATIVE when it is wider than the bar -- so the leading
@@ -5770,6 +5895,9 @@ int GridStyle::styleHint(StyleHint hint, const QStyleOption *opt, const QWidget 
 	// reaches every tab regardless. Two cells of arrow that cannot be
 	// addressed in cells are worth less than that.
 	case SH_TabBar_PreferNoArrows:                         return 1;
+	// QMenu leaves a section's name out of the menu's width for a style that
+	// answers no, which the one wrapped here may.
+	case SH_Menu_SupportsSections:                         return 1;
 	// A click on a slider goes to the cell clicked. QCommonStyle gives the
 	// absolute set to the MIDDLE button and paging to the left one, which on
 	// a terminal is close to unusable: the middle button is usually spent on

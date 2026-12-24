@@ -289,6 +289,115 @@ static void controls_reviewed() {
 			      "a table's rows sized to their contents are whole cells,"
 			      " the grid's pixel in them");
 	}
+
+	// ------------------------------------- all of it at the size asked for
+	const auto asked = [&](QWidget &w) {
+		return row_of(up(w, (w.sizeHint().width() + cw - 1) / cw, 1), 0);
+	};
+	const QString wide = QStringLiteral("\u65e5\u672c\u8a9e\u30c6\u30ad\u30b9"
+	                                    "\u30c8");
+	const auto has = [&](const QString &row, const QString &text) {
+		// A wide character's second cell reads as nothing in a row.
+		return row.contains(text);
+	};
+	{
+		QSpinBox s;
+		s.setSpecialValueText(QStringLiteral("Auto"));
+		const QString row = asked(s);
+		printf("info: a special value [%s]\n", qPrintable(row));
+		CHECK(has(row, QStringLiteral("[Auto\u25b4\u25be]")),
+		      "a spin box is wide enough for its special value");
+		QSpinBox plain;
+		plain.setRange(0, 99);
+		CHECK(plain.sizeHint().width() == 6 * cw,
+		      "and an ordinary one no wider than it was");
+	}
+	{
+		QSpinBox s;
+		s.setSuffix(wide);
+		QComboBox c;
+		c.addItem(wide);
+		QPushButton p(wide);
+		p.setMenu(new QMenu(&p));
+		const QString spin = asked(s), combo = asked(c), button = asked(p);
+		printf("info: in wide characters [%s] [%s] [%s]\n", qPrintable(spin),
+		       qPrintable(combo), qPrintable(button));
+		CHECK(has(spin, wide) && spin.endsWith(QStringLiteral("\u25b4\u25be]")),
+		      "a spin box is wide enough for a suffix in wide characters");
+		CHECK(has(combo, wide) && combo.endsWith(QStringLiteral("\u25be]")),
+		      "a combo box is wide enough for an item in them, and its arrow");
+		CHECK(has(button, wide) && button.endsWith(QStringLiteral("\u25be>")),
+		      "and a button for its words and the mark of its menu");
+	}
+	{
+		QTabBar bar;
+		bar.setShape(QTabBar::RoundedEast);
+		bar.setTabsClosable(true);
+		bar.addTab(QStringLiteral("Document"));
+		bar.addTab(QStringLiteral("Other"));
+		const CellBuffer b = up(bar, 10, 4);
+		CHECK(row_of(b, 0) == QStringLiteral("[Document]")
+		      && row_of(b, 1).contains(QStringLiteral("\u2715")),
+		      "a tab on the right has its close button under its name, not in"
+		      " it");
+	}
+	{
+		QMenu menu;
+		menu.addSection(QStringLiteral("Editing"));
+		menu.addAction(QStringLiteral("Cut"));
+		menu.addSection(QStringLiteral("A long name of a section"));
+		menu.addAction(QStringLiteral("Zoom"));
+		const CellBuffer b = up(menu, (menu.sizeHint().width() + cw - 1) / cw, 7);
+		const QString said = b.to_text();
+		printf("info: a menu of sections\n%s", qPrintable(said));
+		CHECK(said.contains(QStringLiteral(" Editing \u2500"))
+		      && said.contains(QStringLiteral(" A long name of a section \u2500")),
+		      "a menu's section has its name on its rule, whole");
+	}
+	{
+		QProgressBar bar;
+		bar.setValue(50);
+		bar.setFormat(QString());
+		const QString silent = row_of(up(bar, 20, 1), 0);
+		bar.setFormat(QStringLiteral("%p%"));
+		CellBuffer b(20, 1);
+		render_once(bar, b);
+		CHECK(!silent.contains(QLatin1Char('%'))
+		      && row_of(b, 0).contains(QStringLiteral("50%")),
+		      "a progress bar given an empty format has no words");
+	}
+	{
+		QTableWidget table(1, 2);
+		table.setFrameShape(QFrame::NoFrame);
+		table.verticalHeader()->hide();
+		table.setColumnWidth(0, 10 * cw);
+		QPixmap red(16, 16);
+		red.fill(Qt::red);
+		table.setHorizontalHeaderItem(0, new QTableWidgetItem(
+		    qApp->style()->standardIcon(QStyle::SP_MediaPlay), QString()));
+		table.setHorizontalHeaderItem(1, new QTableWidgetItem(
+		    QIcon(red), QStringLiteral("Name")));
+		const QString head = row_of(up(table, 24, 3), 0);
+		printf("info: headings with icons [%s]\n", qPrintable(head));
+		CHECK(head.indexOf(QStringLiteral("\u25ba")) == 1
+		      && head.indexOf(QStringLiteral("Name")) == 14,
+		      "a heading shows its icon, before its words");
+	}
+	{
+		const auto title = [&](Qt::Alignment at) {
+			QGroupBox g(QStringLiteral("Title"));
+			g.setCheckable(true);
+			g.setAlignment(at);
+			return int(row_of(up(g, 29, 3), 0).indexOf(QStringLiteral("[x] Title")));
+		};
+		const int left = title(Qt::AlignLeft), middle = title(Qt::AlignHCenter);
+		const int right = title(Qt::AlignRight);
+		printf("info: a checkable group's title at %d, %d and %d\n",
+		       left, middle, right);
+		CHECK(left == 0 && middle == 10 && right == 20,
+		      "a group box's title keeps its check box beside it, wherever it"
+		      " is aligned");
+	}
 }
 
 int suite_widgets() {
