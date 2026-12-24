@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3186 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3188 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -66381,3 +66381,13 @@ letters off, and the caret then shows where.
 
 And such an editor leaves the blanks out, so a run in a narrower font reached over the gap.
 A gap of three quarters of a blank keeps one.
+
+### 8.904 A tab widget asks for the room its border takes (2026-12-24)
+
+The page of a tab widget is a row and a column inside the border drawn round it
+(`SE_TabWidgetTabContents`), and the size asked for had Qt's four pixels for that border.
+So a dialog no larger than its minimum gave each page a row less than its layout needs, and
+the layout took it out of the rows it has: in SMPlayer's preferences a combo box stood on a
+group's bottom border, and check boxes were 15 pixels high. `CT_TabWidget` now counts the
+border's cells. In document mode no border is drawn, and the page is neither inset nor given
+room for one: a row and two columns more for it.

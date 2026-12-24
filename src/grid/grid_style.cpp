@@ -2249,7 +2249,10 @@ QRect GridStyle::sub_element_rect(SubElement se, const QStyleOption *opt,
 	//
 	// Each axis falls back on its own, so a pane too short to clear its
 	// border still keeps whatever the base style said about the other one.
-	if (se == SE_TabWidgetTabContents && opt) {
+	//
+	// And none at all in document mode, where no border is drawn.
+	const auto *const tabs = qstyleoption_cast<const QStyleOptionTabWidgetFrame *>(opt);
+	if (se == SE_TabWidgetTabContents && opt && !(tabs && tabs->lineWidth <= 0)) {
 		const int cw = GridMetrics::cw();
 		const int ch = GridMetrics::ch();
 		const QRect pane = QProxyStyle::subElementRect(SE_TabWidgetTabPane,
@@ -3420,6 +3423,19 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 	case CT_SizeGrip:
 		return QSize(0, 0);
 
+	// The page, the tabs and the border the page is inside of, by the cells
+	// SE_TabWidgetTabContents takes for it. Qt's own answer has four pixels
+	// for a border, so a dialog at its smallest was a row short in every page
+	// of a tab widget, and a layout short of a row takes it out of what it
+	// has: SMPlayer's preferences had a combo box on a group's bottom border.
+	case CT_TabWidget: {
+		const auto *const tabs = qstyleoption_cast<const QStyleOptionTabWidgetFrame *>(o);
+		if (!tabs) return QSize(width, snapped);
+		const int border = tabs->lineWidth > 0 ? 2 : 0;  // none in document mode
+		return QSize(((cs.width() + cw - 1) / cw + border) * cw,
+		             ((cs.height() + ch - 1) / ch + border) * ch);
+	}
+
 	// A maximised MDI window's buttons, in the corner of the menu bar, which
 	// is one row: two cells each, a mark and a space.
 	case CT_MdiControls: {
@@ -3435,7 +3451,6 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 	case CT_Menu:
 	case CT_ScrollBar:
 	case CT_Splitter:
-	case CT_TabWidget:
 	default:
 		return QSize(width, snapped);
 	}

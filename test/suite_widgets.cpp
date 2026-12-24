@@ -2758,6 +2758,34 @@ int suite_widgets() {
 		      "framed child's as well");
 	}
 
+	// AND THE SIZE A TAB WIDGET ASKS FOR HAS ROOM FOR THAT BORDER. 8.904.
+	for (const bool document : {false, true}) {
+		QTabWidget tabs;
+		tabs.setDocumentMode(document);
+		auto *page = new QWidget;
+		auto *v = new QVBoxLayout(page);
+		for (int i = 0; i < 4; ++i)
+			v->addWidget(new QCheckBox(QStringLiteral("a check box, one row")));
+		tabs.addTab(page, QStringLiteral("T"));
+		tabs.setAttribute(Qt::WA_DontShowOnScreen);
+		tabs.resize(tabs.minimumSizeHint());
+		tabs.show();
+		QCoreApplication::processEvents();
+		const int rows = tabs.height() / GridMetrics::ch();
+		printf("info: a tab widget %d rows high gives its page %dx%d of %dx%d\n",
+		       rows, page->width(), page->height(), page->minimumSizeHint().width(),
+		       page->minimumSizeHint().height());
+		if (document) {
+			CHECK(rows == 5 && page->height() == page->minimumSizeHint().height(),
+			      "one in document mode has no border and takes no room for one");
+			continue;
+		}
+		CHECK(page->height() >= page->minimumSizeHint().height()
+		      && page->width() >= page->minimumSizeHint().width(),
+		      "a tab widget at its smallest has room for its page inside the"
+		      " border it draws");
+	}
+
 	// The same handle between FRAMED panes, where it must not render.
 	//
 	// Reported from fuzzypickles, whose chat tab splits two framed panes:

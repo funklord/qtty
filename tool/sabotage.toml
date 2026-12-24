@@ -439,7 +439,7 @@ check = "a splitter between framed panes leaves a gap, not a third rule"
 [[sabotage]]
 name = "a tab page is inset by the base style's pixel frame again"
 file = "src/grid/grid_style.cpp"
-find = "\tif (se == SE_TabWidgetTabContents && opt) {"
+find = "\tif (se == SE_TabWidgetTabContents && opt && !(tabs && tabs->lineWidth <= 0)) {"
 into = "\tif (false) {"
 count = 1
 check = "a tab widget's page clears the border it draws"
@@ -14188,3 +14188,19 @@ find = "type == FixedFont ? Qtty::fixed_font(font) : font"
 into = "font"
 count = 1
 check = "a program that asks for the system's fixed font has the grid's"
+
+[[sabotage]]
+name = "a tab widget asks for no border's room"
+file = "src/grid/grid_style.cpp"
+find = "((cs.height() + ch - 1) / ch + border) * ch);"
+into = "((cs.height() + ch - 1) / ch + border / 2) * ch);"
+count = 1
+check = "a tab widget at its smallest has room for its page inside the"
+
+[[sabotage]]
+name = "a page in document mode clears a border that is not there"
+file = "src/grid/grid_style.cpp"
+find = "opt && !(tabs && tabs->lineWidth <= 0)) {"
+into = "opt) {"
+count = 1
+check = "one in document mode has no border and takes no room for one"
