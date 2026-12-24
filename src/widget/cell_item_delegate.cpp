@@ -134,6 +134,8 @@ void CellItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
 	Color bg;
 	if (opt.backgroundBrush.style() != Qt::NoBrush)
 		bg = bg_for(opt.backgroundBrush.color().rgba());
+	// The view's own ground otherwise, which the style has left there.
+	if (bg.kind() == Color::Default) bg = buffer.at(c.left(), c.top()).bg;
 	const Color fg = text_on(fg_for(opt.palette.color(QPalette::Text).rgba()), bg);
 
 	int row = c.top();

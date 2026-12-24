@@ -469,6 +469,147 @@ int suite_widgets() {
 		CHECK(a1 == QStringLiteral("<Hi>") && a3 == QStringLiteral("<Hi>")
 		      && a4 == QStringLiteral("Hi"),
 		      "a button that a style sheet only colours is a button still");
+		// A SHEET THAT SAYS NOTHING OF THE BUTTON LEAVES IT AS IT IS, its menu's
+		// arrow too: the brackets were there twice, `<OK>    >`. One that pads
+		// it has two rows of it, and the brackets were in the wrong one.
+		const auto button_with = [&](const char *sheet, int rows, bool menu) {
+			QWidget host;
+			QPushButton b(QStringLiteral("Hi"), &host);
+			QMenu choices;
+			if (menu) b.setMenu(&choices);
+			b.setStyleSheet(QString::fromLatin1(sheet));
+			b.setGeometry(cw, 0, 10 * cw, rows * ch);
+			show(host, 12, rows);
+			CellBuffer had(12, rows);
+			render_once(host, had);
+			GridGuard::reset();
+			return had.to_text().split(QLatin1Char('\n'));
+		};
+		const QString plain_menu = button_with("", 1, true).value(0);
+		CHECK(plain_menu.contains(QStringLiteral("Hi\u25be>"))
+		      && button_with("QLabel{color:red}", 1, true).value(0) == plain_menu
+		      && button_with("QLabel{color:red}", 1, false).value(0)
+		         == button_with("", 1, false).value(0),
+		      "a button under a sheet that is not about it has its brackets once");
+		const QStringList padded = button_with("padding:2px", 2, false);
+		CHECK(padded.value(0).trimmed().isEmpty()
+		      && padded.value(1).startsWith(QStringLiteral(" <"))
+		      && padded.value(1).contains(QStringLiteral("Hi"))
+		      && padded.value(1).trimmed().endsWith(QLatin1Char('>')),
+		      "and one with padding has them in the row of its words");
+
+		// A round corner is as good as a square one, wherever Qt draws it from.
+		const auto boxed_with = [&](int radius) {
+			QLabel l(QStringLiteral("Hi"));
+			l.setAlignment(Qt::AlignCenter);
+			l.setStyleSheet(QStringLiteral("border:1px solid #888;"
+			                               "border-radius:%1px").arg(radius));
+			show(l, 12, 3);
+			CellBuffer had(12, 3);
+			render_once(l, had);
+			GridGuard::reset();
+			return had.to_text();
+		};
+		bool all_round = boxed_with(0).contains(QChar(0x250C));
+		for (const int radius : {2, 4, 6, 8, 10})
+			all_round = all_round && boxed_with(radius) == boxed_with(0);
+		CHECK(all_round, "a border with round corners is closed at all four");
+
+		// The ground a program gives a field to say it is wrong.
+		const auto ground_of = [&](QWidget &w) {
+			// In a window, since a window's own ground is Qt's to draw.
+			QWidget host;
+			w.setParent(&host);
+			w.setGeometry(0, 0, 12 * cw, ch);
+			show(host, 12, 1);
+			CellBuffer had(12, 1);
+			render_once(host, had);
+			w.setParent(nullptr);
+			GridGuard::reset();
+			for (int x = 0; x < 12; ++x)
+				if (had.at(x, 0).bg != had.at(0, 0).bg) return Color();
+			return had.at(0, 0).bg;
+		};
+		const Color pink = Color::rgb(qRgb(255, 204, 204));
+		const QString wrong = QStringLiteral("background:#ffcccc");
+		QLineEdit by_sheet(QStringLiteral("x")), by_palette(QStringLiteral("x"));
+		QPalette pal = by_palette.palette();
+		pal.setColor(QPalette::Base, QColor(255, 204, 204));
+		by_palette.setPalette(pal);
+		by_sheet.setStyleSheet(wrong);
+		QSpinBox spin;
+		spin.setPalette(pal);
+		QComboBox combo;
+		combo.addItem(QStringLiteral("x"));
+		combo.setStyleSheet(QStringLiteral("QComboBox{%1}").arg(wrong));
+		QPushButton push(QStringLiteral("x"));
+		push.setStyleSheet(QStringLiteral("QPushButton{%1}").arg(wrong));
+		CHECK(ground_of(by_sheet) == pink && ground_of(by_palette) == pink,
+		      "a field has the ground its program gives it, to say it is wrong");
+		CHECK(ground_of(spin) == pink, "and a spin box, the whole of it");
+		CHECK(ground_of(combo) == pink && ground_of(push) == pink,
+		      "and a combo box and a button");
+
+		// Chinese in a field too long for it, which took the brackets away.
+		QWidget page;
+		QLineEdit wide(QString::fromUtf8("a\u6f22\u5b57\u6f22\u5b57\u6f22\u5b57"
+		                                 "\u6f22\u5b57\u6f22\u5b57"), &page);
+		bool closed = true;
+		for (int cells = 8; cells <= 9; ++cells) {
+			wide.setGeometry(cw, 0, cells * cw, ch);
+			show(page, 14, 1);
+			for (const int at : {0, 4, 7, 11}) {
+				wide.setCursorPosition(at);
+				CellBuffer had(14, 1);
+				render_once(page, had);
+				closed = closed && had.at(1, 0).ch == QStringLiteral("[")
+				    && had.at(cells, 0).ch == QStringLiteral("]");
+			}
+		}
+		GridGuard::reset();
+		CHECK(closed, "a wide letter cut by a field's edge leaves its bracket");
+
+		// A tool tip in HTML is a button's name without its tags.
+		QToolButton icon_only;
+		QPixmap dot(16, 16);
+		dot.fill(Qt::red);
+		icon_only.setIcon(dot);
+		icon_only.setToolTip(QStringLiteral(
+		    "<div style=\"white-space:pre\">Close <b>it</b></div>\nnow"));
+		CHECK(render(icon_only) == QStringLiteral("[Close it]"),
+		      "a button named by a tool tip in HTML has its words and no tags");
+
+		// A theme that names its surfaces, where the terminal has sixteen colours.
+		const CellTheme had_theme = theme();
+		set_theme(CellTheme::from_palette(QApplication::palette()));
+		QListWidget list;
+		list.addItem(QStringLiteral("one"));
+		list.addItem(QStringLiteral("two"));
+		list.setCurrentRow(0);
+		QWidget every;
+		auto *const col = new QVBoxLayout(&every);
+		col->addWidget(new QPushButton(QStringLiteral("Push")));
+		col->addWidget(new QLineEdit(QStringLiteral("text")));
+		col->addWidget(new QSpinBox);
+		col->addWidget(&list);
+		show(every, 20, 8);
+		CellBuffer sixteen(20, 8);
+		render_once(every, sixteen);
+		int inked = 0, unseen = 0;
+		for (int y = 0; y < 8; ++y)
+			for (int x = 0; x < 20; ++x) {
+				const Cell &one = sixteen.at(x, y);
+				if (one.ch.trimmed().isEmpty()) continue;
+				++inked;
+				if (one.bg.kind() == Color::Default || one.fg.kind() == Color::Default
+				    || one.fg.to_ansi16() == one.bg.to_ansi16()) ++unseen;
+			}
+		list.setParent(nullptr);
+		set_theme(had_theme);
+		GridGuard::reset();
+		printf("info: %d inked cells, %d in the colour they stand on\n", inked, unseen);
+		CHECK(inked > 40 && !unseen,
+		      "with the palette for a theme all can be read in sixteen colours");
 		CHECK(a2 == QStringLiteral("\u2500\u2500\u2500\u2500Hi\u2500\u2500\u2500\u2500"),
 		      "and one it gives a border has the border, in one row of it");
 	}

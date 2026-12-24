@@ -4142,15 +4142,31 @@ int suite_render(bool record) {
 		      "and a series moves by a quarter of a row, not by a whole one");
 
 		// An outline that is mostly rules keeps them.
-		Qtty::CellBuffer card(16, 6);
-		{
+		const QRectF about(cw * 1.5, ch * 1.5, cw * 12, ch * 3);
+		QStringList cards;
+		for (const int radius : {0, 2, 4, 8, 15}) {
+			Qtty::CellBuffer card(16, 6);
 			Qtty::CellPaintDevice dev(card);
 			QPainter p(&dev);
 			p.setPen(QColor(200, 0, 0));
-			p.drawRoundedRect(QRectF(cw * 1.5, ch * 1.5, cw * 12, ch * 3), 4, 4);
+			if (radius) p.drawRoundedRect(about, radius, radius);
+			else        p.drawRect(about);
+			p.end();
+			cards << card.to_text();
 		}
-		check(at(card, 6, 1) == 0x2500 && at(card, 1, 3) == 0x2502,
-		      "while a rounded box is still drawn in rules");
+		check(cards.first().contains(QChar(0x250C)) && cards.count(cards.first()) == 5,
+		      "while a rounded box is still drawn in rules, its corners the"
+		      " corners of the box they are of");
+		// Round enough to be seen round, and mostly rules all the same.
+		Qtty::CellBuffer large(50, 16);
+		{
+			Qtty::CellPaintDevice dev(large);
+			QPainter p(&dev);
+			p.drawRoundedRect(QRectF(cw * 1.5, ch * 1.5, cw * 46, ch * 12),
+			                  cw * 3, cw * 3);
+		}
+		check(at(large, 24, 1) == 0x2500 && at(large, 1, 7) == 0x2502,
+		      "and one with wide curves has rules for its sides");
 
 		// In pixels the dots are drawn, not looked for in a font.
 		Qtty::CellBuffer dot(2, 1);

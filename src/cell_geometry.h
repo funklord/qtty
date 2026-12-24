@@ -243,8 +243,15 @@ inline Color text_on(const Color &ink, const Color &ground) {
 	if (ink.kind() != Color::Default || ground.kind() != Color::Rgb) return ink;
 	const QRgb v = ground.value();
 	const int light = (qRed(v) * 299 + qGreen(v) * 587 + qBlue(v) * 114) / 1000;
-	return light >= 128 ? Color::rgb(qRgb(0, 0, 0))
-	                    : Color::rgb(qRgb(255, 255, 255));
+	const Color text = light >= 128 ? Color::rgb(qRgb(0, 0, 0))
+	                                : Color::rgb(qRgb(255, 255, 255));
+	// Of sixteen colours the ground has the one its role was given, which is
+	// the terminal's black for a program's white paper: the ink is chosen for
+	// that one as well, or from_palette()'s theme was black on black there.
+	const int index = ground.authored_ansi16();
+	if (index < 0) return text;
+	const bool pale = (0b1110'1100'1100'1100 >> index) & 1;
+	return text.with_ansi16(pale ? 0 : index == 8 ? 15 : 7);
 }
 
 // A STROKE colour, which needed a rule of its own and did not have one --

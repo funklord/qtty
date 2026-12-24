@@ -1,6 +1,7 @@
 // src/render/cell_paint.cpp -- CellPaintDevice / CellPaintEngine (section 5.4).
 #include "qtty/paint.h"
 #include "film.h"
+#include <utility>
 #include <QtMath>
 #include <QLoggingCategory>
 #include "qtty/application.h"
@@ -1946,9 +1947,11 @@ void CellPaintEngine::drawTextItem(const QPointF &p, const QTextItem &ti) {
 // leading clusters. Cut, not elided -- a clip is not a shortage of room and
 // an ellipsis would be qtty inventing a character nobody drew.
 //
-// A cluster straddling the edge is kept whole, which draws at most one cell
-// more than allowed. Same direction as taking the clip's bounding rectangle:
-// under-clip rather than lose a glyph.
+// A wide cluster straddling the edge is kept whole where the cell past it is
+// blank, under-clip rather than lose a glyph: a label's room in pixels may be
+// half a cell short of its text. Where something is drawn there it is not, and
+// the half inside is blank: a field of Chinese lost its bracket, and a scrolled
+// area the border at its side.
 void CellPaintEngine::place_run(TextRun &run, int col, int row,
                                 const std::optional<QRect> &clip) {
 	CellBuffer &buf = dev_->buffer();
@@ -1977,6 +1980,15 @@ void CellPaintEngine::place_run(TextRun &run, int col, int row,
 		const int w = cluster_width(cl);
 		if (run.cells && x >= run.col && x + w <= run.col + run.cells
 		    && x + w <= buf.cols()) {
+			if (clip && w == 2 && (x < clip->left() || x + 1 > clip->right())) {
+				const bool before = x < clip->left();
+				if (buf.at(before ? x : x + 1, row).ch != QStringLiteral(" ")) {
+					buf.put_cluster(before ? x + 1 : x, row, QStringLiteral(" "),
+					                Color(), Color(), run.attrs);
+					x += w;
+					continue;
+				}
+			}
 			for (int i = 0; i < w; ++i) settle_edge(buf.at(x + i, row));
 			const Attrs had = buf.at(x, row).attrs & Attrs(Attr::Reverse);
 			// Blended per cell, so a translucent string over two different
@@ -2138,6 +2150,87 @@ static bool separate_rects(const QPainterPath &path, const QTransform &xf,
 // how finely to subdivide a curve from the size of the thing it is
 // subdividing, so flattening in logical coordinates and mapping afterwards
 // makes a path that is scaled up come out as visible straight runs.
+// A PATH WITH ITS SMALL ROUNDED CORNERS MADE SQUARE ONES, or nothing where
+// that leaves a curve in it. Within a cell or two the curve is a dot beside
+// the rules it joins, or takes the corner's place: a box with
+// `border-radius: 4px`, as half the style sheets there are have it, stood open
+// at all four. Led on to where they meet, its two ends are a corner as any two
+// rules are.
+//
+// Only what is a box's: a quarter turn between two lines of the path, or the
+// half of one by itself, which is how Qt draws each side of a sheet's border.
+// Without a line it is an ellipse.
+static std::optional<QPainterPath> squared(const QPainterPath &path) {
+	const int n = path.elementCount();
+	const qreal cw = GridMetrics::cw(), ch = GridMetrics::ch();
+	const bool lone = n == 4 && path.elementAt(1).type == QPainterPath::CurveToElement;
+	const auto level = [](const QPointF &d) {
+		return d.x() != 0 && std::abs(d.y()) <= 0.02 * std::abs(d.x());
+	};
+	const auto upright = [](const QPointF &d) {
+		return d.y() != 0 && std::abs(d.x()) <= 0.02 * std::abs(d.y());
+	};
+	bool lines = lone;
+	QPainterPath out;
+	for (int i = 0; i < n; ++i) {
+		const QPainterPath::Element e = path.elementAt(i);
+		if (e.type == QPainterPath::MoveToElement) { out.moveTo(e); continue; }
+		const QPointF a = out.currentPosition();
+		if (e.type == QPainterPath::LineToElement) {
+			lines = lines || QPointF(e) != a;
+			out.lineTo(e);
+			continue;
+		}
+		if (i + 2 >= n) return std::nullopt;
+		const QPointF c2 = path.elementAt(i + 1), b = path.elementAt(i + 2);
+		const QPointF leaves = QPointF(e) - a, comes = b - c2, off = b - a;
+		i += 2;
+		if (std::abs(off.x()) > 2 * cw || std::abs(off.y()) > ch)
+			return std::nullopt;
+		if (level(leaves) && upright(comes)) {
+			out.lineTo(b.x(), a.y());
+			out.lineTo(b);
+		} else if (upright(leaves) && level(comes)) {
+			out.lineTo(a.x(), b.y());
+			out.lineTo(b);
+		} else if (lone && (level(leaves) || upright(leaves)
+		                    || level(comes) || upright(comes))) {
+			// The side it belongs to, from the corner on: half the turn
+			// covers sin 45 of the way there. A cell and a half of it, so
+			// that it is seen to leave the corner's own cell.
+			const bool first = level(leaves) || upright(leaves);
+			const QPointF end = first ? a : b, way = (first ? b : a) - end;
+			const QPointF to = (level(leaves) || level(comes)
+			    ? QPointF(way.x(), 0) : QPointF(0, way.y())) / std::sqrt(0.5);
+			const qreal had = std::max(std::abs(to.x()), std::abs(to.y()));
+			const qreal least = 1.5 * (to.x() != 0 ? cw : ch);
+			if (had <= 0) return std::nullopt;
+			out = QPainterPath(end + to);
+			out.lineTo(end + to - to / had * std::max(had, least));
+		} else {
+			return std::nullopt;
+		}
+	}
+	if (!lines) return std::nullopt;
+	return out;
+}
+
+// Whether a path of lines is an upright rectangle and nothing more.
+static bool is_its_bounds(const QPainterPath &path) {
+	const QRectF r = path.boundingRect();
+	const auto at = [](qreal a, qreal b) { return std::abs(a - b) < 0.01; };
+	if (r.isEmpty() || !at(path.elementAt(0).x, path.currentPosition().x())
+	    || !at(path.elementAt(0).y, path.currentPosition().y())) return false;
+	for (int i = 1; i < path.elementCount(); ++i) {
+		const QPointF a = path.elementAt(i - 1), b = path.elementAt(i);
+		if (path.elementAt(i).type != QPainterPath::LineToElement) return false;
+		if (!(at(a.x(), b.x()) && (at(a.x(), r.left()) || at(a.x(), r.right())))
+		    && !(at(a.y(), b.y()) && (at(a.y(), r.top()) || at(a.y(), r.bottom()))))
+			return false;
+	}
+	return true;
+}
+
 void CellPaintEngine::drawPath(const QPainterPath &path) {
 	if (segment_sink_) return;
 	const std::optional<QRect> clip = clip_cells();
@@ -2149,9 +2242,14 @@ void CellPaintEngine::drawPath(const QPainterPath &path) {
 	for (int i = 0; i < path.elementCount() && !round; ++i)
 		round = path.elementAt(i).type == QPainterPath::CurveToElement;
 	const bool full = brush_.style() != Qt::NoBrush;
+	std::optional<QPainterPath> box;
+	if (round && pen_.style() != Qt::NoPen && xf_.type() <= QTransform::TxTranslate)
+		box = squared(path);
 	std::optional<CellPaintDevice::Edge> e;
 	if (round && !full) {
-		const QRectF m = xf_.mapRect(path.boundingRect()).translated(origin);
+		QRectF of = path.boundingRect();
+		if (box) of |= box->boundingRect();
+		const QRectF m = xf_.mapRect(of).translated(origin);
 		if (m.width() <= 4 * GridMetrics::cw() && m.height() <= 2 * GridMetrics::ch())
 			e = begin_edge(m, true);
 	}
@@ -2183,7 +2281,16 @@ void CellPaintEngine::drawPath(const QPainterPath &path) {
 				             path.fillRule() == Qt::WindingFill, clip);
 		}
 	}
-	if (pen_.style() != Qt::NoPen)
+	if (box && is_its_bounds(*box)) {
+		// A box is one, as drawRect() has it.
+		const QBrush had = std::exchange(brush_, QBrush(Qt::NoBrush));
+		fill_rectf(box->boundingRect());
+		brush_ = had;
+	} else if (box)
+		for (const QPolygonF &poly : box->toSubpathPolygons())
+			for (int i = 0; i + 1 < poly.size(); ++i)
+				line(QLineF(poly.at(i), poly.at(i + 1)));
+	else if (pen_.style() != Qt::NoPen)
 		for (const QPolygonF &poly : path.toSubpathPolygons(xf_))
 			stroke_polyline(poly.translated(origin), false, clip);
 	end_edge(e);
@@ -2945,6 +3052,12 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 		const QRectF m = xf_.mapRect(rn).translated(dev_->origin);
 		if (m.width() <= 2 && m.height() * 2 > GridMetrics::ch())
 			caret_ = m.topLeft();
+		// Not even in a blank cell where a field has a ground of its own: at
+		// the end of what is typed it was a black block.
+		if (caret_ == m.topLeft() && painter()
+		    && dynamic_cast<const QLineEdit *>(painter()->device())
+		    && dev_->buffer().at(c.left(), c.top()).bg.kind() != Color::Default)
+			return;
 		const qreal mid = m.center().y();
 		if (fold_into_underline(QPointF(m.left(), mid),
 		                        QPointF(m.right(), mid)))

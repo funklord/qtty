@@ -66032,3 +66032,33 @@ which one is drawn.
 **A widget being snapped does not stop those in it from being.** One flag held
 off every widget while `setGeometry()` ran, and that call lays out what is
 inside; it is the widget itself that is held off now.
+
+### 8.884 A program's style sheet, and the ground it gives a control (2026-12-24)
+
+Qt Creator, Scribus and FreeCAD draw their own look with style sheets, and what
+was wrong in them was general.
+
+- **A round corner is a corner.** `border-radius: 4px` is a curve within one cell,
+  which was drawn as a dot beside the two rules it joins or in the place of the
+  corner. `squared()` leads the two ends on to where they meet, for a quarter
+  turn no larger than two columns and a row. Rounder than that is drawn round.
+- **A button under a sheet had its brackets twice**, `<OK>    >`, where the sheet
+  said nothing of it: the bevel draws them for a sheet that has Qt write the
+  words, and the label again. With padding they were in another row than the
+  words. `button_ends()` says where they are for both.
+- **A field, spin box, combo box or button given a ground has it**: the pink of a
+  wrong entry, by sheet or by palette. A ground that is one of the palette's
+  surfaces is still the theme's to decide. This makes true what 0b says of a
+  button with a ground and no border.
+- **With `CellTheme::from_palette()` for a theme and sixteen colours, all but
+  the fields was black on black**: the ink was chosen for the ground's pixels
+  and not for the colour the role is given there. `text_on()` asks for both, and
+  an item keeps the ground its view has.
+- **A wide letter cut by a clip edge no longer takes the cell past it** where
+  something is drawn there, a field's bracket or a scroll area's border. It is
+  kept whole over a blank, as before.
+- A tool tip that names a button gives its first line, without the HTML in it.
+
+Left: a control with a border and padding in a sheet is two rows, the words on
+the lower one. The padding is what the program asked for, and one row has no
+place for the border.

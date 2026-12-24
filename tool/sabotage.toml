@@ -10282,7 +10282,7 @@ file = "src/render/cell_paint.cpp"
 find = "\tconst bool dots = bare_only_ || cells - straight > cells / 3;"
 into = "\tconst bool dots = cells - straight > 0;"
 count = 1
-check = "while a rounded box is still drawn in rules"
+check = "and one with wide curves has rules for its sides"
 
 # A plot made a mosaic where there are no pictures.
 [[sabotage]]
@@ -13394,3 +13394,99 @@ find = "\t\t    && (active->geometry().contains(px) || modal_blocks(active, show
 into = "\t\t    && (active || modal_blocks(active, shown)"
 count = 1
 check = "nor does it take a click in the other window, and the one it is"
+
+[[sabotage]]
+name = "a rounded box is drawn with its curves"
+file = "src/render/cell_paint.cpp"
+find = "\t\tbox = squared(path);"
+into = "\t\t(void)squared;"
+count = 1
+check = "while a rounded box is still drawn in rules, its corners the"
+
+[[sabotage]]
+name = "half a corner ends where it does in pixels"
+file = "src/render/cell_paint.cpp"
+find = "std::max(had, least)"
+into = "had"
+count = 1
+check = "a border with round corners is closed at all four"
+
+[[sabotage]]
+name = "the bevel's brackets stay beside the label's"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\tif (under_a_sheet(w) && !qobject_cast<const QCommandLinkButton *>(w)) {\n\t\t\t\t\tconst auto"
+into = "\t\t\t\tif (false) {\n\t\t\t\t\tconst auto"
+count = 1
+check = "a button under a sheet that is not about it has its brackets once"
+
+[[sabotage]]
+name = "a padded button's brackets are where an unpadded one's are"
+file = "src/grid/grid_style.cpp"
+find = "\tif (words == ours) {"
+into = "\tif (true) {"
+count = 1
+check = "and one with padding has them in the row of its words"
+
+[[sabotage]]
+name = "a field has the terminal's ground whatever it is given"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\tfield.bg = bg_for(opt->palette.color(QPalette::Base).rgba());\n"
+into = ""
+count = 1
+check = "a field has the ground its program gives it, to say it is wrong"
+
+[[sabotage]]
+name = "a spin box has the terminal's ground whatever it is given"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\tlay_own_ground(b, c, opt, QPalette::Base);\n"
+into = ""
+count = 1
+check = "and a spin box, the whole of it"
+
+[[sabotage]]
+name = "a combo box has the terminal's ground whatever it is given"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\tlay_own_ground(b, c, opt, QPalette::Button);\n"
+into = ""
+count = 1
+check = "and a combo box and a button"
+
+[[sabotage]]
+name = "a wide letter is written over what is past the clip"
+file = "src/render/cell_paint.cpp"
+find = "if (clip && w == 2 && (x < clip->left()"
+into = "if (false && (x < clip->left()"
+count = 1
+check = "a wide letter cut by a field's edge leaves its bracket"
+
+[[sabotage]]
+name = "a tool tip is a name as it is written"
+file = "src/grid/grid_style.cpp"
+find = "\tconst QString plain = Qt::mightBeRichText(tip)\n"
+into = "\tconst QString plain = false\n"
+count = 1
+check = "a button named by a tool tip in HTML has its words and no tags"
+
+[[sabotage]]
+name = "an ink is chosen for the ground's pixels alone"
+file = "src/cell_geometry.h"
+find = "\tif (index < 0) return text;"
+into = "\tif (index < 16) return text;"
+count = 1
+check = "with the palette for a theme all can be read in sixteen colours"
+
+[[sabotage]]
+name = "a selected item is on the terminal's ground"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\t\t   ? theme().background(QPalette::Base)\n\t\t\t\t\t   : dev->buffer().at(c.left(), c.top()).bg;"
+into = "\t\t\t\t\t   ? theme().background(QPalette::Base) : Color();"
+count = 1
+check = "with the palette for a theme all can be read in sixteen colours"
+
+[[sabotage]]
+name = "a button has the terminal's ground whatever it is given"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\tlay_own_ground(dev->buffer(), widget_cells(w->rect(), p, dev, w),\n\t\t\t\t               opt, QPalette::Button);\n"
+into = ""
+count = 1
+check = "and a combo box and a button"

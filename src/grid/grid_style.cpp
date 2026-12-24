@@ -47,6 +47,8 @@
 #include <QLineEdit>
 #include <QMdiSubWindow>
 #include <QtMath>
+#include <QTextDocumentFragment>
+#include <QTextDocument>          // Qt::mightBeRichText(), before Qt 6
 #include <QToolButton>
 #include <QToolBar>
 #include <QWidget>
@@ -402,6 +404,14 @@ static QString standard_mark(const QIcon &icon, Qt::LayoutDirection dir) {
 	}
 }
 
+// A tool tip as a name for what it is of: its first line, and the words of it
+// where it is written in HTML. Qt Creator's were `[<div style="w]`.
+static QString tip_words(const QString &tip) {
+	const QString plain = Qt::mightBeRichText(tip)
+	    ? QTextDocumentFragment::fromHtml(tip).toPlainText() : tip;
+	return plain.trimmed().section(QLatin1Char('\n'), 0, 0).trimmed();
+}
+
 static QString tool_button_label(const QStyleOptionToolButton *tb, const QWidget *w) {
 	// A button whose whole content is an ARROW -- the scroll and navigation
 	// buttons Qt builds, and any QToolButton given an arrowType -- rendered
@@ -508,10 +518,10 @@ static QString tool_button_label(const QStyleOptionToolButton *tb, const QWidget
 	// application nothing new -- which is why this is unconditional rather
 	// than a hint. section 8 records that divergence.
 	if (text.isEmpty() && w) {
-		text = w->toolTip();
+		text = tip_words(w->toolTip());
 		if (text.isEmpty()) {
 			if (auto *btn = qobject_cast<const QToolButton *>(w))
-				if (QAction *a = btn->defaultAction()) text = a->toolTip();
+				if (QAction *a = btn->defaultAction()) text = tip_words(a->toolTip());
 		}
 		text = strip_mnemonic(text);
 	}
@@ -534,7 +544,7 @@ static QString tool_button_label(const QStyleOptionToolButton *tb, const QWidget
 static QString push_button_label(const QStyleOptionButton *b, const QWidget *w) {
 	QString text = strip_mnemonic(b->text);
 	if (!text.isEmpty() || b->icon.isNull()) return text;
-	if (w) text = strip_mnemonic(w->toolTip());
+	if (w) text = strip_mnemonic(tip_words(w->toolTip()));
 	if (text.isEmpty()) text = standard_mark(b->icon, b->direction);
 	if (text.isEmpty() && w) text = strip_mnemonic(w->accessibleName());
 	return text;
@@ -1725,12 +1735,58 @@ static void draw_title_buttons(CellBuffer &b, const QRect &c, const QWidget *w,
 // height to write in: one given `color: red` was not on the screen at all.
 static QRect button_words(const QStyleOptionButton *b, const QWidget *w) {
 	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
-	const int room = qMax(cw, b->rect.width() - 2 * cw);
+	const bool menu = b->features & QStyleOptionButton::HasMenu;
+	const int room = qMax(cw, b->rect.width() - (menu ? 3 : 2) * cw);
 	const int words = text_cells(strip_mnemonic(push_button_label(b, w))) * cw;
-	const bool plain = b->icon.isNull() && words > 0
-	    && !(b->features & QStyleOptionButton::HasMenu);
+	const bool plain = b->icon.isNull() && words > 0 && !menu;
 	return QRect(b->rect.left() + cw, b->rect.top(),
 	             plain ? qMin(words, room) : room, ch);
+}
+
+// A control's own ground, where a program or its style sheet gives it one that
+// is no surface of the palette's: a field turned pink for a wrong entry, which
+// said nothing here. Only that; the palette's own are the theme's to decide.
+static void lay_own_ground(CellBuffer &b, const QRect &c, const QStyleOption *opt,
+                           QPalette::ColorRole role) {
+	const QBrush &brush = opt->palette.brush(role);
+	if (brush.style() != Qt::SolidPattern || brush.color().alpha() < 255
+	    || role_of(brush.color().rgba(), ground_roles()) != QPalette::NoRole)
+		return;
+	Cell v;
+	v.bg = bg_for(brush.color().rgba());
+	b.fill(c, v);
+}
+
+static bool under_a_sheet(const QWidget *w) {
+	return w && qstrcmp(w->style()->metaObject()->className(),
+	                    "QStyleSheetStyle") == 0;
+}
+
+// The two cells of such a button's brackets. A sheet that gives it padding
+// puts the words where it likes, in the middle of two rows as a rule: they are
+// at the button's own ends then, in the row the words are in.
+static QPair<QPoint, QPoint> button_ends(const QStyleOptionButton *given,
+                                         QPainter *p, CellPaintDevice *dev,
+                                         const QWidget *w) {
+	// Of the whole button: the bevel is asked for less its margin, and the
+	// label for the words' part of it.
+	QStyleOptionButton whole(*given);
+	whole.rect = w->rect();
+	const QStyleOptionButton *const b = &whole;
+	const QRect ours = button_words(b, w);
+	const QRect words = w->style()->subElementRect(QStyle::SE_PushButtonContents,
+	                                               b, w);
+	if (words == ours) {
+		const QRect at = cells_of(ours, p, dev, w);
+		const bool menu = b->features & QStyleOptionButton::HasMenu;
+		return {at.topLeft() - QPoint(1, 0), at.topRight() + QPoint(menu ? 2 : 1, 0)};
+	}
+	const int ch = GridMetrics::ch();
+	const QRect all = widget_cells(b->rect, p, dev, w);
+	const int down = qRound((words.top() + (words.height() - ch) / 2.0
+	                         - b->rect.top()) / ch);
+	const int row = qBound(all.top(), all.top() + down, all.bottom());
+	return {QPoint(all.left(), row), QPoint(all.right(), row)};
 }
 
 // What a tab is called. One with an icon and no words, a sidebar's, is called
@@ -1745,7 +1801,7 @@ static QString tab_label(const QStyleOptionTab *t, const QWidget *w) {
 	const auto *const numbered = qstyleoption_cast<const QStyleOptionTabV4 *>(t);
 	const int index = numbered ? numbered->tabIndex : -1;
 #endif
-	return bar->tabToolTip(index).section(QLatin1Char('\n'), 0, 0);
+	return tip_words(bar->tabToolTip(index));
 }
 
 GridStyle::GridStyle() : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion"))) {}
@@ -3494,7 +3550,9 @@ void GridStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPai
 			// asks for no BOUNDARY, which is not the same as asking to be
 			// transparent, and the frameless editor is exactly the one an
 			// item view opens.
-			dev->buffer().fill(c, Cell{});
+			Cell field;
+			field.bg = bg_for(opt->palette.color(QPalette::Base).rgba());
+			dev->buffer().fill(c, field);
 			dev->cleared(c);
 			if (le && !le->hasFrame()) return;
 			if (c.height() >= 3) {
@@ -3845,25 +3903,41 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 			// sheet that colours a button has Qt write the words, and asks
 			// here for the rest: without them nothing said it was a button.
 			if (auto *b = qstyleoption_cast<const QStyleOptionButton *>(opt);
-			    b && w && qstrcmp(w->style()->metaObject()->className(),
-			                      "QStyleSheetStyle") == 0
+			    b && under_a_sheet(w)
 			    && !qobject_cast<const QCommandLinkButton *>(w)) {
-				const QRect words = button_words(b, w);
 				const Attrs ba = label_attrs(opt, w,
 				    (((opt->state & (State_HasFocus | State_Sunken | State_On))
 				      || owns_focus(w)) ? Attrs(Attr::Reverse) : Attrs())
 				    | ((b->features & QStyleOptionButton::DefaultButton)
 				       ? Attrs(Attr::Bold) : Attrs()));
-				const QRect at = cells_of(words, p, dev, w);
-				dev->buffer().put_cluster(at.left() - 1, at.top(),
+				const auto [first, last] = button_ends(b, p, dev, w);
+				lay_own_ground(dev->buffer(), widget_cells(w->rect(), p, dev, w),
+				               opt, QPalette::Button);
+				dev->buffer().put_cluster(first.x(), first.y(),
 				                          QStringLiteral("<"), Color(), Color(), ba);
-				dev->buffer().put_cluster(at.right() + 1, at.top(),
+				if (b->features & QStyleOptionButton::HasMenu)
+					dev->buffer().put_cluster(last.x() - 1, last.y(),
+					                          QStringLiteral("▾"), Color(), Color(), ba);
+				dev->buffer().put_cluster(last.x(), last.y(),
 				                          QStringLiteral(">"), Color(), Color(), ba);
 			}
 			return;
 		case CE_PushButtonLabel:
 			if (auto *b = qstyleoption_cast<const QStyleOptionButton *>(opt)) {
 				QRect bc = w ? widget_cells(w->rect(), p, dev, w) : c;
+				// A sheet that says nothing of this button, or only its font,
+				// leaves the words to this, and has had the bevel above draw
+				// brackets for its own: `<OK▾>  >`.
+				if (under_a_sheet(w) && !qobject_cast<const QCommandLinkButton *>(w)) {
+					const auto [first, last] = button_ends(b, p, dev, w);
+					for (const QPoint &at : {first, last, last - QPoint(1, 0)}) {
+						Cell &had = dev->buffer().at(at.x(), at.y());
+						if (had.ch != QStringLiteral("<") && had.ch != QStringLiteral(">")
+						    && had.ch != QStringLiteral("▾")) continue;
+						had.ch = QStringLiteral(" ");
+						had.attrs = Attrs();
+					}
+				}
 				// A command link draws its own title and description after
 				// this, and asks here for a button with no words: a stray
 				// "<>" above its title. What it needs is to say it is held
@@ -4229,6 +4303,16 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// the fill under it cannot disagree about which row this is.
 				else
 					bg = alternate_ground(vi);
+				// Or the view's own, which the fill below would take away: a
+				// selected row was black on black under a theme that names
+				// its surfaces, and a hole in a view a sheet has coloured.
+				// Not a selected row's band, though, which the reverse would
+				// make a colour of its own.
+				if (bg.kind() == Color::Default)
+					bg = (opt->state & State_Selected)
+					     && (vi->features & QStyleOptionViewItem::Alternate)
+					   ? theme().background(QPalette::Base)
+					   : dev->buffer().at(c.left(), c.top()).bg;
 				// The whole item, not its top row. A one-cell fill was
 				// indistinguishable from a correct one while every item in
 				// the suite was one cell tall, and wrong the moment a
@@ -5179,6 +5263,7 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 			// all, so `framed` follows the cells rather than the option.
 			const int edge = combo_edge_cells(opt, opt->rect.width());
 			const bool framed = edge > 0;
+			lay_own_ground(b, c, opt, QPalette::Button);
 			if (framed) {
 				if (c.height() >= 3) {
 					draw_box(b, c, false, a);
@@ -5474,6 +5559,7 @@ void GridStyle::drawComplexControl(ComplexControl cc, const QStyleOptionComplex 
 			const int edge = div.edge;
 			const bool framed = edge != 0;
 			const bool buttons = div.arrows != 0;
+			lay_own_ground(b, c, opt, QPalette::Base);
 			if (framed) {
 				if (c.height() >= 3) {
 					draw_box(b, c, false, a);
