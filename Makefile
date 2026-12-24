@@ -1436,6 +1436,33 @@ test-tools: tools example
 	}; \
 	[ "$$bad" -eq 0 ] && \
 		echo "    replay refuses what it cannot do: ok (6 cases and a control)"; \
+	: 'A LINE IT KNOWS WITH SOMETHING IN IT IT DOES NOT, which did something' ; \
+	: 'else and exited 0: `resize abc 5` was a terminal of one column, `focus' ; \
+	: 'maybe` took the focus away, `key foo+a` typed an a.' ; \
+	taken=""; \
+	for line in 'key foo+a' 'click x y' 'click 3' 'wheel 5 5 abc' \
+	            'drag 1 1 2 b' 'focus maybe' 'conventions maybe' \
+	            'resize abc 5' 'resize 0 5' 'ctrl ab' 'frame 3'; do \
+		printf '%s\nframe\n' "$$line" | timeout $(TEST_TIMEOUT) $(REPLAY) \
+			>/dev/null 2>&1; \
+		[ $$? -eq 2 ] || taken="$$taken '$$line'"; \
+	done; \
+	timeout $(TEST_TIMEOUT) $(REPLAY) VERSION VERSION 2>&1 >/dev/null \
+		| grep -q 'one script' || taken="$$taken 'two scripts'"; \
+	if [ -n "$$taken" ]; then \
+		echo "    replay: FAILED -- it took$$taken for something else"; fail=1; \
+	else \
+		echo "    replay refuses a word it does not know: ok (11 lines and a" \
+		     "second script)"; \
+	fi; \
+	out=$$(printf 'key shift+a\nkey space\nkey b\n  text   c\nclick  3 4\nframe\n' \
+		| timeout $(TEST_TIMEOUT) $(REPLAY) 2>/dev/null); \
+	rc=$$?; \
+	case "$$rc:$$out" in \
+	0:*'[A b  c '*) echo "    replay types what a terminal would send: ok";; \
+	*) echo "    replay: FAILED -- Shift, the space bar or the spaces of a"; \
+	   echo "             line were lost (exit $$rc)"; fail=1;; \
+	esac; \
 	\
 	: '-- A SCREEN OF SOMEBODY ELSE, which is what both installed tools' ; \
 	: 'are for and neither could be shown: the window a Designer file' ; \

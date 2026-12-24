@@ -46,6 +46,7 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <optional>
 
 using namespace Qtty;
 
@@ -88,6 +89,12 @@ static int key_by_name(const QString &n) {
 	return key_map().value(n.toLower(), 0);
 }
 
+// One that has a key of its own by counting from Key_A, which a letter outside
+// ASCII has not: `ctrl` with an e acute was some key far past Z.
+static bool is_letter(QChar c) {
+	return c.unicode() < 0x80 && c.isLetter();
+}
+
 // `key ctrl+pagedown`, `key shift+tab`, `key alt+f`. The modifiers were
 // missing entirely and the library answers all three: Alt reaches a
 // mnemonic, Shift+Tab walks backwards, Ctrl+PageDown steps a tab. A tool
@@ -98,6 +105,9 @@ static int key_by_name(const QString &n) {
 // matching reads -- Alt+F arrives as ESC then 'f', so the letter is in the
 // event. Withholding it from widgets that type is the router's job, not
 // this tool's.
+//
+// Whatever it does not know gives an event with neither, which is no key: a
+// modifier too, since `key foo+a` typed an `a`.
 static Qtty::KeyEvent key_from_spec(const QString &spec) {
 	Qtty::KeyEvent k;
 	QStringList parts = spec.toLower().split(QLatin1Char('+'));
@@ -106,14 +116,39 @@ static Qtty::KeyEvent key_from_spec(const QString &spec) {
 		if (m == QLatin1String("ctrl"))  k.ctrl = true;
 		else if (m == QLatin1String("alt"))   k.alt = true;
 		else if (m == QLatin1String("shift")) k.shift = true;
+		else return Qtty::KeyEvent();
 	}
 	if (const int mapped = key_by_name(name)) {
 		k.qt_key = mapped;
-	} else if (name.size() == 1 && name.at(0).isLetter()) {
+		// The one named key that types, as the decoder sends it.
+		if (mapped == Qt::Key_Space && !k.ctrl) k.text = QStringLiteral(" ");
+	} else if (name.size() == 1 && is_letter(name.at(0))) {
 		k.qt_key = Qt::Key_A + (name.at(0).unicode() - 'a');
-		k.text = name;
+		k.text = k.shift ? name.toUpper() : name;
 	}
 	return k;
+}
+
+// A command's numbers, all of them, or nothing: toInt() reads a word as zero,
+// and `resize abc 5` was a terminal of one column.
+static std::optional<QVector<int>> numbers(const QStringList &words, int count) {
+	if (words.size() != count) return std::nullopt;
+	QVector<int> all;
+	for (const QString &w : words) {
+		bool ok = false;
+		all.append(w.toInt(&ok));
+		if (!ok) return std::nullopt;
+	}
+	return all;
+}
+
+// "on" or "off", and nothing for anything else: `focus maybe` was off and
+// `conventions maybe` was on.
+static std::optional<bool> on_or_off(const QStringList &words) {
+	const QString word = words.size() == 1 ? words.first().toLower() : QString();
+	if (word == QLatin1String("on")) return true;
+	if (word == QLatin1String("off")) return false;
+	return std::nullopt;
 }
 
 static const char *const usage =
@@ -300,7 +335,13 @@ int main(int argc, char **argv) {
 	for (int i = 1; i < argc; ++i) {
 		if (!qstrcmp(argv[i], "--ansi")) ansi = true;
 		else if (!qstrcmp(argv[i], "--ui")) ui_path = QString::fromLocal8Bit(argv[++i]);
-		else script_path = QString::fromLocal8Bit(argv[i]);
+		else if (script_path.isEmpty()) script_path = QString::fromLocal8Bit(argv[i]);
+		else {
+			// The last of two won, and nothing said the first was not read.
+			fprintf(stderr, "qtty-replay: one script at a time, and '%s' is a"
+			        " second\n", argv[i]);
+			return 2;
+		}
 	}
 	std::unique_ptr<QWidget> given;
 	if (!ui_path.isEmpty()) {
@@ -365,13 +406,26 @@ int main(int argc, char **argv) {
 	const auto obey = [&](const QString &line_raw) {
 		const QString line = line_raw.trimmed();
 		if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) return;
-		const QStringList parts = line.split(QLatin1Char(' '));
-		const QString cmd = parts[0].toLower();
-		if (cmd == QLatin1String("text") && parts.size() > 1) {
-			const QString t = line_raw.mid(line_raw.indexOf(QLatin1Char(' ')) + 1);
+		// By words, whatever is between them, and with an indent or without:
+		// `click  3 4` was an unknown command.
+		static const QRegularExpression space(QStringLiteral("\\s+"));
+		QStringList args = line.split(space);
+		const QString cmd = args.takeFirst().toLower();
+		// What is typed and pasted is the line as it stands past the command
+		// and one space, any more of them included.
+		const auto rest = [&] {
+			return line_raw.mid(line_raw.indexOf(line.at(0)) + cmd.size() + 1);
+		};
+		const auto refuse = [&](const char *takes) {
+			fprintf(stderr, "qtty-replay: %s takes %s, not '%s'\n",
+			        qPrintable(cmd), takes, qPrintable(args.join(QLatin1Char(' '))));
+			++unknown;
+		};
+		if (cmd == QLatin1String("text") && !args.isEmpty()) {
+			const QString t = rest();
 			for (const QString &cl : to_clusters(t))
 				router.on_key({0, cl, false, false, false});
-		} else if (cmd == QLatin1String("key") && parts.size() == 2) {
+		} else if (cmd == QLatin1String("key") && args.size() == 1) {
 			// A SPEC NOBODY RECOGNISED IS NOT A KEY. key_from_spec() leaves
 			// the event empty when the name is neither a known key nor a
 			// single letter, and an event with no key and no text does
@@ -383,38 +437,33 @@ int main(int argc, char **argv) {
 			// This is the case the exit status matters most for: a misspelled
 			// COMMAND is visible in the script, and a misspelled key name
 			// looks exactly like a key.
-			const Qtty::KeyEvent k = key_from_spec(parts[1]);
+			const Qtty::KeyEvent k = key_from_spec(args[0]);
 			if (k.qt_key == 0 && k.text.isEmpty()) {
 				fprintf(stderr, "qtty-replay: '%s' is not a key\n",
-				        qPrintable(parts[1]));
+				        qPrintable(args[0]));
 				++unknown;
 				return;
 			}
 			router.on_key(k);
-		} else if (cmd == QLatin1String("ctrl") && parts.size() == 2
-		           && parts[1].at(0).isLetter()) {
-			router.on_key({Qt::Key_A + (parts[1].at(0).toLower().unicode() - 'a'),
-				          QString(), true, false, false});
-		} else if (cmd == QLatin1String("ctrl") && parts.size() == 2) {
+		} else if (cmd == QLatin1String("ctrl")) {
 			// `ctrl 9` computed Qt::Key_A + ('9' - 'a'), a NEGATIVE offset,
 			// and delivered whatever key that landed on. Same family, same
 			// remedy: say so and fail.
-			fprintf(stderr, "qtty-replay: ctrl takes a letter, not '%s'\n",
-			        qPrintable(parts[1]));
-			++unknown;
-			return;
-		} else if (cmd == QLatin1String("conventions")
-		           && parts.size() == 2) {
+			if (args.size() != 1 || args[0].size() != 1 || !is_letter(args[0].at(0)))
+				return refuse("a letter");
+			router.on_key({Qt::Key_A + (args[0].at(0).toLower().unicode() - 'a'),
+			               QString(), true, false, false});
+		} else if (cmd == QLatin1String("conventions")) {
 			// The terminal habits are OPT-IN, so an application that
 			// asked for them and an application that did not answer
 			// different keys -- and this tool could only ever be the
 			// second. A report that Down does not move focus, or that
 			// F6 does not change window, was unreproducible with it for
 			// exactly the applications those reports come from.
-			Qtty::set_keyboard_conventions(
-			    parts[1].compare(QLatin1String("off"),
-			                     Qt::CaseInsensitive) != 0);
-		} else if (cmd == QLatin1String("window")) {
+			const std::optional<bool> on = on_or_off(args);
+			if (!on) return refuse("on or off");
+			Qtty::set_keyboard_conventions(*on);
+		} else if (cmd == QLatin1String("window") && args.isEmpty()) {
 			// A SECOND top-level, on demand rather than at startup. F6
 			// moves between windows and there was only ever one, so that
 			// convention could not be driven at all -- and creating it
@@ -442,35 +491,42 @@ int main(int argc, char **argv) {
 				CellBuffer settle(term_cols, term_rows);
 				comp.compose(settle);
 			}
-		} else if (cmd == QLatin1String("resize") && parts.size() == 3) {
+		} else if (cmd == QLatin1String("resize")) {
 			// Through the SINK, not by resizing the widget: on_resize is
 			// what a real SIGWINCH reaches, and it is the path that
 			// drops optional widgets and re-follows the focus. Resizing
 			// the window directly would skip exactly what a resize bug
 			// is about.
-			term_cols = qMax(1, parts[1].toInt());
-			term_rows = qMax(1, parts[2].toInt());
+			const auto to = numbers(args, 2);
+			if (!to || to->at(0) < 1 || to->at(1) < 1)
+				return refuse("columns and rows");
+			term_cols = to->at(0);
+			term_rows = to->at(1);
 			router.on_resize(QSize(term_cols, term_rows));
-		} else if (cmd == QLatin1String("click") && parts.size() == 3) {
-			QPoint cell(parts[1].toInt(), parts[2].toInt());
+		} else if (cmd == QLatin1String("click")) {
+			const auto at = numbers(args, 2);
+			if (!at) return refuse("a column and a row");
+			const QPoint cell(at->at(0), at->at(1));
 			router.on_mouse(mouse_at(cell, Mouse::Press));
 			router.on_mouse(mouse_at(cell, Mouse::Release));
-		} else if (cmd == QLatin1String("paste") && parts.size() > 1) {
+		} else if (cmd == QLatin1String("paste") && !args.isEmpty()) {
 			// A WHOLE INPUT PATH THIS TOOL COULD NOT REACH. A bracketed
 			// paste is not the characters typed one at a time: it
 			// arrives as one string, it is not read as keys, and the
 			// library has a section of its own about what it does with
 			// newlines and with a field that takes only one line. A
 			// report about any of that was not reproducible here.
-			router.on_paste(line_raw.mid(line_raw.indexOf(QLatin1Char(' ')) + 1));
-		} else if (cmd == QLatin1String("wheel") && parts.size() == 4) {
+			router.on_paste(rest());
+		} else if (cmd == QLatin1String("wheel")) {
 			// Positive is UP, which is the library's own spelling --
 			// measured, +1 takes a scroll bar from 50 to 47.
+			const auto turn = numbers(args, 3);
+			if (!turn) return refuse("a column, a row and a count");
 			MouseEvent e;
-			e.cell = QPoint(parts[1].toInt(), parts[2].toInt());
-			e.wheel = parts[3].toInt();
+			e.cell = QPoint(turn->at(0), turn->at(1));
+			e.wheel = turn->at(2);
 			router.on_mouse(e);
-		} else if (cmd == QLatin1String("drag") && parts.size() == 5) {
+		} else if (cmd == QLatin1String("drag")) {
 			// Press, move, release -- the three events a drag is, which
 			// `click` cannot express and which is the shape every drag
 			// bug takes. The move carries the BUTTON, because a motion
@@ -481,12 +537,14 @@ int main(int argc, char **argv) {
 			// sample has no drop target -- so `drag` on it delivers
 			// three events and changes nothing, which is correct and
 			// is worth saying before somebody reads that as a bug.
-			const QPoint from(parts[1].toInt(), parts[2].toInt());
-			const QPoint to(parts[3].toInt(), parts[4].toInt());
+			const auto ends = numbers(args, 4);
+			if (!ends) return refuse("two columns and rows");
+			const QPoint from(ends->at(0), ends->at(1));
+			const QPoint to(ends->at(2), ends->at(3));
 			router.on_mouse(mouse_at(from, Mouse::Press));
 			router.on_mouse(mouse_at(to, Mouse::Motion));
 			router.on_mouse(mouse_at(to, Mouse::Release));
-		} else if (cmd == QLatin1String("focus") && parts.size() == 2) {
+		} else if (cmd == QLatin1String("focus")) {
 			// THE TERMINAL'S OWN FOCUS, which the emulator reports and
 			// which changes what is drawn: a focus mark is withheld
 			// while the terminal is not focused, so the user is not
@@ -495,8 +553,10 @@ int main(int argc, char **argv) {
 			// focused button's six reversed cells become none, and come
 			// back -- so a report about a mark that is missing needs
 			// this line to be reproducible at all.
-			router.on_focus_change(parts[1].toLower() == QLatin1String("on"));
-		} else if (cmd == QLatin1String("frame")) {
+			const std::optional<bool> on = on_or_off(args);
+			if (!on) return refuse("on or off");
+			router.on_focus_change(*on);
+		} else if (cmd == QLatin1String("frame") && args.isEmpty()) {
 			CellBuffer buf(term_cols, term_rows);
 			comp.compose(buf);
 			if (backend) {
@@ -505,7 +565,7 @@ int main(int argc, char **argv) {
 			} else {
 				printf("--- frame %d ---\n%s--- end ---\n", frame_no++, qPrintable(buf.to_text()));
 			}
-		} else if (cmd == QLatin1String("snapshot")) {
+		} else if (cmd == QLatin1String("snapshot") && args.isEmpty()) {
 			// The same frame with its ATTRIBUTES, which `frame` cannot show.
 			// to_text() is glyphs only, so a selection, a focus mark and a
 			// highlight are all invisible in it -- measured here: `text hi`
@@ -526,7 +586,8 @@ int main(int argc, char **argv) {
 			printf("--- snapshot %d ---\n%s--- end ---\n",
 			       frame_no++, qPrintable(buf.to_snapshot()));
 		} else {
-			fprintf(stderr, "qtty-replay: unknown command '%s'\n", qPrintable(cmd));
+			// The line and not its first word, which may be right.
+			fprintf(stderr, "qtty-replay: unknown command '%s'\n", qPrintable(line));
 			++unknown;
 			return;
 		}
