@@ -2681,7 +2681,7 @@ check = "text beside another widget's wide characters is not pushed along by the
 # the cell it is editing legible underneath what is being typed. 8.205.
 name = "a line edit's panel clears nothing"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\tdev->buffer().fill(c, Cell{});\n\t\t\tdev->cleared(c);\n\t\t\tif (le && !le->hasFrame()) return;"
+find = "\t\t\tdev->buffer().fill(c, field);\n\t\t\tdev->cleared(c);\n\t\t\tif (le && !le->hasFrame()) return;"
 into = "\t\t\tif (le && !le->hasFrame()) return;"
 count = 1
 check = "and its ground erases the text it covers"
@@ -11579,7 +11579,7 @@ check = "a button with a picture and no words is as large as the"
 [[sabotage]]
 name = "a push button's tool tip is not its words"
 file = "src/grid/grid_style.cpp"
-find = "\tif (w) text = strip_mnemonic(w->toolTip());\n\tif (text.isEmpty()) text = standard_mark(b->icon, b->direction);"
+find = "\tif (w) text = strip_mnemonic(tip_words(w->toolTip()));\n\tif (text.isEmpty()) text = standard_mark(b->icon, b->direction);"
 into = "\tif (text.isEmpty()) text = standard_mark(b->icon, b->direction);"
 count = 1
 check = "a button with a picture and no words is as large as the"
@@ -11852,8 +11852,8 @@ check = "and the chord of the current item is not dimmed on its bar"
 [[sabotage]]
 name = "a tab with no words is empty brackets"
 file = "src/grid/grid_style.cpp"
-find = "\treturn bar->tabToolTip(index).section("
-into = "\treturn QString().section("
+find = "\treturn tip_words(bar->tabToolTip(index));"
+into = "\treturn QString();"
 count = 1
 check = "a tab with no words is called by its tool tip"
 

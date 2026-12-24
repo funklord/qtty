@@ -1133,10 +1133,14 @@ int suite_runtime() {
 		// Repeating rather than singleShot(0), for the reason the capability
 		// block above gives: a zero timer fires before there is a loop to
 		// run in, and this one has to run INSIDE one.
+		int waited = 0;
 		QTimer opener;
 		opener.setInterval(10);
 		QObject::connect(&opener, &QTimer::timeout, [&] {
-			if (opened) return;
+			// Once there is a frame, which on a loaded machine may be later
+			// than this timer. By tries, as below.
+			if (opened || (backend.last_frame().isEmpty() && ++waited < 400))
+				return;
 			opened = true;
 			// What the screen held BEFORE the dialog, so the check
 			// below discriminates: "the frame contains MODAL" would
