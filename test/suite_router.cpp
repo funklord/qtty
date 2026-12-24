@@ -12634,6 +12634,70 @@ int suite_router() {
 	}
 
 
+	// Ctrl+C over a file manager's files is its Copy, and closed it: a quit key
+	// the program gives a meaning is the program's, grey just now or not. And a
+	// terminal emulator's Ctrl+D is its shell's.
+	{
+		struct Window : QWidget {
+			int asked = 0;
+			void closeEvent(QCloseEvent *e) override {
+				++asked;
+				e->ignore();
+			}
+		};
+		struct Emulator : QWidget {
+			using QWidget::QWidget;
+			QString sent;
+			void keyPressEvent(QKeyEvent *e) override { sent += e->text(); }
+		};
+		Window h;
+		h.setAttribute(Qt::WA_DontShowOnScreen);
+		auto *files = new QListWidget(&h);
+		files->addItem(QStringLiteral("a.txt"));
+		files->setGeometry(0, 0, cw * 20, ch * 4);
+		auto *shell = new Emulator(&h);
+		shell->setFocusPolicy(Qt::StrongFocus);
+		shell->setAttribute(Qt::WA_InputMethodEnabled);
+		shell->setGeometry(0, ch * 4, cw * 20, ch * 2);
+		h.resize(GridMetrics::cells(20, 8));
+		h.show();
+		InputRouter r(&h);
+		const auto focus = [](QWidget *w) {
+			w->setFocus();
+			set_focus_widget(w);
+			QCoreApplication::processEvents();
+		};
+		const auto press = [&r](int key, bool ctrl) {
+			r.on_key({key, QString(), ctrl, false, false});
+			QCoreApplication::processEvents();
+		};
+		focus(files);
+		press(Qt::Key_C, true);
+		const int unclaimed = h.asked;
+		int copied = 0;
+		QAction copy(QStringLiteral("Copy"));
+		copy.setShortcut(QKeySequence::Copy);
+		QObject::connect(&copy, &QAction::triggered, [&copied] { ++copied; });
+		h.addAction(&copy);
+		press(Qt::Key_C, true);
+		const bool answered = copied == 1;
+		copy.setEnabled(false);
+		press(Qt::Key_C, true);
+		CHECK(unclaimed == 1 && answered && copied == 1 && h.asked == 1,
+		      "a quit key the program has a shortcut for is the program's, though"
+		      " the shortcut be disabled");
+		focus(shell);
+		press(Qt::Key_D, true);
+		CHECK(h.asked == 1 && shell->sent == QStringLiteral("\x04"),
+		      "a terminal emulator has Ctrl+D, as the text its shell is sent");
+		shell->sent.clear();
+		press(Qt::Key_Return, false);
+		press(Qt::Key_Backspace, false);
+		press(Qt::Key_Escape, false);
+		CHECK(shell->sent == QStringLiteral("\r\b\x1b"),
+		      "and the keys that print nothing have the text a desktop gives them");
+	}
+
 	// ---- a character is a key too (8.851) ---------------------------------
 	//
 	// A terminal sends `+` and no key code, so a program switching on key()

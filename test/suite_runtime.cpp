@@ -1505,6 +1505,18 @@ int suite_runtime() {
 		QT_WARNING_DISABLE_DEPRECATED
 		QApplication::setActiveWindow(&first);
 		QT_WARNING_POP
+		// A popup has the keys and does not make its window the active one.
+		struct Choices : QWidget {
+			using QWidget::QWidget;
+			int pressed = 0, left = 0;
+			void keyPressEvent(QKeyEvent *) override { ++pressed; }
+			bool eventFilter(QObject *, QEvent *e) override {
+				left += isVisible() && e->type() == QEvent::WindowDeactivate;
+				return false;
+			}
+		};
+		Choices choices(&first, Qt::Popup);
+		first.installEventFilter(&choices);
 		QDialog settings;
 		auto *field = new QListWidget(&settings);
 		field->addItem(QStringLiteral("setting"));
@@ -1524,13 +1536,30 @@ int suite_runtime() {
 				                        false, false});
 				break;
 			case 2: open = settings.isVisible(); break;
-			case 3: QCoreApplication::exit(0); break;
+			case 3:
+				QT_WARNING_PUSH
+				QT_WARNING_DISABLE_DEPRECATED
+				QApplication::setActiveWindow(&first);
+				QT_WARNING_POP
+				choices.resize(GridMetrics::cells(8, 2));
+				choices.show();
+				break;
+			case 4:
+				backend.sink()->on_key({Qt::Key_Down, QString(), false,
+				                        false, false});
+				break;
+			case 5:
+				choices.hide();
+				QCoreApplication::exit(0);
+				break;
 			default: break;
 			}
 		});
 		steps.start();
 		exec(*qApp, first, backend);
 		steps.stop();
+		CHECK(choices.pressed == 1 && choices.left == 0,
+		      "a popup has the keys while the window behind it stays the active one");
 		QT_WARNING_PUSH
 		QT_WARNING_DISABLE_DEPRECATED
 		QApplication::setActiveWindow(nullptr);

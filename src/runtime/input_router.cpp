@@ -276,6 +276,44 @@ InputRouter::~InputRouter() {
 
 void InputRouter::set_quit_keys(const QVector<KeyEvent> &k) { quit_keys_ = k; }
 
+static int desktop_key(const KeyEvent &k, Qt::KeyboardModifiers *mods);
+
+// DOES THE PROGRAM GIVE THIS CHORD A MEANING OF ITS OWN? Ctrl+C over the files
+// of a file manager is its Copy, and closed the file manager. Asked whether or
+// not the action could answer just now: a Copy that is grey because nothing is
+// selected must not make the key one that ends the program.
+static bool program_names(const QWidget *scope, const KeyEvent &k) {
+	if (!scope) return false;
+	Qt::KeyboardModifiers mods;
+	const int key = desktop_key(k, &mods);
+	const QKeySequence chord(Qtty::combined_key(mods, Qt::Key(key)));
+	const auto has = [&chord](const QList<QAction *> &actions) {
+		for (const QAction *a : actions)
+			if (a->shortcuts().contains(chord)) return true;
+		return false;
+	};
+	if (has(scope->actions()) || has(scope->findChildren<QAction *>())) return true;
+	const auto children = scope->findChildren<QWidget *>();
+	for (const QWidget *w : children)
+		if (has(w->actions())) return true;
+	const auto shortcuts = scope->findChildren<QShortcut *>();
+	for (const QShortcut *s : shortcuts)
+		if (s->key() == chord) return true;
+	return false;
+}
+
+// A widget that takes keys of every kind and is none of Qt's own editors, which
+// do nothing with Ctrl+D: a terminal emulator, whose shell it is for, or a page.
+static bool takes_every_key(const QWidget *w) {
+	if (!w || qobject_cast<const QAbstractItemView *>(w)) return false;
+	if (w->inherits("QQuickWidget")) return true;
+	return w->testAttribute(Qt::WA_InputMethodEnabled)
+	    && !qobject_cast<const QLineEdit *>(w) && !qobject_cast<const QTextEdit *>(w)
+	    && !qobject_cast<const QPlainTextEdit *>(w)
+	    && !qobject_cast<const QAbstractSpinBox *>(w)
+	    && !qobject_cast<const QComboBox *>(w);
+}
+
 QVector<QWidget *> InputRouter::popups() const {
 	QVector<QWidget *> out;
 	for (const auto &p : popups_) if (p && p->isVisible()) out.append(p.data());
@@ -2827,6 +2865,13 @@ static void follow_active_window(QWidget *target) {
 	if (!active || !target || QApplication::activePopupWidget()) return;
 	QWidget *const window = target->window();
 	if (window == active) return;
+	// A popup is never the active window on a desktop, and a page's list of
+	// choices closes when the page is told that its window is not.
+	if (window->windowType() == Qt::Popup) {
+		qCDebug(lc_input, "a popup has the keys and %s stays the active window",
+		        active->metaObject()->className());
+		return;
+	}
 	qCDebug(lc_input, "the active window follows the keys: %s \"%s\" to %s \"%s\"",
 	        active->metaObject()->className(), qUtf8Printable(active->windowTitle()),
 	        window->metaObject()->className(), qUtf8Printable(window->windowTitle()));
@@ -2836,6 +2881,24 @@ static void follow_active_window(QWidget *target) {
 	// platform's window, and there is none.
 	QApplication::setActiveWindow(window);
 	QT_WARNING_POP
+}
+
+// THE TEXT OF A KEY THAT PRINTS NOTHING, as a desktop has it: a carriage return
+// for Return, and Ctrl+C is 3. A terminal emulator sends its program that text,
+// and a web page takes a line for ended by it.
+static QString control_text(int key, Qt::KeyboardModifiers mods) {
+	int c = 0;
+	switch (key) {
+	case Qt::Key_Return: case Qt::Key_Enter: c = '\r'; break;
+	case Qt::Key_Tab:       c = '\t'; break;
+	case Qt::Key_Backspace: c = '\b'; break;
+	case Qt::Key_Escape:    c = 0x1b; break;
+	case Qt::Key_Delete:    c = 0x7f; break;
+	default:
+		if ((mods & Qt::ControlModifier) && key >= Qt::Key_A && key <= Qt::Key_Z)
+			c = key - Qt::Key_A + 1;
+	}
+	return c ? QString(QChar(c)) : QString();
 }
 
 void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
@@ -2869,7 +2932,8 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	// already asks "does this widget take typing", for the Ctrl+C carve-
 	// out above, and it is the same question.
 	const bool types = target && target->testAttribute(Qt::WA_InputMethodEnabled);
-	const QString text = (k.alt && types) ? QString() : k.text;
+	const QString text = (k.alt && types) ? QString()
+	                   : k.text.isEmpty() ? control_text(key, mods) : k.text;
 	// A HANDLER MAY DELETE THE TARGET, and everything below this line uses
 	// it: the fabricated release, the context-menu branch, the scroll
 	// fallback. An application that deletes a page in a slot -- Qt permits
@@ -3498,6 +3562,16 @@ void InputRouter::on_key(const KeyEvent &k) {
 			// which in a TUI is most of the time.
 			if (k.qt_key == Qt::Key_D && k.ctrl && in_text && s_conventions)
 				break;
+			if (takes_every_key(fw)) {
+				qCDebug(lc_input, "a quit key was left to the focused %s,"
+				        " which takes keys as input", fw->metaObject()->className());
+				break;
+			}
+			if (program_names(input_scope(), k)) {
+				qCDebug(lc_input, "a quit key was left to the program, which"
+				        " has a shortcut of the same chord");
+				break;
+			}
 			// THROUGH THE WINDOW, which is what a desktop's close box
 			// does and what this called nobody about. `qApp->quit()`
 			// ends the loop without a QCloseEvent, so every Qt
@@ -3549,7 +3623,7 @@ void InputRouter::on_key(const KeyEvent &k) {
 		// that looks for that one -- an item view's editor, which goes to the
 		// cell before -- took this for a Tab.
 		QKeyEvent press(QEvent::KeyPress, k.shift ? Qt::Key_Backtab : Qt::Key_Tab,
-		                mods, k.text);
+		                mods, k.shift ? QString() : control_text(Qt::Key_Tab, mods));
 		// A COMPLETER'S LIST HAS IT FIRST, as a popup on a desktop has: the
 		// completer hands it to the field, closes the list and, where the
 		// field did not want it, completes. Given to the field alone, the

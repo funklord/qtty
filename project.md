@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3174 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3180 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -66291,3 +66291,35 @@ is asked for beside flag 1, and the terminal says what the Shift makes of the ke
 Qt's own mapper has it on a desktop: Ctrl+Shift+7, then Ctrl+/, then Ctrl+Shift+/.
 A widget is told of the slash. xterm's modifyOtherKeys sends the slash itself as the
 key, and only the Shift has to go. A letter is left alone: its Shift is its own.
+
+### 8.898 A web page, and what trying one found (2026-12-24)
+
+design.md 8.4 had `QWebEngineView` under Unsupported. It draws through a
+`QQuickWidget`, which 8.854 made a picture, so under Qt 6 it already worked: seen in
+kitty with a page of one's own, typing, Tab between its fields, a form sent by Return,
+scrolling. Three things around it did not, and none of them is a page's alone:
+
+- **A menu, a dialog or a tool tip whose parent is a widget qtty shows as a box was
+  that box.** The rule that keeps such a widget's children from painting over the box
+  went on past a window. A context menu over a page had no words in it, and over an
+  OpenGL or a video widget it was the same.
+- **A popup was made the active window at its first key.** On a desktop none is: the
+  window behind stays it, and hears that a popup has the focus. A page's list of
+  choices closed at Down.
+- **Return, Tab, Backspace, Escape, Delete and Ctrl with a letter had no text.** A
+  desktop gives them their control character, which a program that reads `text()`,
+  as a terminal emulator may, sends on.
+
+### 8.899 A quit key the program has a use for (2026-12-24)
+
+Ctrl+A and Ctrl+C over the files in pcmanfm-qt closed it: the quit keys were matched
+before the program's shortcuts, everywhere but in a text field. The measurement they
+were settled by had "no Copy action bound anywhere". **A quit key gives way to a
+shortcut of the same chord anywhere in the window**, an action's or a `QShortcut`'s,
+and to a disabled one too, so that Copy with nothing selected does nothing and does
+not end the program. And both go to a widget that takes keys of every kind and is
+none of Qt's editors: Ctrl+D ended qterminal with its shell still running.
+
+What is left to end such a program is its own menu, as on a desktop, or the quit key
+it has not named. Rejected: no quit key at all in an unmodified program, since one
+with no menu, or a full-screen one, could then not be left from the keyboard.

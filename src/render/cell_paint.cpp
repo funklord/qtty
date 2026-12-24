@@ -484,6 +484,16 @@ public:
 				gl_shown_.insert(w);
 				return draw_scene(view, w, dev);
 			}
+			// A web view is a frame around a Qt Quick widget that has the
+			// page, and what else is laid on it is the program's own.
+			if (qstrcmp(what, "QWebEngineView") == 0) {
+				for (QObject *const c : w->children())
+					if (c->isWidgetType() && c->inherits("QQuickWidget")
+					    && !static_cast<QWidget *>(c)->isWindow()) {
+						gl_shown_.insert(w);
+						return true;
+					}
+			}
 			if (qstrcmp(what, "QOpenGLWidget") == 0
 			    || qstrcmp(what, "QQuickWidget") == 0
 			    || qstrcmp(what, "QVideoWidget") == 0) {
@@ -504,7 +514,9 @@ public:
 		// scene's text items across the placeholder's label, so the box said
 		// QGraphicsView and then said "scene text" instead. Its scroll bars
 		// would have followed. The ancestor has already said what is here.
-		for (QWidget *p = w->parentWidget(); p; p = p->parentWidget())
+		// Not across a window: a menu or a dialog whose PARENT is such a
+		// widget is a window of its own, and was that widget's box.
+		for (QWidget *p = w; !p->isWindow() && (p = p->parentWidget());)
 			if (const char *pw = unsupported_class(p)) {
 				// Its picture is there, and what is laid over it is drawn.
 				if (gl_shown_.contains(p)) break;

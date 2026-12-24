@@ -96,7 +96,7 @@ reimplements it:
 | `Home`, `End` | Jump to the first or last item of a focused list or tree | Qt's |
 | `PageUp`, `PageDown` | Move a screenful within it | Qt's |
 | A letter, typed into a focused list or tree | Jumps to the next item beginning with it -- type-ahead, which a terminal user reaches for and which nothing here has to implement | Qt's |
-| `Ctrl+C`, `Ctrl+D` | Quit -- except where a **caret** is, in a widget that takes text, where `Ctrl+C` is left for copy. A list, tree or table quits like anything else, and its open editor does not. Change them with `Qtty::set_quit_keys()`, before your run or during it | qtty's |
+| `Ctrl+C`, `Ctrl+D` | Quit -- except where a **caret** is, in a widget that takes text, where `Ctrl+C` is left for copy; except where **your program** has a shortcut of the same chord, a Copy say, disabled or not; and except in a widget that takes keys of every kind, a terminal emulator or a web page, which has them both. A list, tree or table quits like anything else, and its open editor does not. Change them with `Qtty::set_quit_keys()`, before your run or during it | qtty's |
 | `Ctrl+Z` | An ordinary key, **not** a suspend -- see *Never block the event loop* for why, and how to get the conventional behaviour back | qtty's |
 | `F2` | Opens the editor on the current cell or item of an editable view, and `Enter` commits, `Escape` cancels, `Tab` moves to the next cell's editor | Qt's |
 | `Left`, `Right` in a focused tree | Close and open the current branch, and the `▸` or `▾` mark turns over with it -- which is the whole of how a user with no pointer sees that the key did anything | Qt's |

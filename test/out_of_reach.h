@@ -17,6 +17,11 @@ protected:
 	}
 };
 
+class QWebEngineView : public QWidget {
+	Q_OBJECT
+public:
+	using QWidget::QWidget;
+};
 class QQuickWidget : public QWidget {
 	Q_OBJECT
 public:

@@ -1003,8 +1003,8 @@ check = "a tab's own letter reaches it"
 [[sabotage]]
 name = "Alt hands its letter to a widget that types"
 file = "src/runtime/input_router.cpp"
-find = "\tconst QString text = (k.alt && types) ? QString() : k.text;"
-into = "\tconst QString text = k.text;"
+find = "\tconst QString text = (k.alt && types) ? QString()\n"
+into = "\tconst QString text = (k.alt && false) ? QString()\n"
 count = 1
 check = "Alt and a letter that matches nothing types nothing"
 
@@ -1202,8 +1202,8 @@ check = "but a widget that handles the Menu key keeps it"
 # menu checks caught. This keeps them catching it.
 name = "Alt withholds its letter from a menu too"
 file = "src/runtime/input_router.cpp"
-find = "\tconst QString text = (k.alt && types) ? QString() : k.text;"
-into = "\tconst QString text = k.alt ? QString() : k.text;"
+find = "\tconst QString text = (k.alt && types) ? QString()\n"
+into = "\tconst QString text = k.alt ? QString()\n"
 count = 1
 check = "Alt+letter is answered by the menu, which closes"
 
@@ -14100,3 +14100,51 @@ find = "\t\t\t\t\tk.shifted_key = int(QChar::toUpper(uint(with)));"
 into = "\t\t\t\t\t(void)with;"
 count = 1
 check = "and says what Shift makes of the key, a slash of a Swedish 7"
+
+[[sabotage]]
+name = "a menu is the box of the widget it belongs to"
+file = "src/render/cell_paint.cpp"
+find = "for (QWidget *p = w; !p->isWindow() && (p = p->parentWidget());)"
+into = "for (QWidget *p = w; (p = p->parentWidget());)"
+count = 1
+check = "and a menu whose parent it is shows its items and not the box"
+
+[[sabotage]]
+name = "a web view is a box under its page"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\tif (qstrcmp(what, \"QWebEngineView\") == 0) {"
+into = "\t\t\tif (false) {"
+count = 1
+check = "a web view is its page, with what the program lays over it"
+
+[[sabotage]]
+name = "a popup is made the active window"
+file = "src/runtime/input_router.cpp"
+find = "\tif (window->windowType() == Qt::Popup) {"
+into = "\tif (false) {"
+count = 1
+check = "a popup has the keys while the window behind it stays the active one"
+
+[[sabotage]]
+name = "a quit key ends a program that has a use for it"
+file = "src/runtime/input_router.cpp"
+find = "\t\t\tif (program_names(input_scope(), k)) {"
+into = "\t\t\tif (false) {"
+count = 1
+check = "a quit key the program has a shortcut for is the program's, though"
+
+[[sabotage]]
+name = "Ctrl+D in a terminal emulator ends the emulator"
+file = "src/runtime/input_router.cpp"
+find = "\t\t\tif (takes_every_key(fw)) {"
+into = "\t\t\tif (false) {"
+count = 1
+check = "a terminal emulator has Ctrl+D, as the text its shell is sent"
+
+[[sabotage]]
+name = "Return has no text"
+file = "src/runtime/input_router.cpp"
+find = "\t                   : k.text.isEmpty() ? control_text(key, mods) : k.text;"
+into = "\t                   : k.text;"
+count = 1
+check = "and the keys that print nothing have the text a desktop gives them"

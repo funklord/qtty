@@ -12892,6 +12892,16 @@ int suite_widgets() {
 			Qtty::gl_picture = usual;
 			CHECK(without == 0 && box.contains(QStringLiteral("QOpenGLWidget")),
 			      "an OpenGL widget with no context is a labelled box");
+			drawn(&without);                       // a box again, and not a picture
+			QMenu menu(gl);
+			menu.addAction(QStringLiteral("Reload"));
+			menu.setAttribute(Qt::WA_DontShowOnScreen);
+			menu.resize(GridMetrics::cells(14, 3));
+			menu.show();
+			CellBuffer over_it(14, 3);
+			Qtty::render_once(menu, over_it);
+			CHECK(over_it.to_text().contains(QStringLiteral("Reload")),
+			      "and a menu whose parent it is shows its items and not the box");
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 			with = 1;                              // Qt 5 places it, from a real one
 #endif
@@ -12941,6 +12951,30 @@ int suite_widgets() {
 			Qtty::gl_picture = usual;
 			CHECK(images.size() == 1 && !b.to_text().contains(QStringLiteral("QQuickWidget")),
 			      "a Qt Quick widget with a picture to give is that picture");
+		}
+		// What a program lays on a web page is drawn over the page's picture.
+		{
+			QWebEngineView view;
+			view.setAttribute(Qt::WA_DontShowOnScreen);
+			view.resize(GridMetrics::cells(30, 6));
+			auto *const page = new QQuickWidget(&view);
+			page->setGeometry(QRect(QPoint(0, 0), view.size()));
+			auto *const over = new QLabel(QStringLiteral("find: "), &view);
+			over->setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(8, 1)));
+			view.show();
+			const auto usual = Qtty::gl_picture;
+			Qtty::gl_picture = [](QWidget *w) {
+				QImage seen(w->size(), QImage::Format_RGB32);
+				seen.fill(Qt::darkGreen);
+				return seen;
+			};
+			CellBuffer b(30, 6);
+			QVector<CellImage> images;
+			Qtty::render_once(view, b, &images);
+			Qtty::gl_picture = usual;
+			CHECK(!images.isEmpty() && b.to_text().contains(QStringLiteral("find:"))
+			          && !b.to_text().contains(QStringLiteral("QWebEngineView")),
+			      "a web view is its page, with what the program lays over it");
 		}
 		// A graphics view given an OpenGL widget to draw its scene in (8.853).
 		// Qt 6's; Qt 5's is a real one, which gets no paint event to answer.
