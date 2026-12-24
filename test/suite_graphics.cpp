@@ -3606,6 +3606,25 @@ int suite_graphics() {
 		      "and a panel filled with the terminal's own ground covers it"
 		      " whole and not only where its letters are");
 		caption->hide();
+		// A border on a tall picture, whose two sides are on every row of it.
+		win.resize(GridMetrics::cells(20, 40));
+		film->setGeometry(0, 0, 20 * cw, 40 * ch);
+		QFrame border(&win);
+		border.setFrameShape(QFrame::Box);
+		border.setGeometry(0, 0, 20 * cw, 40 * ch);
+		border.show();
+		QCoreApplication::processEvents();
+		Qtty::CellBuffer f(20, 40);
+		QVector<Qtty::CellImage> images;
+		Qtty::render_once(win, f, &images);
+		QRegion seen;
+		for (const Qtty::CellImage &ci : std::as_const(images))
+			seen += ci.has_clip ? ci.clip & ci.cell_rect : ci.cell_rect;
+		printf("info: a border on a picture of 20x40 cells leaves %d part(s)\n",
+		       int(images.size()));
+		CHECK(seen == QRegion(1, 1, 18, 38),
+		      "and a border drawn on a tall picture takes the cells it is in and"
+		      " not the picture");
 		Qtty::set_pixel_surfaces(pictures);
 	}
 

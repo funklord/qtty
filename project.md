@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3182 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3183 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -66352,3 +66352,12 @@ it has no sabotage entry; seen red there by hand.
 
 Known: the page with the password is wider than its 560 pixel scroll area, whose scroll
 bars the program hides, so its right edge is cut; the fields work.
+
+### 8.902 A border on a tall picture took the picture (2026-12-24)
+
+okular's page went black the moment its find bar opened, and stayed so while one searched.
+It paints the page and then rules the page's border, and what is drawn on a picture is cut
+out of it (8.833): runs of cells, a run joined to the one above it where the columns are
+the same. Only the last run was looked at, so a border's two sides were two holes to a
+row, 84 on a page of 42 rows; past 32 they are taken for text and made one hole, which was
+the page. A run is joined to whichever of the row above has its columns.

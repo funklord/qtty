@@ -1309,14 +1309,17 @@ void CellPaintDevice::settle_placements() {
 			QRect run;
 			const auto keep = [&] {
 				if (run.isNull()) return;
-				// The same columns as the row above: one rectangle, which
-				// is fewer pieces.
-				if (!over.isEmpty() && over.last().bottom() == y - 1
-				    && over.last().left() == run.left()
-				    && over.last().right() == run.right())
-					over.last().setBottom(y);
-				else
-					over.append(run);
+				// The same columns as a run of the row above: one rectangle,
+				// which is fewer pieces. Any run of it and not the last one
+				// alone, or a border's two sides are two holes to a row and,
+				// of a tall picture, the whole of it (below).
+				const auto above = std::find_if(over.begin(), over.end(),
+				                                [&](const QRect &r) {
+					return r.bottom() == y - 1 && r.left() == run.left()
+					    && r.right() == run.right();
+				});
+				if (above != over.end()) above->setBottom(y);
+				else                     over.append(run);
 				run = QRect();
 			};
 			for (int x = u.cells.left(); x <= u.cells.right(); ++x, ++i) {

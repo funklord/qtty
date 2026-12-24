@@ -14156,3 +14156,11 @@ find = "\t    || !QRect(0, 0, width, height).intersects(parent->window()->geomet
 into = "\t    || false;"
 count = 1
 check = "a dialog over a window that is nowhere on the terminal is in the"
+
+[[sabotage]]
+name = "a border on a tall picture is a hole of all of it"
+file = "src/render/cell_paint.cpp"
+find = "\t\t\t\tif (above != over.end()) above->setBottom(y);"
+into = "\t\t\t\tif (above != over.end() && above == over.end() - 1) above->setBottom(y);"
+count = 1
+check = "and a border drawn on a tall picture takes the cells it is in and"
