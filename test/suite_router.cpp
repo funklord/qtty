@@ -17832,6 +17832,51 @@ int suite_router() {
 		      "and after the arrows went on to the next menu");
 	}
 
+	// ---- a tool tip's wait, and a dialog that opens in it ---------------
+	{
+		struct Tips : QObject {
+			int asked = 0;
+			bool eventFilter(QObject *, QEvent *e) override {
+				if (e->type() == QEvent::ToolTip) ++asked;
+				return false;
+			}
+		} tips;
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		win.resize(GridMetrics::cells(30, 8));
+		QLabel label(QStringLiteral("host"), &win);
+		label.setGeometry(0, 2 * ch, 8 * cw, ch);
+		label.installEventFilter(&tips);
+		win.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&win);
+		const auto rest = [&](int x) {
+			r.on_mouse({QPoint(x, 2), 0, false, false, true, 0});
+		};
+		const auto wait = [&] {
+			QEventLoop loop;
+			QTimer::singleShot(label.style()->styleHint(
+			                       QStyle::SH_ToolTip_WakeUpDelay) + 300,
+			                   &loop, &QEventLoop::quit);
+			loop.exec();
+		};
+		rest(1);
+		wait();
+		const int open = tips.asked;
+		rest(2);
+		QDialog d(&win);
+		d.setAttribute(Qt::WA_DontShowOnScreen);
+		d.setModal(true);
+		d.resize(GridMetrics::cells(10, 3));
+		d.show();
+		wait();
+		printf("info: tool tips asked for: %d, and %d with a dialog open\n",
+		       open, tips.asked - open);
+		CHECK(open == 1 && tips.asked == 1,
+		      "a dialog that opens while a tool tip is waited for keeps it"
+		      " from coming up over the dialog");
+	}
+
 	// ---- a view closed by a key ------------------------------------------
 	//
 	// The answer to a key deletes the view, whose keyboard state goes with it:

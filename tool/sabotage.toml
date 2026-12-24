@@ -12924,3 +12924,11 @@ into = "\t\tif (!real) expire();"
 count = 1
 expect = "crash"
 check = "and one that a key's press closes is not asked which keys have run out"
+
+[[sabotage]]
+name = "a tool tip comes up over a dialog"
+file = "src/runtime/input_router.cpp"
+find = "\t\tif (modal_blocks(QApplication::activeModalWidget(), tip_for_->window()))\n\t\t\treturn;\n"
+into = ""
+count = 1
+check = "a dialog that opens while a tool tip is waited for keeps it from coming up over the dialog"

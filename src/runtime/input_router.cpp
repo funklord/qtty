@@ -240,6 +240,8 @@ void forget_mouse_state() {
 	if (drag_active()) drag_cancel();
 }
 
+static bool modal_blocks(const QWidget *modal, const QWidget *w);
+
 InputRouter::InputRouter(QWidget *window)
     : win_(window), hover_cost_(std::make_unique<StandDown>()) {
 	quit_keys_ = s_quit_default;
@@ -247,6 +249,10 @@ InputRouter::InputRouter(QWidget *window)
 	tip_wait_.setSingleShot(true);
 	QObject::connect(&tip_wait_, &QTimer::timeout, this, [this] {
 		if (!tip_for_ || !tip_for_->isVisible()) return;
+		// Nor for one behind a dialog that has opened since: it was drawn
+		// over the dialog. Qt asks whether the window is the active one.
+		if (modal_blocks(QApplication::activeModalWidget(), tip_for_->window()))
+			return;
 		QHelpEvent help(QEvent::ToolTip, tip_pos_, tip_screen_);
 		QApplication::sendEvent(tip_for_, &help);
 		if (frame_requested) frame_requested();
