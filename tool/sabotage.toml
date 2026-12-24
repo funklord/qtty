@@ -12932,3 +12932,21 @@ find = "\t\tif (modal_blocks(QApplication::activeModalWidget(), tip_for_->window
 into = ""
 count = 1
 check = "a dialog that opens while a tool tip is waited for keeps it from coming up over the dialog"
+
+[[sabotage]]
+name = "a key that deletes the window is not survived"
+file = "src/runtime/input_router.cpp"
+find = "deleted the window.\n\t\tif (QWidget *scope = input_scope()) set_focus_widget(scope->focusWidget());"
+into = "deleted the window.\n\t\tset_focus_widget(input_scope()->focusWidget());"
+count = 1
+expect = "crash"
+check = "a key or a press that deletes the program's window is survived"
+
+[[sabotage]]
+name = "a press that deletes the window is not survived"
+file = "src/runtime/input_router.cpp"
+find = "\t\t\tgrab_ = nullptr;\n\t\t}\n\t\tif (QWidget *scope = input_scope()) set_focus_widget(scope->focusWidget());"
+into = "\t\t\tgrab_ = nullptr;\n\t\t}\n\t\tset_focus_widget(input_scope()->focusWidget());"
+count = 1
+expect = "crash"
+check = "a key or a press that deletes the program's window is survived"

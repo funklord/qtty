@@ -2792,7 +2792,7 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 			const int step = k.qt_key == Qt::Key_PageDown ? 1 : -1;
 			const int n = tabs->count();
 			tabs->setCurrentIndex((tabs->currentIndex() + step + n) % n);
-			set_focus_widget(input_scope()->focusWidget());
+			if (QWidget *scope = input_scope()) set_focus_widget(scope->focusWidget());
 			if (frame_requested) frame_requested();
 			return true;
 		}
@@ -3500,7 +3500,8 @@ void InputRouter::on_key(const KeyEvent &k) {
 			deliver_key(key_target(), k);
 			taken = key_taken_;
 		}
-		set_focus_widget(input_scope()->focusWidget());
+		// No scope where what the key did deleted the window.
+		if (QWidget *scope = input_scope()) set_focus_widget(scope->focusWidget());
 		if (bare_escape && !taken && !popup_owns_input
 		    && !QApplication::activeModalWidget())
 			unused_escape();
@@ -4443,7 +4444,7 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 			// later.
 			grab_ = nullptr;
 		}
-		set_focus_widget(input_scope()->focusWidget());
+		if (QWidget *scope = input_scope()) set_focus_widget(scope->focusWidget());
 	}
 	QCoreApplication::processEvents();
 	if (frame_requested) frame_requested();

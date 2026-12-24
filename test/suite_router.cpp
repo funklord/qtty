@@ -17877,6 +17877,40 @@ int suite_router() {
 		      " from coming up over the dialog");
 	}
 
+	// ---- an event whose handler deletes the window -----------------------
+	//
+	// Not the widget it is given to, which Qt does not allow either: a filter
+	// takes the event and deletes the window it was for.
+	{
+		struct Closer : QObject {
+			QPointer<QWidget> win;
+			bool eventFilter(QObject *, QEvent *e) override {
+				if (!win || (e->type() != QEvent::KeyPress
+				             && e->type() != QEvent::MouseButtonPress))
+					return false;
+				delete win.data();
+				return true;
+			}
+		} closer;
+		int gone = 0;
+		for (const bool by_key : {true, false}) {
+			auto *win = new QWidget;
+			win->setAttribute(Qt::WA_DontShowOnScreen);
+			win->resize(GridMetrics::cells(20, 4));
+			win->show();
+			QCoreApplication::processEvents();
+			InputRouter r(win);
+			closer.win = win;
+			qApp->installEventFilter(&closer);
+			if (by_key) r.on_key(KeyEvent{0, QStringLiteral("x"), false, false, false});
+			else r.on_mouse({QPoint(2, 1), 1, true, false, false, 0});
+			qApp->removeEventFilter(&closer);
+			if (!closer.win) ++gone;
+		}
+		CHECK(gone == 2, "a key or a press that deletes the program's window is"
+		      " survived");
+	}
+
 	// ---- a view closed by a key ------------------------------------------
 	//
 	// The answer to a key deletes the view, whose keyboard state goes with it:
