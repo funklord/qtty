@@ -6411,7 +6411,7 @@ int suite_runtime() {
 		QWidget second;
 		second.setWindowTitle(QStringLiteral("Second"));
 		second.resize(GridMetrics::cells(40, 11));
-		bool forward = false;
+		bool forward = false, qt_is_told = true;
 		int late = 0;
 		struct Focused : QObject {
 			int times = 0;
@@ -6482,6 +6482,8 @@ int suite_runtime() {
 				dialog.open();
 				break;
 			case 8:
+				qt_is_told = Qtty::state_detail::ours(
+				    Qtty::state_detail::qt<void>("_ZNK7QWidget8hasFocusEv"));
 				in_dialog = QApplication::activeWindow() == &dialog
 				            && dialog.isActiveWindow() && !win.isActiveWindow();
 				dialog.close();
@@ -6507,7 +6509,7 @@ int suite_runtime() {
 		      "a program's Copy reaches the field QApplication says has the focus");
 		CHECK(moves == 1 && was == field && now == other,
 		      "and QApplication says once that it moved, from where and to where");
-		CHECK(focused.times == 1,
+		CHECK(focused.times == 1 && !qt_is_told,
 		      "and the field is told once, Qt's own calls keeping Qt's answers");
 		CHECK(active && in_dialog,
 		      "the active window is the one shown, and a dialog over it");

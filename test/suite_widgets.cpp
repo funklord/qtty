@@ -13144,6 +13144,15 @@ int suite_widgets() {
 		             == Color::rgb(qRgb(0, 0, 127)),
 		      "and one that can be read already, or stands on a ground the"
 		      " application chose, is the application's");
+		// A field's placeholder, half as strong as its words, on a style
+		// sheet's pale ground: it is not the terminal's ink once blended.
+		QColor half = QPalette().color(QPalette::WindowText);
+		half.setAlpha(128);
+		const Color weak = written(half, QColor(240, 240, 200));
+		printf("info: half the terminal's ink on pale yellow is #%06x, kind %d\n",
+		       weak.value() & 0xffffff, int(weak.kind()));
+		CHECK(weak.kind() == Color::Rgb && weak.luminance(true) < 160,
+		      "and half the terminal's own ink, on a program's pale ground, can be read");
 		const Cell faint = rule(true), unknown = rule(false);
 		CHECK(faint.ch == QStringLiteral("\u2500")
 		      && faint.fg.kind() == Color::Rgb && qRed(faint.fg.value()) < 40,

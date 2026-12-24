@@ -11446,6 +11446,14 @@ file = "src/render/cell_paint.cpp"
 find = "ink_over(text_on(run.color, under), run.alpha, under)"
 into = "ink_over(run.color, run.alpha, under)"
 count = 1
+check = "and half the terminal's own ink, on a program's pale ground, can be read"
+
+[[sabotage]]
+name = "a program's dark ink stays dark on the terminal"
+file = "src/render/cell_paint.cpp"
+find = "\tif (!ground) return ink;\n\tconst auto light = [](QRgb c) {"
+into = "\tif (ground) return ink;\n\tconst auto light = [](QRgb c) {"
+count = 1
 check = "dark blue on the terminal's black is a blue that can be read"
 
 [[sabotage]]
