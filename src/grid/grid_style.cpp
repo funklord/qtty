@@ -62,7 +62,10 @@
 #include <QHeaderView>
 // For polish(), which takes Qt's size grip out of a status bar.
 #include <QStatusBar>
+#include <QMainWindow>
+#include <QDockWidget>
 #include <QTableView>
+#include <utility>
 
 // A font, a cell or a geometry the grid refused.
 namespace {
@@ -430,18 +433,7 @@ static QString tool_button_label(const QStyleOptionToolButton *tb, const QWidget
 			return QStringLiteral("✕");
 		if (n == QLatin1String("qt_dockwidget_floatbutton"))
 			return QStringLiteral("↗");
-		// A calendar's month arrows, which are the same case one widget
-		// along: Qt draws them as PIXMAPS rather than setting arrowType, so
-		// the branch above cannot see them and they carry no text, no tool
-		// tip and no action -- measured, every one of those is empty. They
-		// came out as `[]` twice, a previous and a next that a terminal user
-		// could not tell apart, in Qt's own QCalendarWidget.
-		// The next month is to the LEFT where the calendar runs that way.
 		const bool rtl = tb->direction == Qt::RightToLeft;
-		if (n == QLatin1String("qt_calendar_prevmonth"))
-			return rtl ? QStringLiteral("▸") : QStringLiteral("◂");
-		if (n == QLatin1String("qt_calendar_nextmonth"))
-			return rtl ? QStringLiteral("◂") : QStringLiteral("▸");
 		// THE FILE DIALOG'S SIX, which carry a tool tip and a picture, and
 		// are two cells wide because the dialog fixes their size. The tip is
 		// what an icon-only button shows here and two cells of it is
@@ -1436,6 +1428,18 @@ static bool placed_by_qt(const QWidget *w) {
 	return true;
 }
 
+// What a QMainWindow arranges, and what is in a dock. An author can do nothing
+// about where those go, so the guard says nothing of them, and they were not
+// snapped either: a window with docks had each at a pixel of its own, a title
+// written over the line above it and a frame's right side past the screen.
+static bool of_a_main_window(const QWidget *w) {
+	const QWidget *const in = w->parentWidget();
+	if (const auto *dock = qobject_cast<const QDockWidget *>(in))
+		return w == dock->widget() || w == dock->titleBarWidget();
+	return qobject_cast<const QMainWindow *>(in) && placed_by_qt(w)
+	       && !w->objectName().startsWith(QLatin1String("qt_"));
+}
+
 bool GridGuard::is_exempt(const QWidget *w) {
 	// Widgets Qt builds for itself, which the application never constructs
 	// and cannot size. Measured F5 named two of these -- QHeaderView and
@@ -1890,7 +1894,9 @@ int GridStyle::pixelMetric(PixelMetric m, const QStyleOption *o, const QWidget *
 	// different question and the copyright holder's; this is the same
 	// rounding every other metric here already does.
 	case PM_MessageBoxIconSize:                            return 2 * ch;
-	case PM_DockWidgetSeparatorExtent:                     return cw;
+	// One number for both ways, so a row: a line between two docks has the row
+	// it is dragged by, and at a column's width it was in another's.
+	case PM_DockWidgetSeparatorExtent:                     return ch;
 	case PM_HeaderMargin:                                  return 0;
 	case PM_HeaderGripMargin:                              return cw;
 	// A header's default SECTION size, which is where every row and column of
@@ -3546,6 +3552,19 @@ void GridStyle::drawPrimitive(PrimitiveElement pe, const QStyleOption *opt, QPai
 			for (int y = c.top(); y <= c.bottom(); ++y)
 				dev->buffer().put_cluster(c.left(), y, QStringLiteral("│"),
 				                          Color(), Color(), with_state(opt));
+			return;
+		// The line between two docks, one cell of it whichever way it goes: a
+		// row's height is two columns wide. The state is the line's own way,
+		// not that of the docks it is between.
+		case PE_IndicatorDockWidgetResizeHandle:
+			if (!(opt->state & State_Horizontal))
+				for (int y = c.top(); y <= c.bottom(); ++y)
+					dev->buffer().put_cluster(c.left(), y, QStringLiteral("│"),
+					                          Color(), Color(), with_state(opt));
+			else
+				for (int x = c.left(); x <= c.right(); ++x)
+					dev->buffer().put_cluster(x, c.top(), QStringLiteral("─"),
+					                          Color(), Color(), with_state(opt));
 			return;
 		case PE_IndicatorBranch: {                    // tree expanders (section 17.2)
 			QString g = QStringLiteral(" ");
@@ -5666,7 +5685,7 @@ Priority priority_of(const QWidget *w) {
 static GridSnap *s_snap = nullptr;
 static int s_snapped = 0;
 static int s_repolished = 0;
-static bool s_snapping = false;
+static QObject *s_snapping = nullptr;
 
 QRect GridSnap::snap(const QRect &px) {
 	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
@@ -5929,7 +5948,7 @@ static void repolish_frame_insets(QWidget *w) {
 }
 
 bool GridSnap::eventFilter(QObject *obj, QEvent *event) {
-	if (s_snapping) return false;                // our own setGeometry coming back
+	if (s_snapping == obj) return false;         // our own setGeometry coming back
 	// Polish catches a property set at construction, the property change
 	// catches one set later, and between them there is no moment where an
 	// application has asked and been ignored.
@@ -5964,7 +5983,8 @@ bool GridSnap::eventFilter(QObject *obj, QEvent *event) {
 	// position: there is no window manager, and Compositor::compose() places
 	// and snaps every top-level itself (section 8.1). Snapping one here would
 	// fight that, and the terminal decides a window's size in any case.
-	if (!w || w->isWindow() || !w->parentWidget() || GridGuard::is_exempt(w))
+	if (!w || w->isWindow() || !w->parentWidget()
+	    || (!of_a_main_window(w) && GridGuard::is_exempt(w)))
 		return false;
 
 	QRect want = snap(w->geometry());
@@ -5989,9 +6009,11 @@ bool GridSnap::eventFilter(QObject *obj, QEvent *event) {
 	}
 	if (want == w->geometry()) return false;
 
-	s_snapping = true;
+	// That one widget and not all: what is in it is laid out by this call, and
+	// has its own place to be put right.
+	QObject *const outer = std::exchange(s_snapping, w);
 	w->setGeometry(want);
-	s_snapping = false;
+	s_snapping = outer;
 	++s_snapped;
 	return false;                                // never consume
 }

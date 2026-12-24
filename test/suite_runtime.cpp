@@ -788,6 +788,10 @@ int suite_runtime() {
 		bool at_once = false, forward = false;
 		int step = 0, waited = 0;
 		win.show();
+		QT_WARNING_PUSH
+		QT_WARNING_DISABLE_DEPRECATED
+		QApplication::setActiveWindow(&win);
+		QT_WARNING_POP
 		field[0]->setFocus();
 		QTimer steps;
 		QObject::connect(&steps, &QTimer::timeout, &guard, [&] {

@@ -1000,7 +1000,9 @@ INSTALLED_FILES = usr/bin/qtty-inspect usr/bin/qtty-replay usr/lib/libqtty.a \
                   usr/bin/qtty-run usr/lib/qtty/qtty-preload-qt$(QT_MAJOR).so \
                   $(patsubst %,usr/include/qtty/%,$(INSTALLED_HEADERS))
 
-test-install: $(LIB) $(INSPECT) $(REPLAY) $(PRELOAD)
+# All that `install` builds is built before it: under `check -j` the make in
+# here and the one around it wrote tool/tray's main.o at the same time.
+test-install: $(LIB) tools example $(PRELOAD)
 	@test -n "$(strip $(BUILD_DIR))" || { \
 		echo "test-install: BUILD_DIR is empty, refusing to stage" >&2; exit 1; \
 	}

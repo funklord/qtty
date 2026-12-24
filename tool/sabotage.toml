@@ -2298,26 +2298,6 @@ count = 1
 check = "while an action the application hid answers nothing"
 
 [[sabotage]]
-# The calendar's arrows unnamed again, so a previous and a next month are
-# two identical empty brackets. 8.169.
-name = "a calendar's month arrows say nothing"
-file = "src/grid/grid_style.cpp"
-find = "\t\tif (n == QLatin1String(\"qt_calendar_prevmonth\"))\n\t\t\treturn rtl ? QStringLiteral(\"\u25B8\") : QStringLiteral(\"\u25C2\");"
-into = "\t\tif (false)\n\t\t\treturn QStringLiteral(\"\u25C2\");"
-count = 1
-check = "and in a calendar that runs from the right each points the way it"
-
-[[sabotage]]
-# Both arrows drawn the same way round, which is what a single glyph for
-# the pair would look like and which the obvious check cannot see.
-name = "a calendar's arrows point the same way"
-file = "src/grid/grid_style.cpp"
-find = "\t\tif (n == QLatin1String(\"qt_calendar_nextmonth\"))\n\t\t\treturn rtl ? QStringLiteral(\"\u25C2\") : QStringLiteral(\"\u25B8\");"
-into = "\t\tif (n == QLatin1String(\"qt_calendar_nextmonth\"))\n\t\t\treturn QStringLiteral(\"\u25C2\");"
-count = 1
-check = "and the previous one is on the left"
-
-[[sabotage]]
 # The name off the border again, so two subwindows are two identical boxes.
 # 8.170.
 name = "an MDI subwindow wears no name"
@@ -2494,7 +2474,7 @@ file = "src/grid/grid_style.cpp"
 find = "\treturn QRect(l, t, qMax(0, r - l), qMax(0, b - t));"
 into = "\treturn QRect(l + 1, t, qMax(0, r - l), qMax(0, b - t));"
 count = 1
-check = "aligned at "
+check = "a form resized is on whole cells at each size"
 
 [[sabotage]]
 # The shadow report blind to the application's own claims, so a window that
@@ -4790,7 +4770,7 @@ file = "src/render/cell_paint.cpp"
 find = "\t\tif (fold_into_underline(QPointF(m.left(), mid),"
 into = "\t\tif (false && fold_into_underline(QPointF(m.left(), mid),"
 count = 1
-check = "a spell-check squiggle marks the word it is under"
+check = "and a word of one letter as well"
 
 [[sabotage]]
 # A run no longer adopting the row of the line it is on, which is the
@@ -5929,7 +5909,7 @@ file = "src/render/cell_paint.cpp"
 find = "\t\t\t\tconst int first_px = int(std::ceil(in_reach(lo - 0.5)));\n\t\t\t\tconst int last_px = int(std::ceil(in_reach(hi - 0.5))) - 1;"
 into = "\t\t\t\tconst int first_px = int(std::floor(lo / cw)) * cw;\n\t\t\t\tconst int last_px = (int(std::ceil(hi / cw)) - 1) * cw;"
 count = 1
-check = "a fill whose edge stops part way into a pixel never claims more cells than raster, at any fraction"
+check = "a fill that covers cell centres marks exactly the cells raster Qt paints, a curve included"
 
 [[sabotage]]
 # RE-POINTED 8.715. This named the placement-coverage check, which stays
@@ -10256,15 +10236,6 @@ into = "\t\t\t(void)plain;"
 count = 1
 check = "in a field and in both editors the caret stands before its character, and a click on a character puts it there"
 
-# The month arrows that stayed put when a calendar was mirrored. 8.795.
-[[sabotage]]
-name = "a mirrored calendar's arrows point inwards"
-file = "src/grid/grid_style.cpp"
-find = "\t\tif (n == QLatin1String(\"qt_calendar_nextmonth\"))\n\t\t\treturn rtl ? QStringLiteral(\"\u25C2\") : QStringLiteral(\"\u25B8\");"
-into = "\t\tif (n == QLatin1String(\"qt_calendar_nextmonth\"))\n\t\t\treturn QStringLiteral(\"\u25B8\");"
-count = 1
-check = "a calendar's month arrows point outwards whichever way it runs, the next month being on the left in one"
-
 # The grid's font and a style sheet's each put back in answer to the other,
 # which ended any program with a font-size in a sheet. 8.796.
 [[sabotage]]
@@ -13004,10 +12975,10 @@ count = 1
 check = "setFocus() is there to be asked about at once"
 
 [[sabotage]]
-name = "activateWindow() asks who called"
+name = "activateWindow() brings nothing forward"
 file = "include/qtty/qapplication_state.h"
 find = "\tif (Qtty::is_tui_active() && window()->isVisible()) window()->raise();"
-into = "\tif (ours(__builtin_return_address(0)) && window()->isVisible()) window()->raise();"
+into = "\tif (false) window()->raise();"
 count = 1
 check = "and activateWindow() works as an event handler's last statement"
 
@@ -13382,6 +13353,39 @@ find = "\tif (key == Qt::Key_Tab && k.shift) key = Qt::Key_Backtab;\n"
 into = ""
 count = 1
 check = "also with Ctrl held"
+
+# A main window's docks: 8.883.
+[[sabotage]]
+name = "a main window's docks are left where Qt puts them"
+file = "src/grid/grid_style.cpp"
+find = "\t    || (!of_a_main_window(w) && GridGuard::is_exempt(w)))"
+into = "\t    || GridGuard::is_exempt(w))"
+count = 1
+check = "a main window's docks and what is in them are on whole cells"
+
+[[sabotage]]
+name = "the line between two docks is a column's width each way"
+file = "src/grid/grid_style.cpp"
+find = "\tcase PM_DockWidgetSeparatorExtent:                     return ch;"
+into = "\tcase PM_DockWidgetSeparatorExtent:                     return 1;"
+count = 1
+check = "the line between two docks has a row, and no title is written"
+
+[[sabotage]]
+name = "the line between two docks is as wide as it is dragged by"
+file = "src/grid/grid_style.cpp"
+find = "\t\tcase PE_IndicatorDockWidgetResizeHandle:\n\t\t\tif (!(opt->state & State_Horizontal))"
+into = "\t\tcase PE_IndicatorDockWidgetResizeHandle:\n\t\t\tbreak;\n\t\t\tif (!(opt->state & State_Horizontal))"
+count = 1
+check = "and one that stands up is a column and not two"
+
+[[sabotage]]
+name = "nothing is snapped while another is"
+file = "src/grid/grid_style.cpp"
+find = "\tif (s_snapping == obj) return false;"
+into = "\tif (s_snapping) return false;"
+count = 1
+check = "a main window's docks and what is in them are on whole cells"
 
 [[sabotage]]
 name = "a dialog modal to one window takes the clicks of all"

@@ -37,6 +37,7 @@ int suite_grid() {
 	dlg.show();
 	QCoreApplication::processEvents();
 
+	int off = 0;
 	for (QSize s : {QSize(64, 14), QSize(80, 24), QSize(40, 10)}) {
 		dlg.resize(GridMetrics::cells(s.width(), s.height()));
 		QCoreApplication::processEvents();
@@ -46,7 +47,9 @@ int suite_grid() {
 			if (!GridMetrics::is_aligned(c->geometry())) ok = false;
 		}
 		CHECK(ok, qPrintable(QStringLiteral("aligned at %1x%2").arg(s.width()).arg(s.height())));
+		off += !ok;
 	}
+	CHECK(off == 0, "a form resized is on whole cells at each size");
 
 	edit->setFocus(Qt::OtherFocusReason);
 	QCoreApplication::processEvents();

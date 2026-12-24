@@ -12619,6 +12619,59 @@ int suite_widgets() {
 		      "and is left out where the terminal has not said what that is");
 	}
 
+	// A MAIN WINDOW'S DOCKS ARE ON WHOLE CELLS, wherever its layout puts them.
+	// Qt Linguist's two upper ones were 495 pixels wide, and the right side of
+	// the second one's frame was cut off.
+	{
+		QMainWindow win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		const auto dock = [&win](const char *title, Qt::DockWidgetArea area) {
+			auto *d = new QDockWidget(QString::fromLatin1(title), &win);
+			auto *stack = new QStackedWidget;
+			stack->addWidget(new QPlainTextEdit);
+			d->setWidget(stack);
+			win.addDockWidget(area, d);
+			return d;
+		};
+		auto *one = dock("One", Qt::TopDockWidgetArea);
+		auto *two = dock("Two", Qt::TopDockWidgetArea);
+		win.splitDockWidget(one, two, Qt::Horizontal);
+		auto *low = dock("Low", Qt::BottomDockWidgetArea);
+		win.setCentralWidget(new QPlainTextEdit);
+		win.resize(GridMetrics::cells(60, 30));
+		win.show();
+		QCoreApplication::processEvents();
+		CellBuffer b(60, 30);
+		render_once(win, b);
+		const QStringList rows = b.to_text().split(QLatin1Char('\n'));
+		const auto whole = [](const QWidget *w) {
+			const QRect g = w->geometry();
+			return g.x() % GridMetrics::cw() == 0 && g.y() % GridMetrics::ch() == 0
+			    && g.width() % GridMetrics::cw() == 0
+			    && g.height() % GridMetrics::ch() == 0;
+		};
+		CHECK(whole(one) && whole(two) && whole(low) && whole(one->widget())
+		      && whole(two->widget()) && whole(win.centralWidget()),
+		      "a main window's docks and what is in them are on whole cells");
+		CHECK(rows.value(1).startsWith(QChar(0x250c))
+		      && rows.value(1).endsWith(QChar(0x2510))
+		      && rows.value(1).count(QChar(0x2510)) == 2,
+		      "and each has its frame whole, the right side of the last included");
+		int title = -1;
+		for (int y = 0; y < rows.size(); ++y)
+			if (rows[y].startsWith(QLatin1String("Low"))) title = y;
+		const auto ruled = [](const QString &row) {
+			return row.count(QChar(0x2500)) == 60;
+		};
+		CHECK(title > 0 && ruled(rows[title - 1])
+		      && !rows[title].contains(QChar(0x2500)),
+		      "the line between two docks has a row, and no title is written"
+		      " over it");
+		// In the title row nothing else is a rule, so the one between is all.
+		CHECK(rows.value(0).count(QChar(0x2502)) == 1,
+		      "and one that stands up is a column and not two");
+	}
+
 	return fails;
 }
 

@@ -66017,3 +66017,18 @@ A third reader, of the input. Each had an answer in Qt that was guessed at here:
 
 **Left as it is**: the shortcuts of a dialog that is up beside its window and
 not modal answer from that window too, which Qt's do not.
+
+### 8.883 A main window's docks are on whole cells (2026-12-24)
+
+8.274 has the guard say nothing of what a `QMainWindow` places, since its author
+can do nothing about it, and `GridSnap` asked the same question, so nothing put
+those widgets on the grid at all. Two docks side by side in a terminal of 100
+columns are 49 and a half each: in Qt Linguist the second one's frame had no
+right side, titles shared a row with the line above them, and the two halves of
+a separator were in different columns. `of_a_main_window()` has them snapped and
+still not reported. The line between two docks has a row, or two columns of
+which one is drawn.
+
+**A widget being snapped does not stop those in it from being.** One flag held
+off every widget while `setGeometry()` ran, and that call lays out what is
+inside; it is the widget itself that is held off now.

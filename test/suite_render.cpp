@@ -209,6 +209,7 @@ static int as_the_painter_says() {
 	const QImage quarter = placed([&](QPainter &p) {
 		p.translate(200, 0);
 		p.rotate(90);
+		p.scale(1.5, 1.5);          // which one painted again would be larger by
 		p.drawPixmap(0, 0, sheet);
 	});
 	check(quarter.size() == QSize(76, 80) && at(quarter, 0.5, 0.25) == red
@@ -1130,7 +1131,9 @@ int suite_render(bool record) {
 	// probe reported that Qt draws nothing at all, which is what a cleared
 	// style looks like from outside.
 	{
-		const auto marked = [](QTextCharFormat::UnderlineStyle style) {
+		const auto marked = [](QTextCharFormat::UnderlineStyle style,
+		                       const char *word = "hello") {
+			const int last = int(qstrlen(word)) - 1;
 			QTextEdit e;
 			e.setAttribute(Qt::WA_DontShowOnScreen);
 			e.resize(GridMetrics::cells(28, 5));
@@ -1141,22 +1144,21 @@ int suite_render(bool record) {
 			if (style != QTextCharFormat::NoUnderline)
 				f.setUnderlineStyle(style);
 			QTextCursor c = e.textCursor();
-			c.insertText(QStringLiteral("hello"), f);
+			c.insertText(QString::fromLatin1(word), f);
 			QCoreApplication::processEvents();
 			Qtty::CellBuffer b(28, 5);
 			Qtty::render_once(e, b);
 			int row = -1, col = -1;
 			for (int y = 0; y < b.rows() && row < 0; ++y)
 				for (int x = 0; x + 4 < b.cols(); ++x)
-					if (b.at(x, y).ch == QStringLiteral("h")
-					    && b.at(x + 1, y).ch == QStringLiteral("e")) {
+					if (b.at(x, y).ch == QString(QLatin1Char(word[0]))) {
 						row = y; col = x; break;
 					}
 			struct Seen { bool underlined = false; bool rule_below = false; };
 			Seen out;
 			if (row >= 0) {
 				out.underlined = bool(b.at(col, row).attrs & Qtty::Attr::Underline)
-				              && bool(b.at(col + 4, row).attrs
+				              && bool(b.at(col + last, row).attrs
 				                      & Qtty::Attr::Underline);
 				if (row + 1 < b.rows())
 					out.rule_below =
@@ -1167,6 +1169,10 @@ int suite_render(bool record) {
 		const auto wave = marked(QTextCharFormat::WaveUnderline);
 		const auto dots = marked(QTextCharFormat::DotLine);
 		const auto none = marked(QTextCharFormat::NoUnderline);
+		// One letter is too short to be taken for a rule: see where a rule
+		// arrives as a fill. So only the wave's own way can mark it.
+		CHECK(marked(QTextCharFormat::WaveUnderline, "x").underlined,
+		      "and a word of one letter as well");
 		if (wave.underlined && !wave.rule_below)
 			printf("PASS: a spell-check squiggle marks the word it is under "
 			       "rather than drawing nothing\n");
@@ -3490,7 +3496,14 @@ int suite_render(bool record) {
 				const Qtty::Cell &cell = nb.at(x, y);
 				if (cell.bg.kind() != Qtty::Color::Default) ++painted;
 			}
-		if (painted == 0
+		// Nor a glyph: only the digits are within the frame.
+		int drawn = 0;
+		for (int y = 1; y < 4; ++y)
+			for (int x = 1; x < 23; ++x) {
+				const QString &glyph = nb.at(x, y).ch;
+				drawn += !glyph.isEmpty() && glyph != QStringLiteral(" ");
+			}
+		if (painted == 0 && drawn == 4
 		    && nb.to_text().split(QLatin1Char('\n')).value(2)
 		       .contains(QStringLiteral("1235")))
 			printf("PASS: while the segments themselves colour no cell, so the "
