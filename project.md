@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3040 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3088 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65990,3 +65990,30 @@ small-terminal policy:
   are asked about when the terminal, the focus or a size has changed.
 - A drop-down in a style with lists below the field had half a row too much
   room, and Qt 5 drew one more item there, on the border.
+
+### 8.882 Nine things the input routing had not asked Qt about (2026-12-24)
+
+A third reader, of the input. Each had an answer in Qt that was guessed at here:
+
+- **Whether a menu's keys answer is asked of its `menuAction()`**, through as
+  many menus as there are, which is `correctActionContext()`'s walk. The menu's
+  parent was asked, which is who deletes it: a disabled menu kept its keys, and
+  a menu nobody owns had none.
+- A button's `setShortcut()`, every key of a `QShortcut` and the letter in a
+  group box's title were not looked for.
+- A context menu opened by key is at `ImCursorRectangle`, a list's current row,
+  and not in the middle of the widget.
+- **A paste is given to Qt's editors as a paste.** As one key press they refused
+  the whole of it where it began with an empty line or a tab. The two text
+  editors are told to `paste()`, so that `insertFromMimeData()` is asked.
+- A drag proposes to move, then copy, then link, as `QDrag::exec()`; Ctrl and
+  Shift choose, and a drop is offered what is held as it is dropped.
+- A program's own `Qt::ToolTip` window took the pointer as a menu does.
+- Tab goes to a completer's list first, and Shift and Tab is `Key_Backtab`.
+- A dialog modal to one window took the clicks in every other, which the keys
+  had been spared in 8.505.
+- The wheel over a disabled control goes on to what scrolls behind it, and a
+  hover carries its three positions each in its own terms.
+
+**Left as it is**: the shortcuts of a dialog that is up beside its window and
+not modal answer from that window too, which Qt's do not.

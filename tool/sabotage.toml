@@ -130,8 +130,8 @@ check = "no chunk's control data opens with an empty item"
 [[sabotage]]
 name = "an empty modal still owns the pointer"
 file = "src/runtime/input_router.cpp"
-find = "\t\tif (QWidget *modal = (active && !active->geometry().isEmpty())\n\t\t                         ? active : nullptr) {"
-into = "\t\tif (QWidget *modal = active) {"
+find = "\t\tconst bool owns = active && !active->geometry().isEmpty()\n\t\t    && (active"
+into = "\t\tconst bool owns = active\n\t\t    && (active"
 count = 1
 check = "one with no geometry blocks nothing, being on no screen"
 
@@ -12527,7 +12527,7 @@ check = "with the terminal given back while the handler runs"
 [[sabotage]]
 name = "a press goes to the first window, whichever is shown"
 file = "src/runtime/input_router.cpp"
-find = "\t\t\ttop = cur_ ? cur_.data() : win_.data();"
+find = "\t\t\ttop = shown;"
 into = "\t\t\ttop = win_.data();"
 count = 1
 check = "a press in a window opened later reaches it"
@@ -12815,16 +12815,16 @@ check = "and the field is told once, Qt's own calls keeping Qt's answers"
 [[sabotage]]
 name = "a dialog over the window is not the active one"
 file = "src/runtime/input_router.cpp"
-find = "\tif (QWidget *const modal = QApplication::activeModalWidget()) return modal;\n\treturn current_window();\n"
-into = "\treturn current_window();\n"
+find = "\treturn modal && (!shown || modal_blocks(modal, shown)) ? modal : shown;"
+into = "\treturn shown;"
 count = 1
 check = "the active window is the one shown, and a dialog over it"
 
 [[sabotage]]
 name = "a window stays active when the terminal is left"
 file = "src/runtime/input_router.cpp"
-find = "\tif (!terminal_focused()) return nullptr;\n\tif (QWidget *const modal"
-into = "\tif (QWidget *const modal"
+find = "\tif (!terminal_focused()) return nullptr;\n\tQWidget *const modal"
+into = "\tQWidget *const modal"
 count = 1
 check = "and nothing is active or focused while the terminal is not"
 
@@ -13382,3 +13382,11 @@ find = "\tif (key == Qt::Key_Tab && k.shift) key = Qt::Key_Backtab;\n"
 into = ""
 count = 1
 check = "also with Ctrl held"
+
+[[sabotage]]
+name = "a dialog modal to one window takes the clicks of all"
+file = "src/runtime/input_router.cpp"
+find = "\t\t    && (active->geometry().contains(px) || modal_blocks(active, shown)"
+into = "\t\t    && (active || modal_blocks(active, shown)"
+count = 1
+check = "nor does it take a click in the other window, and the one it is"

@@ -4014,8 +4014,10 @@ Qt::KeyboardModifiers held_modifiers() {
 
 QWidget *active_window() {
 	if (!terminal_focused()) return nullptr;
-	if (QWidget *const modal = QApplication::activeModalWidget()) return modal;
-	return current_window();
+	QWidget *const modal = QApplication::activeModalWidget();
+	QWidget *const shown = current_window();
+	// The one the keys go to: see input_scope().
+	return modal && (!shown || modal_blocks(modal, shown)) ? modal : shown;
 }
 
 QWidget *keyboard_focus() {
@@ -4195,9 +4197,17 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 		// Deliberately the MOUSE only. key_target() has the same divergence,
 		// and keys reaching the empty modal are what let Escape close a
 		// QDialog; redirecting those too would take away the one way out.
+		//
+		// Nor one that is modal to another window than the one shown, beyond
+		// its own cells and what began in them: the keys had this from
+		// input_scope(), and here a second window was typed into and could
+		// not be clicked.
 		QWidget *const active = QApplication::activeModalWidget();
-		if (QWidget *modal = (active && !active->geometry().isEmpty())
-		                         ? active : nullptr) {
+		QWidget *const shown = cur_ ? cur_.data() : win_.data();
+		const bool owns = active && !active->geometry().isEmpty()
+		    && (active->geometry().contains(px) || modal_blocks(active, shown)
+		        || (grab_ && grab_->window() == active));
+		if (QWidget *modal = owns ? active : nullptr) {
 			// section 8.3: input outside activeModalWidget() is dropped before
 			// dispatch. key_target() already gives keys to the modal, but a
 			// click carries a position and had no such rule, so it went to
@@ -4236,7 +4246,7 @@ void InputRouter::on_mouse(const MouseEvent &m) {
 			// input_scope(). It was the one this router was made with, so
 			// a press on a button of any other window went to whatever the
 			// first had at that place, seen or not, and hidden or not.
-			top = cur_ ? cur_.data() : win_.data();
+			top = shown;
 		}
 	}
 	// The ROOT is drawn at -scroll cells when the terminal is too small for

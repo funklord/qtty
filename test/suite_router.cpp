@@ -7360,7 +7360,36 @@ int suite_router() {
 		      "a window-modal dialog on one window leaves another window"
 		      " typeable, rather than taking its keys");
 
+		// The pointer has the same rule.
+		const auto click = [](InputRouter &r, QWidget *win, QPushButton *button) {
+			Qtty::set_current_window(win);
+			int clicks = 0;
+			QObject::connect(button, &QPushButton::clicked, win,
+			                 [&clicks] { ++clicks; });
+			const QPoint at = button->mapTo(win, button->rect().center());
+			MouseEvent m;
+			m.cell = QPoint(at.x() / GridMetrics::cw(), at.y() / GridMetrics::ch());
+			m.button = 1;
+			m.press = true;
+			r.on_mouse(m);
+			m.press = false;
+			m.release = true;
+			r.on_mouse(m);
+			QCoreApplication::processEvents();
+			button->disconnect();
+			return clicks;
+		};
+		QPushButton on_b(QStringLiteral("B"), &b), on_a(QStringLiteral("A"), &a);
+		for (QPushButton *button : {&on_b, &on_a}) {
+			button->setGeometry(QRect(QPoint(0, 0), GridMetrics::cells(5, 1)));
+			button->show();
+		}
+		win_modal.move(GridMetrics::cw() * 8, GridMetrics::ch());
 		InputRouter ra(&a);
+		CHECK(click(rb, &b, &on_b) == 1 && click(ra, &a, &on_a) == 0,
+		      "nor does it take a click in the other window, and the one it is"
+		      " modal to has none");
+
 		wm_field->clear();
 		type_at(ra, &a, a_field, "p");
 		CHECK(a_field->text().isEmpty()
@@ -18254,6 +18283,10 @@ int suite_router() {
 		target.show();
 		QCoreApplication::processEvents();
 		InputRouter r(&target);
+		// The last window of a check before this closed, which to Qt 5 is a
+		// program told to leave: no loop runs until exec() has been entered.
+		QTimer::singleShot(0, qApp, [] { QCoreApplication::quit(); });
+		QCoreApplication::exec();
 		const auto drag = [&](Qt::DropActions actions, bool ctrl) {
 			target.offers.clear();
 			auto *d = new QDrag(&target);
