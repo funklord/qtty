@@ -22,6 +22,7 @@
 #include "window_fit.h"
 #include "placement_paint.h"
 #include "../cell_geometry.h"
+#include "../graphics/sixel_rows.h"
 #include "../core/bidi.h"
 #include <QtMath>
 #include <QScopedValueRollback>
@@ -2514,7 +2515,30 @@ void FrameScheduler::render_now() {
 			            o->image());
 		}
 		p.end();
-		gfx->present_pixels(px, pix);
+		// A sixel that reaches the last row scrolls the screen
+		// (sixel_rows.h), so what is there goes out as cells: its text, with
+		// the pictures over it in half blocks.
+		const int cell_h = caps.cell_px.isValid() && caps.cell_px.height() > 0
+		    ? caps.cell_px.height() : ch;
+		const int pixel_rows = gmode == Capabilities::Sixel
+		    ? sixel_rows(frame.rows(), cell_h) : frame.rows();
+		const QRect low(0, pixel_rows, frame.cols(), frame.rows() - pixel_rows);
+		if (pix.isEmpty()) pix = QRegion(0, 0, frame.cols(), frame.rows());
+		if (pix.intersects(low)) {
+			CellBuffer cells = frame;
+			cells.images.clear();
+			for (const CellImage &ci : frame.images) {
+				const QRect part = ci.has_clip ? low & ci.clip : low;
+				compose_halfblocks(cells, ci.pixmap.toImage(), ci.cell_rect,
+				                   ground, true, part);
+			}
+			for (Overlay *o : overlays)
+				compose_halfblocks(cells, o->image(), overlay_cell_rect(o),
+				                   ground, true, low);
+			backend_->present(cells, pix & low);
+		}
+		pix -= low;
+		if (!pix.isEmpty()) gfx->present_pixels(px, pix);
 	} else {
 		backend_->present(frame, damage);
 		if (gmode == Capabilities::KittyAlpha && gfx) {   // terminal-blended alpha

@@ -13875,3 +13875,43 @@ find = "shared(tones, 256, kMergeWidth);"
 into = "shared(tones, 16, kMergeWidth);"
 count = 1
 check = "sixel: more colours than registers share them, near to their own and every pixel still painted"
+
+[[sabotage]]
+name = "a sixel picture goes down to the last row"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "sixel_rows(composed.rows(), cell_h));"
+into = "composed.rows());"
+count = 1
+check = "a sixel picture on the terminal's last row ends above it, the row in half blocks"
+
+[[sabotage]]
+name = "one row is left under a sixel however small the cells"
+file = "src/graphics/sixel_rows.h"
+find = "const int over = 5 + 6;"
+into = "const int over = 6;"
+count = 1
+check = "and two rows above where cells are so small that one would not hold the band after it"
+
+[[sabotage]]
+name = "a sixel frame goes down to the last row"
+file = "src/runtime/compositor.cpp"
+find = "? sixel_rows(frame.rows(), cell_h) : frame.rows();"
+into = "? frame.rows() : frame.rows();"
+count = 1
+check = "a sixel frame ends above the last row, where it would scroll the screen"
+
+[[sabotage]]
+name = "the row a sixel frame leaves out is not drawn"
+file = "src/runtime/compositor.cpp"
+find = "\t\t\tbackend_->present(cells, pix & low);\n"
+into = ""
+count = 1
+check = "and that row goes out as text, with the overlay in half blocks"
+
+[[sabotage]]
+name = "a row written under a sixel frame stands for the whole screen"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "if (positional_pixels || in_part) {"
+into = "if (positional_pixels) {"
+count = 1
+check = "and the text over a sixel frame is written once the frame is gone, only its last row having been"

@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include "../../runtime/terminal_owner.h"
 #include "../../control_chars.h"
+#include "../../graphics/sixel_rows.h"
 #include "qtty/graphics.h"
 #include "qtty/notify.h"
 #include "../../render/content_hash.h"
@@ -1800,6 +1801,28 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 		}
 	}
 
+	// The rows no sixel may reach (sixel_rows.h), in half blocks: composed here,
+	// before the text goes out, and left out of the picture below.
+	const int cell_h = caps_.cell_px.isValid() && caps_.cell_px.height() > 0
+	    ? caps_.cell_px.height() : GridMetrics::ch();
+	const QSize sixel_grid(composed.cols(), sixel_rows(composed.rows(), cell_h));
+	if (pixel_placements && mode_ == Capabilities::Sixel) {
+		const QRect low(0, sixel_grid.height(), composed.cols(),
+		                composed.rows() - sixel_grid.height());
+		const TerminalGround under = TerminalGround::from(capabilities());
+		for (const CellImage &ci : frame.images) {
+			const QRect part = low & ci.cell_rect
+			                 & (ci.has_clip ? ci.clip : ci.cell_rect);
+			if (part.isEmpty()) continue;
+			qCDebug(lc_sixel_trace, "picture at cells %d,%d %dx%d reaches the"
+			        " terminal's last row, where a sixel scrolls it: %d row(s)"
+			        " of it in half blocks", ci.cell_rect.x(), ci.cell_rect.y(),
+			        ci.cell_rect.width(), ci.cell_rect.height(), part.height());
+			compose_halfblocks(composed, ci.pixmap.toImage(), ci.cell_rect,
+			                   under, true, part);
+		}
+	}
+
 	// The transmission goes out ahead of the frame: the virtual placement has
 	// to exist before the cells that reference it are printed.
 	//
@@ -2281,7 +2304,7 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 			for (const CellImage &ci : frame.images) {
 				const QImage img = ci.pixmap.toImage();
 				const CroppedPlacement cp =
-				    crop_placement(ci.cell_rect, img.size(), grid,
+				    crop_placement(ci.cell_rect, img.size(), sixel_grid,
 				                   ci.has_clip, ci.clip);
 				if (cp.cells.isEmpty()) continue;
 				out += moveTo(cp.cells.topLeft());
@@ -2382,8 +2405,13 @@ void AnsiBackend::present(const CellBuffer &frame, const QRegion &damage) {
 	write_out(out);
 	// Remembered only where nothing but the cells can change them. A sixel
 	// or iTerm2 picture is painted INTO the cells, so after one the next
-	// frame cannot tell from the cells which of them still hold pixels.
-	if (positional_pixels) {
+	// frame cannot tell from the cells which of them still hold pixels. Nor
+	// can it where only part of the screen was written, not knowing the rest:
+	// the row under a frame sent as one sixel (sixel_rows.h).
+	const bool in_part = mode_ == Capabilities::Sixel && !trust_shown
+	    && !damage.isEmpty()
+	    && damage != QRegion(0, 0, frame.cols(), frame.rows());
+	if (positional_pixels || in_part) {
 		shown_.reset();
 	} else {
 		shown_ = std::move(composed);

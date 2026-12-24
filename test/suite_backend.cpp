@@ -19,6 +19,7 @@
 #include "src/backend/ansi/term_caps.h"
 #include "src/backend/ansi/scroll_settle.h"
 #include "src/render/content_hash.h"
+#include "src/graphics/sixel_rows.h"
 #include <QtWidgets>
 #include <QClipboard>
 #include <cstdio>
@@ -4501,6 +4502,92 @@ int suite_backend() {
 					CHECK(!moved.contains("\033P0;1;0q")
 					      && moved.contains(QByteArray("\xe2\x96\x80")),
 					      "and a moved one degrades to the mosaic instead");
+					// DOWN TO THE LAST ROW, where a sixel scrolls the screen:
+					// it ends a row above, and that row is half blocks.
+					{
+						fflush(stdout);
+						::dup2(slave, 1);
+						AnsiBackend low;
+						Recorder low_rec;
+						low.set_event_sink(&low_rec);
+						const int ch = GridMetrics::ch();
+						CellBuffer lf(20, 6);
+						CellImage li;
+						QImage tall(8, 3 * ch, QImage::Format_ARGB32);
+						tall.fill(QColor(255, 0, 0));
+						li.pixmap = QPixmap::fromImage(tall);
+						li.key = 78;
+						li.cell_rect = QRect(2, 3, 4, 3);
+						lf.images = {li};
+						while (::read(master, drain, sizeof(drain)) > 0) { }
+						low.present(lf, QRegion());
+						QByteArray got;
+						ssize_t n;
+						while ((n = ::read(master, drain, sizeof(drain))) > 0)
+							got.append(drain, int(n));
+						// Tiny cells, two of which one band can cross.
+						const bool rule = sixel_rows(24, 13) == 23
+						               && sixel_rows(24, 11) == 23
+						               && sixel_rows(24, 10) == 22
+						               && sixel_rows(1, 20) == 0;
+						fflush(stdout);
+						::dup2(keep_out, 1);
+						const int raster = got.indexOf("\"1;1;");
+						const QList<QByteArray> size =
+						    got.mid(raster + 5, 12).split('#').first().split(';');
+						CHECK(raster > 0 && size.size() == 2
+						      && size.at(1).toInt() == 2 * ch
+						      && got.contains(QByteArray("\xe2\x96\x80")),
+						      "a sixel picture on the terminal's last row ends above"
+						      " it, the row in half blocks");
+						CHECK(rule, "and two rows above where cells are so small"
+						      " that one would not hold the band after it");
+
+						// That row alone, under a frame sent as one sixel: what
+						// is above it is not text for having been in the call.
+						// While a picture is settling, which is when the
+						// screen's cells are remembered; again where the machine
+						// took so long that it had settled.
+						QImage blank(20 * GridMetrics::cw(), 6 * ch,
+						             QImage::Format_ARGB32);
+						blank.fill(Qt::black);
+						QByteArray above, text;
+						int owed = 0;
+						for (int go = 0; go < 20 && !owed; ++go) {
+							fflush(stdout);
+							::dup2(slave, 1);
+							lf.set_glyph(3, 1, QStringLiteral(" "));
+							lf.set_glyph(4, 1, QStringLiteral(" "));
+							lf.images = {li};
+							lf.images[0].cell_rect = QRect(2, go % 2, 4, 3);
+							low.present(lf, QRegion());
+							lf.images[0].cell_rect = QRect(8, go % 2, 4, 3);
+							low.present(lf, QRegion());
+							low.present_pixels(blank, QRegion(0, 0, 1, 1));
+							lf.images.clear();
+							// Its own each time, what the time before wrote
+							// coming late.
+							lf.set_glyph(3, 1, QStringLiteral("~"));
+							lf.set_glyph(4, 1, QString(QChar('a' + go)));
+							low.present(lf, QRegion(0, 5, 20, 1));
+							low.present(lf, QRegion(0, 0, 20, 5));
+							owed = low.deferred_ms();
+							// Waited for: a loaded machine hands a pty's
+							// bytes over late.
+							above.clear();
+							pollfd ready{master, POLLIN, 0};
+							while (::poll(&ready, 1, 200) > 0
+							       && (n = ::read(master, drain,
+							                      sizeof(drain))) > 0)
+								above.append(drain, int(n));
+							fflush(stdout);
+							::dup2(keep_out, 1);
+							text = QByteArray("~") + char('a' + go);
+						}
+						CHECK(owed > 0 && above.contains(text),
+						      "and the text over a sixel frame is written once the"
+						      " frame is gone, only its last row having been");
+					}
 					// iTerm2, the one tier whose emission nothing asserted.
 					// suite_graphics round-trips the encoders and its parse
 					// half is the strongest thing in that file; sixel and

@@ -367,7 +367,9 @@ inline const char *terminal_paste_format() {
 class IGraphicsOutput {
 public:
 	virtual ~IGraphicsOutput() = default;
-	// One full-terminal RGBA frame, already composited by GraphicsPlane.
+	// One full-terminal RGBA frame, already composited by GraphicsPlane; the
+	// region says which cells of it to show. On sixel the caller leaves out the
+	// last row, which it presents as text: a sixel there scrolls the screen.
 	virtual void present_pixels(const QImage &frame, const QRegion &cell_region) = 0;
 	// KittyAlpha only: alpha image over live text, terminal-blended.
 	virtual void present_overlay(int id, const QImage &rgba, QPoint cell, int z) = 0;

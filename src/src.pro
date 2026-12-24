@@ -56,6 +56,7 @@ HEADERS += \
     backend/ansi/held_terminal.h \
     backend/ansi/held_output.h \
     graphics/kitty_diacritics.h \
+    graphics/sixel_rows.h \
     render/content_hash.h \
     render/root_paint.h \
 

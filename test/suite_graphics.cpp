@@ -2208,7 +2208,11 @@ int suite_graphics() {
 			QSize grid = QSize(20, 6);
 			QSize size() const override { return grid; }
 			Qtty::Capabilities capabilities() const override { return caps; }
-			void present(const Qtty::CellBuffer &, const QRegion &) override { ++frames; }
+			Qtty::CellBuffer cells{1, 1};
+			QRegion cell_damage;
+			void present(const Qtty::CellBuffer &f, const QRegion &d) override {
+				++frames; cells = f; cell_damage = d;
+			}
 			void set_cursor(std::optional<QPoint>, Qtty::CursorShape) override {}
 			void set_event_sink(Qtty::ITerminalEventSink *) override {}
 			void resume() override {}
@@ -2456,6 +2460,48 @@ int suite_graphics() {
 			       covered ? "PASS" : "FAIL", int(mode));
 			if (!covered) ++fails;
 		}
+
+		// THE LAST ROW, which scrolls the screen where a sixel reaches it. It
+		// goes out as cells instead: its own text, the overlay over it in half
+		// blocks. iTerm2 is told a size in cells and has the whole frame.
+		for (auto mode : {Qtty::Capabilities::Sixel, Qtty::Capabilities::ITerm2}) {
+			Recorder rec;
+			rec.caps.graphics = mode;
+			QWidget win;
+			win.setAttribute(Qt::WA_DontShowOnScreen);
+			win.resize(GridMetrics::cells(20, 6));
+			auto *low = new QLabel(QStringLiteral("status line"), &win);
+			low->setGeometry(QRect(GridMetrics::cells(6, 5).width(),
+			                       GridMetrics::cells(6, 5).height(),
+			                       GridMetrics::cw() * 12, GridMetrics::ch()));
+			win.show();
+			QCoreApplication::processEvents();
+			ov.set_rect(QRectF(1, 4, 4, 2));
+			Qtty::InputRouter router(&win);
+			Qtty::Compositor comp(&win, &router);
+			Qtty::FrameScheduler sched(&rec, &comp, &win);
+			sched.render_now();
+			const QRect last(0, 5, 20, 1);
+			if (mode == Qtty::Capabilities::ITerm2) {
+				CHECK(rec.pixels == 1 && rec.frames == 0
+				      && covers(rec.last_damage, last),
+				      "while iTerm2 has the last row in its picture");
+				continue;
+			}
+			QString text;
+			for (int x = 0; x < rec.cells.cols() && rec.cells.rows() > 5; ++x)
+				text += rec.cells.at(x, 5).ch;
+			CHECK(rec.pixels == 1 && !rec.last_damage.intersects(last)
+			      && covers(rec.last_damage, QRect(0, 0, 20, 5)),
+			      "a sixel frame ends above the last row, where it would scroll"
+			      " the screen");
+			CHECK(rec.frames == 1 && rec.cell_damage == QRegion(last)
+			      && text.contains(QStringLiteral("status line"))
+			      && text.count(QChar(0x2580)) == 4,
+			      "and that row goes out as text, with the overlay in half"
+			      " blocks");
+		}
+		ov.set_rect(QRectF(1, 1, 4, 2));
 
 		// NoGraphics and Halfblocks: a pure L2 transform, so the overlay
 		// becomes cells and nothing is shipped as pixels at all. This is the
