@@ -8570,6 +8570,79 @@ int suite_backend() {
 		}
 	}
 
+	// A dialog that closes while the terminal is still answering what it was
+	// asked at the start, and the window that has the terminal after it.
+	{
+		int pm = -1, ps = -1;
+		if (::openpty(&pm, &ps, nullptr, nullptr, nullptr) != 0) {
+			printf("FAIL: no pty for the late answer check\n");
+			++fails;
+		} else {
+			fflush(stdout);
+			const int p_in = ::dup(0), p_out = ::dup(1);
+			::dup2(ps, 0);
+			::dup2(ps, 1);
+			::fcntl(pm, F_SETFL, O_NONBLOCK);
+			const QByteArray was = qgetenv("QTTY_PROBE_MS");
+			struct Typed : Recorder {
+				QString said;
+				void on_key(const KeyEvent &k) override {
+					said += k.text.isEmpty() ? QString::number(k.qt_key) : k.text;
+				}
+			} typed;
+			const auto say = [&](const char *bytes) {
+				const ssize_t n = ::write(pm, bytes, strlen(bytes));
+				(void)n;
+			};
+			bool waited = false;
+			{
+				qputenv("QTTY_PROBE_MS", "1");
+				AnsiBackend dialog;
+				dialog.set_event_sink(&typed);
+				say("\033P1+r726570=2570");     // half of an answer
+				QCoreApplication::processEvents();
+				std::thread far([&] {
+					std::this_thread::sleep_for(std::chrono::milliseconds(60));
+					say("31\033\\\033]4;4;rgb:0d0d/7373/cccc\033\\");
+					std::this_thread::sleep_for(std::chrono::milliseconds(60));
+					say("a\033[?62;cb");
+				});
+				dialog.suspend();
+				far.join();
+				struct pollfd in = {ps, POLLIN, 0};
+				char next = 0;
+				waited = ::poll(&in, 1, 200) > 0 && ::read(ps, &next, 1) == 1
+				         && next == 'b';
+			}
+			{
+				AnsiBackend window;
+				window.set_event_sink(&typed);
+				say("c");
+				QElapsedTimer t;
+				for (t.start(); t.elapsed() < 2000 && !typed.said.contains('c');)
+					QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+			}
+			char buf[8192];
+			while (::read(pm, buf, sizeof buf) > 0) { }
+			fflush(stdout);
+			::dup2(p_out, 1);
+			::dup2(p_in, 0);
+			::close(p_in);
+			::close(p_out);
+			::close(pm);
+			::close(ps);
+			if (was.isNull()) qunsetenv("QTTY_PROBE_MS");
+			else              qputenv("QTTY_PROBE_MS", was);
+			printf("info: the window after the dialog was typed \"%s\"\n",
+			       qPrintable(typed.said));
+			CHECK(waited, "a terminal given back while it is answering the first"
+			      " question is waited for, and what is typed after that is left");
+			CHECK(typed.said == QLatin1String("ac"),
+			      "and the next window has what was typed meanwhile, and none of"
+			      " the answer");
+		}
+	}
+
 	// A handover that was over before a backend was made is none of its own.
 	{
 		int pm = -1, ps = -1;

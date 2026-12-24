@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3165 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3167 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -66231,3 +66231,17 @@ reads was called by nobody until the dialog had closed.
 where it was told to wait, and `awake()` as any other pass begins. Neither the
 dialog nor the window is run from inside such a call; both are looked for again
 after it. The progress itself is not seen before there is a window.
+
+### 8.893 The first answer is waited for before the terminal is given back (2026-12-24)
+
+What the terminal is asked at the start is waited for 100 ms, and an answer that
+comes later is read by the decoder. A run that ended before it was all there took
+its half with it, and whoever read the terminal next was typed the rest: the main
+window after a dialog, or the shell. Three starts of KDiff3 in eighteen, in a kitty
+under load, had `]4;4;rgb:0d0d/7373/cccc` or a part of it for keys.
+
+`drain_caps_answer()` waits until the last part, DA1, is there: 1000 ms at most,
+100 ms from a terminal that has said nothing, and not at all where the question is
+over two seconds old. It reads a byte at a time, so that what follows is left; what
+was typed in between, and a half that never became whole, are the next backend's
+in the process.

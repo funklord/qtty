@@ -275,6 +275,10 @@ static void choose_out() {
 		       " program was started on; the screen is drawn there all the same");
 }
 
+// What was typed to a backend that has ended, or began to arrive there, is the
+// next one's in this process: a dialog's, and then the window's.
+static QByteArray s_left_over;
+
 AnsiBackend::AnsiBackend() {
 	choose_out();
 	clock_.start();
@@ -329,6 +333,7 @@ AnsiBackend::AnsiBackend() {
 			if (v > 0 && v <= 60000) wait_ms = v;
 		}
 		caps_asked_ = clock_.elapsed();
+		pending_ = std::exchange(s_left_over, QByteArray());
 		caps_ = collect_caps(0, g_out, wait_ms, nullptr, &pending_);
 		learn_usual();
 		// Inside a multiplexer, ask again when the first attempt was met
@@ -366,6 +371,7 @@ AnsiBackend::AnsiBackend() {
 			// change did not use.
 			if (again.answered) caps_ = again;
 		}
+		if (caps_.answered) caps_asked_ = -1;
 	}
 	qCDebug(lc_terminal, "runs of one character %s",
 	        caps_.rep ? "go out as REP, the terminal having answered"
@@ -408,6 +414,7 @@ AnsiBackend::AnsiBackend() {
 
 AnsiBackend::~AnsiBackend() {
 	suspend();
+	s_left_over = typed_ahead_;
 	if (audio_fd_ >= 0) ::close(audio_fd_);
 	// What was sent last may not have been read yet: the terminal still has
 	// the sequence naming it to come to, and removes it then. One that has
@@ -1411,6 +1418,7 @@ void AnsiBackend::resume() {
 
 void AnsiBackend::suspend() {
 	if (!active_) return;
+	drain_caps_answer();
 	drain_there_answer();
 	// The reporting modes go off before the alternate screen does, and they
 	// matter more than the screen restore: a terminal left in mouse mode
@@ -3769,6 +3777,38 @@ void AnsiBackend::drain_there_answer() {
 		        int(typed_ahead_.size()));
 }
 
+// The same for the query at startup, which a terminal at the end of a slow
+// link, or a busy one, answers after the program has gone on. A dialog that
+// closed meanwhile gave the terminal back with half the answer read, and the
+// window opened after it was typed the other half: KDiff3 took kitty's palette
+// for shortcuts. Its last part is DA1, asked last.
+void AnsiBackend::drain_caps_answer() {
+	if (caps_asked_ < 0 || caps_.answered) return;
+	const qint64 since = clock_.elapsed() - std::exchange(caps_asked_, -1);
+	if (since > kLostMs || !tty_out_ || !raw_ok_) return;
+	// One that has said nothing at all may be one that never does.
+	const int limit = pending_.isEmpty() && read_at_ == 0 ? 100 : 1000;
+	QElapsedTimer waited;
+	waited.start();
+	QByteArray in = std::exchange(pending_, QByteArray());
+	bool all = false;
+	while (!all) {
+		struct pollfd ready = {0, POLLIN, 0};
+		const int left = limit - int(waited.elapsed());
+		if (left <= 0 || ::poll(&ready, 1, left) <= 0) break;
+		char byte = 0;                         // see drain_there_answer()
+		if (::read(0, &byte, 1) <= 0) break;
+		in.append(byte);
+		all = byte == 'c' && caps_complete(in);
+	}
+	typed_ahead_ += strip_escapes(in);
+	qCDebug(lc_terminal, "the terminal is given back %lld ms after it was asked"
+	        " what it can do: %s, %d byte(s) read, %d of them kept as typed",
+	        static_cast<long long>(since),
+	        all ? "the answer was waited for" : "no whole answer came",
+	        int(in.size()), int(typed_ahead_.size()));
+}
+
 // Before anything read since, and with nothing left half-decoded: the rest of
 // a key cut off by the handover went to the other program.
 void AnsiBackend::deliver_typed_ahead() {
@@ -3847,6 +3887,10 @@ bool AnsiBackend::dispatch_csi(const QByteArray &prefix,
 	// commonest key a game reads. Before this a release was delivered as a
 	// second press, its sub-parameter dropped by the parser.
 	const int event_type = csi_field(1, 1, 1);
+	if (final == 'c' && prefix == "?") {          // the startup query's, late
+		caps_asked_ = -1;
+		return true;
+	}
 	if (final == 'n' && prefix.isEmpty() && param(0, -1) == 0) {
 		take_there_answer();
 		return true;
@@ -5009,7 +5053,7 @@ void AnsiBackend::flush_lone_escape() {
 		k.alt = true;
 		k.text = QString(QLatin1Char(pending_[1]));
 		qCDebug(lc_terminal, "ESC %c with nothing after it is Alt and that key",
-		        pending_[1]);
+		        pending_.at(1));
 		pending_.clear();
 		sink_->on_key(k);
 		return;

@@ -767,7 +767,9 @@ static QByteArray ask_name(int in_fd, int out_fd, int timeout_ms) {
 TermCaps collect_caps(int in_fd, int out_fd, int timeout_ms, QByteArray *raw,
                       QByteArray *typed) {
 	TermCaps caps;
-	QByteArray buf = ask_name(in_fd, out_fd, timeout_ms);
+	// After what `typed` holds already: the start of an answer may be in it.
+	QByteArray buf = (typed ? *typed : QByteArray())
+	                 + ask_name(in_fd, out_fd, timeout_ms);
 	// See term_caps.h: everything before the first ESC is type-ahead, because
 	// a reply cannot begin anywhere else.
 	const auto keep_typed = [&typed](const QByteArray &buf) {

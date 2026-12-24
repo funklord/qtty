@@ -14036,3 +14036,19 @@ find = "\treturn s_loop_waits && QThread::currentThread()->loopLevel() > 0;"
 into = "\treturn QThread::currentThread()->loopLevel() > 0;"
 count = 1
 check = "nor one a program shows while it works, calling processEvents():"
+
+[[sabotage]]
+name = "the terminal is given back in the middle of its first answer"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\tdrain_caps_answer();\n\tdrain_there_answer();"
+into = "\tdrain_there_answer();"
+count = 1
+check = "a terminal given back while it is answering the first question is waited for"
+
+[[sabotage]]
+name = "what was typed at a dialog's end is lost to the window after it"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "\ts_left_over = typed_ahead_;\n"
+into = ""
+count = 1
+check = "and the next window has what was typed meanwhile, and none of"
