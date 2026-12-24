@@ -350,6 +350,15 @@ const QWidget *caret_space(const QWidget *w) {
 	return w;
 }
 
+// Where a widget says its caret is, and nothing from one that has not said.
+// QWidget answers for a class that never took the question up, with a line down
+// its own middle: beerssh's terminal accepts an input method and says no more,
+// and the cursor stood in the middle of the window, away from the prompt.
+QVariant caret_said(const QWidget *w) {
+	const QVariant v = w->inputMethodQuery(Qt::ImCursorRectangle);
+	return v.toRect() == QRect(w->width() / 2, 0, 1, w->height()) ? QVariant() : v;
+}
+
 // The text between the caret and the last place Qt and the grid agree about
 // where they are: the start of the line as it is WRAPPED, or the last tab on
 // it, whose stop Qt places from the line's start. Counting from the start of
@@ -608,7 +617,7 @@ std::optional<QRect> follow_rect(QWidget *layer) {
 		// rather than a rectangle, and this says which widgets have one.
 		const QVariant v = fw->testAttribute(Qt::WA_InputMethodEnabled)
 		                   && !qobject_cast<QAbstractItemView *>(fw)
-		                   ? fw->inputMethodQuery(Qt::ImCursorRectangle)
+		                   ? caret_said(fw)
 		                   : QVariant();
 		if (v.isValid()) {
 			const QRect caret = v.toRect();
@@ -1890,7 +1899,7 @@ void Compositor::compose(CellBuffer &out) {
 	// list at (4,2) before and after.
 	if (qobject_cast<QAbstractItemView *>(fw)) fw = nullptr;
 	if (fw) {
-		QVariant v = fw->inputMethodQuery(Qt::ImCursorRectangle);
+		const QVariant v = caret_said(fw);
 		// A widget that delegates editing to an internal editor forwards this
 		// query to it VERBATIM, so the rect comes back in the editor's own
 		// coordinates rather than the focus widget's. Measured on QSpinBox:

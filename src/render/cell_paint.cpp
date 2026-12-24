@@ -2978,6 +2978,20 @@ void CellPaintEngine::fill_bar(const QRectF &m, const Cell &body,
 	}
 }
 
+// A TEXT CURSOR A PROGRAM DRAWS FOR ITSELF, `m` in its widget's pixels: a cell
+// or the left edge of one, filled by the widget the keys go to, which takes an
+// input method and has not said where its cursor is. A terminal's is one, and
+// beerssh's is black on its white paper: the paper is the terminal's own here
+// and mostly black, so there was no cursor at all.
+static bool own_cursor(const QPainter *p, const QRectF &m) {
+	const auto *const w = p ? dynamic_cast<const QWidget *>(p->device()) : nullptr;
+	return w && w->hasFocus() && w->testAttribute(Qt::WA_InputMethodEnabled)
+	    && m.width() < 1.5 * GridMetrics::cw() && m.height() < 1.5 * GridMetrics::ch()
+	    && m.height() * 2 > GridMetrics::ch()
+	    && w->inputMethodQuery(Qt::ImCursorRectangle).toRect()
+	           == QRect(w->width() / 2, 0, 1, w->height());
+}
+
 void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 	// NO EXTENT IS NOT A THIN EXTENT. to_cells() rounds every side up to at
 	// least one whole cell, which is what makes a 1-pixel caret or rule
@@ -3153,9 +3167,18 @@ void CellPaintEngine::fill_rectf(const QRectF &r, bool outline_only) {
 	                               + 0.5), 255);
 	if (alpha == 0) return;
 
-	const FillCell f = brush_cell(!thin && alpha == 255
+	FillCell f = brush_cell(!thin && alpha == 255
 	    && xf_.type() > QTransform::TxTranslate
 	    && !spans_widget(xf_.mapRect(rn).translated(dev_->origin)));
+	// In the terminal's own ink where its own colour is too near the ground.
+	if (alpha == 255 && f.cell.bg.kind() == Color::Rgb
+	    && dev_->buffer().at(c.left(), c.top()).bg.kind() == Color::Default
+	    && seen_on_terminal(f.cell.bg) != f.cell.bg
+	    && own_cursor(painter(), xf_.mapRect(rn))) {
+		f.cell.bg = Color();
+		f.cell.attrs |= Attr::Reverse;
+		c.setWidth(1);                     // a font wider than the grid's
+	}
 	if (f.erase) {
 		// ANY FILL THAT IS NOT THIN, as the opaque fill below has always
 		// been. This asked for more than one cell in EACH direction, a guard

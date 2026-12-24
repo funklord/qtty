@@ -12752,6 +12752,58 @@ int suite_widgets() {
 			      " width is given, and one beside an icon is not");
 		}
 
+		// A terminal's view, as beerssh's: a block for a cursor in the ink of
+		// its paper, and no word of where it is.
+		{
+			struct View : QWidget {
+				View() {
+					setFocusPolicy(Qt::StrongFocus);
+					setAttribute(Qt::WA_InputMethodEnabled);
+				}
+				void paintEvent(QPaintEvent *) override {
+					QPainter p(this);
+					const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+					p.fillRect(rect(), palette().color(QPalette::Base));
+					p.fillRect(3 * cw, 0, cw, ch, Qt::black);
+					p.fillRect(3 * cw, 2 * ch, 4 * cw, ch, Qt::black);
+				}
+			};
+			struct Dark : NullBackend {
+				using NullBackend::NullBackend;
+				Capabilities capabilities() const override {
+					Capabilities c;
+					c.background = QColor(Qt::black);
+					c.background_known = true;
+					return c;
+				}
+			} dark(QSize(20, 4));
+			Qtty::take_terminal(&dark);
+			View view;
+			view.setAttribute(Qt::WA_DontShowOnScreen);
+			view.resize(GridMetrics::cells(20, 4));
+			view.show();
+			view.activateWindow();
+			view.setFocus();
+			QCoreApplication::processEvents();
+			InputRouter vr(&view);
+			Compositor vc(&view, &vr);
+			CellBuffer buf(20, 4);
+			vc.compose(buf);
+			const bool block = buf.at(3, 0).attrs & Attr::Reverse;
+			const bool swatch = buf.at(4, 2).attrs & Attr::Reverse;
+			printf("info: a view that says nothing of its cursor: focus %d,"
+			       " block reversed %d, a longer one %d, terminal's cursor"
+			       " %d\n", view.hasFocus(), block, swatch,
+			       vc.cursor_cell().has_value());
+			CHECK(view.hasFocus() && !vc.cursor_cell().has_value(),
+			      "a widget that takes an input method and does not say where"
+			      " its cursor is has none in its middle");
+			CHECK(block && !(buf.at(4, 0).attrs & Attr::Reverse) && !swatch,
+			      "and the block it draws for one, black on its paper, is in"
+			      " the terminal's ink, and no wider block is");
+			Qtty::release_terminal(&dark);
+		}
+
 		// A separator whose row its neighbour rounds to, wherever in the row
 		// it stands and whichever of the two is drawn first.
 		{

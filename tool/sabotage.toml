@@ -8123,7 +8123,7 @@ check = "CSI 1;5S decodes as Ctrl+F4, which is the chord the conventions close a
 # the control. 8.497.
 name = "a focus is followed by a cell of itself"
 file = "src/runtime/compositor.cpp"
-find = "\t\tconst QVariant v = fw->testAttribute(Qt::WA_InputMethodEnabled)\n\t\t                   && !qobject_cast<QAbstractItemView *>(fw)\n\t\t                   ? fw->inputMethodQuery(Qt::ImCursorRectangle)\n\t\t                   : QVariant();"
+find = "\t\tconst QVariant v = fw->testAttribute(Qt::WA_InputMethodEnabled)\n\t\t                   && !qobject_cast<QAbstractItemView *>(fw)\n\t\t                   ? caret_said(fw)\n\t\t                   : QVariant();"
 into = "\t\tconst QVariant v = fw->inputMethodQuery(Qt::ImCursorRectangle);"
 count = 1
 check = "a window wider than the terminal scrolls to its focus and brings the WHOLE control in, not the one cell a plain QWidget calls its cursor"
@@ -14068,3 +14068,19 @@ find = "\t\t\tif (wrap && !beside && !vi->rect.isValid()) {\n"
 into = "\t\t\tif (false) {\n"
 count = 1
 check = "a caption under an icon is broken between its words where no"
+
+[[sabotage]]
+name = "a widget that says nothing of its cursor has Qt's"
+file = "src/runtime/compositor.cpp"
+find = "\treturn v.toRect() == QRect(w->width() / 2, 0, 1, w->height()) ? QVariant() : v;"
+into = "\treturn v;"
+count = 1
+check = "a widget that takes an input method and does not say where"
+
+[[sabotage]]
+name = "a cursor a program draws is black on a black terminal"
+file = "src/render/cell_paint.cpp"
+find = "\t\tf.cell.attrs |= Attr::Reverse;\n\t\tc.setWidth(1);"
+into = "\t\tc.setWidth(1);"
+count = 1
+check = "and the block it draws for one, black on its paper, is in"

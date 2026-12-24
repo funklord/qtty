@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3169 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3171 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -66266,3 +66266,18 @@ a wrapped item without giving a width. Qt breaks the text at the icon's width th
 where the icon is above it, and between words only; the delegate measures the rows
 its own width saves and takes them off. This style answered one row, so every name
 had one.
+
+### 8.896 A program that draws its own text cursor (2026-12-24)
+
+beerssh in a terminal had the terminal's cursor in the middle of its window and none
+at its prompt. Its view takes an input method and does not answer
+`ImCursorRectangle`, so Qt answers, with a line down the widget's own middle; that
+rectangle is now read as no answer, and the terminal's cursor is hidden. And the
+block it draws is black on its white paper, which is the terminal's black here. A
+cell's block filled by the focused widget that gave no answer is a cursor: where its
+colour is too near the terminal's ground it is reverse video, one cell wide. Any
+other plain black rectangle stays black: a swatch or a letterbox is meant so.
+
+**Left as it is**: beerssh's own font is a pixel wider than the grid's cell, so its
+cursor stands a cell further for each eight columns or so of text before it. Its font
+is its own, and `cell_font()` there is where it would be asked for the grid's.
