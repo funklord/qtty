@@ -1,6 +1,7 @@
 // src/runtime/application.cpp -- L6 entry points (section 5.6), wired to the real
 // section 5 architecture: AnsiBackend -> InputRouter -> Compositor -> FrameScheduler.
 #include "qtty/application.h"
+#include <typeinfo>
 #include <QAbstractEventDispatcher>
 #include <QLoggingCategory>
 #include "qtty/audio.h"
@@ -515,6 +516,7 @@ public:
 		    || rewrapping_)
 			return QObject::eventFilter(o, e);
 		if (told || e->type() == QEvent::Polish) keep_widget(o, told);
+		if (e->type() == QEvent::Polish) heights_of_theirs(o);
 		QStyle *now = QApplication::style();
 		// dynamic_cast rather than qobject_cast: GridStyle carries no
 		// Q_OBJECT, and this tree already detects PixelSurface the same way
@@ -628,6 +630,36 @@ private:
 			sheets[i].first->setStyleSheet(sheets[i].second);
 		if (!all.isEmpty()) qApp->setStyleSheet(all);
 		rewrapping_ = false;
+	}
+	// WHAT THE PROGRAM'S OWN STYLE SAYS OF A WIDGET'S HEIGHT. Its drawing is
+	// this library's, but a style also arranges the widgets it is shown, and
+	// a program may leave that to it: Qt Creator's bars are held to one row by
+	// their style's polish() and by nothing else, and the one over its editor
+	// stood twenty rows high. Only a class the program wrote, since a plain
+	// proxy has nothing to say. The pixels are a line and the air round it, so
+	// they come out as the whole rows that fit in them, and never none.
+	void heights_of_theirs(QObject *o) {
+		auto *const w = qobject_cast<QWidget *>(o);
+		const QStyle *const theirs = kept_.data();
+		// By typeid: a class without Q_OBJECT has its parent's metaObject.
+		if (!w || !qobject_cast<const QProxyStyle *>(theirs)
+		    || w->testAttribute(Qt::WA_SetStyle)
+		    || typeid(*theirs) == typeid(QProxyStyle))
+			return;
+		const int least = w->minimumHeight(), most = w->maximumHeight();
+		kept_->polish(w);
+		const auto rows = [](int px) {
+			const int ch = GridMetrics::ch();
+			return px <= 0 || px >= QWIDGETSIZE_MAX ? px : qMax(1, px / ch) * ch;
+		};
+		if (w->minimumHeight() == least && w->maximumHeight() == most) return;
+		if (w->minimumHeight() != least)
+			w->setMinimumHeight(rows(w->minimumHeight()));
+		if (w->maximumHeight() != most)
+			w->setMaximumHeight(rows(w->maximumHeight()));
+		qCDebug(lc_application, "the program's style holds a %s to %d..%d"
+		        " pixels in height", w->metaObject()->className(),
+		        w->minimumHeight(), w->maximumHeight());
 	}
 	void put_under(QWidget *w) {
 		QStyle *const own = w->style();

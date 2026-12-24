@@ -12692,6 +12692,39 @@ int suite_widgets() {
 		      "a style a program sets is wrapped, and the object it made is"
 		      " still there");
 
+		// And what a class of its own says of a widget's height, as Qt
+		// Creator's says of its bars.
+		{
+			struct Bars : QProxyStyle {
+				using QProxyStyle::polish;
+				void polish(QWidget *w) override {
+					QProxyStyle::polish(w);
+					if (w->property("bar").toBool()) w->setFixedHeight(24);
+				}
+			};
+			QApplication::setStyle(new Bars);
+			QWidget win;
+			win.setAttribute(Qt::WA_DontShowOnScreen);
+			auto *const all = new QVBoxLayout(&win);
+			auto *const bar = new QWidget;
+			bar->setProperty("bar", true);
+			auto *const other = new QWidget;
+			all->addWidget(bar);
+			all->addWidget(other);
+			win.resize(GridMetrics::cells(20, 10));
+			win.show();
+			QCoreApplication::processEvents();
+			printf("info: a bar its style holds to 24 px is %d high, the"
+			       " widget under it %d\n", bar->height(), other->height());
+			CHECK(bar->height() == qMax(1, 24 / GridMetrics::ch()) * GridMetrics::ch()
+			      && other->height() > 7 * GridMetrics::ch()
+			      && other->maximumHeight() == QWIDGETSIZE_MAX,
+			      "a bar the program's own style holds to a height keeps it,"
+			      " in whole rows, and no other widget is held");
+			QApplication::setStyle(new QProxyStyle);
+			{ QLabel any; any.ensurePolished(); }
+		}
+
 		// A separator whose row its neighbour rounds to, wherever in the row
 		// it stands and whichever of the two is drawn first.
 		{

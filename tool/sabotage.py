@@ -791,6 +791,17 @@ def main():
 	# the sweep cannot.
 		bad = 0
 		for e in spec:
+			# A key under a name of its own is read by nothing: one
+			# written "replace" and "expect" where these say "into" and
+			# "check" passed here and could not have been applied.
+			odd = sorted({"name", "file", "find", "into", "count", "check"}
+			             .symmetric_difference(set(e) - {"expect"}))
+			if odd:
+				say("sabotage: %s" % e.get("name", "an entry with no name"))
+				say("          lacks, or has and should not: %s"
+				    % ", ".join(odd))
+				bad += 1
+				continue
 			path = os.path.join(ROOT, e["file"])
 			if not os.path.isfile(path):
 				say("sabotage: %s names a missing file %s"

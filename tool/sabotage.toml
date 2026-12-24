@@ -14052,3 +14052,11 @@ find = "\ts_left_over = typed_ahead_;\n"
 into = ""
 count = 1
 check = "and the next window has what was typed meanwhile, and none of"
+
+[[sabotage]]
+name = "a program's own style does not hold its bars"
+file = "src/runtime/application.cpp"
+find = "\t\tkept_->polish(w);\n"
+into = ""
+count = 1
+check = "a bar the program's own style holds to a height keeps it"
