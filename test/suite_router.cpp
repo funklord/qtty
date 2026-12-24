@@ -16938,6 +16938,34 @@ int suite_router() {
 		printf("info: with no grab at all, a motion over B reached B %d"
 		       " time(s), A %d, the window %d\n", b_moves, a_moves, win_moves);
 		a_moves = b_moves = win_moves = 0;
+		// IT HAS FAILED, on a loaded machine and about once in twelve, and has
+		// not been caught at it: what is there is told where it does.
+		struct Seen : QObject {
+			QStringList events;
+			bool eventFilter(QObject *o, QEvent *e) override {
+				if (e->type() != QEvent::MetaCall)
+					events += QStringLiteral("%1:%2").arg(
+					    QLatin1String(o->metaObject()->className())).arg(int(e->type()));
+				return false;
+			}
+		} seen;
+		const auto around = [&] {
+			QStringList up;
+			for (QWidget *w : QApplication::topLevelWidgets())
+				if (w->isVisible())
+					up += QStringLiteral("%1 \"%2\" type %3").arg(
+					    QLatin1String(w->metaObject()->className()),
+					    w->windowTitle()).arg(int(w->windowType()));
+			return QStringLiteral("A down %1, popups %2, modal %3, strip %4,"
+			                      " drag %5, grabber %6, shown: %7")
+			    .arg(int(a.isDown())).arg(router.popups().size())
+			    .arg(int(QApplication::activeModalWidget() != nullptr))
+			    .arg(Qtty::window_tabs().size()).arg(int(Qtty::drag_active()))
+			    .arg(int(QWidget::mouseGrabber() != nullptr))
+			    .arg(up.join(QLatin1String("; ")));
+		};
+		const QString before = around();
+		qApp->installEventFilter(&seen);
 		MouseEvent press{at(&a), 1, true, false, false, 0, 0, false, false, false};
 		router.on_mouse(press);
 		QCoreApplication::processEvents();
@@ -16952,6 +16980,11 @@ int suite_router() {
 		router.on_mouse(over_b);
 		QCoreApplication::processEvents();
 		const int a_while_held = a_moves, b_while_held = b_moves;
+		qApp->removeEventFilter(&seen);
+		if (a_while_held != 1 || b_while_held)
+			printf("info: before the press: %s\ninfo: after the motion: %s\n"
+			       "info: and between: %s\n", qPrintable(before),
+			       qPrintable(around()), qPrintable(seen.events.join(QLatin1Char(' '))));
 		// The handover, told the way the compositor hears it.
 		back_end.handed = 1;
 		sched.render_now();
@@ -16972,19 +17005,14 @@ int suite_router() {
 		CHECK(a_while_held == 1 && b_while_held == 0,
 		      "a held button keeps the grab, so a motion over another widget"
 		      " still reaches the pressed one");
-		// ASSERTED ON THE PRESSED WIDGET, not on the other one, and the
-		// reason is measured rather than chosen. on_mouse() closes a popup
-		// when the registry is non-empty, nothing contains the point and the
-		// grab is NULL -- and that registry still holds popups from earlier
-		// fixtures by the time this block runs, so a motion with no grab is
-		// consumed there and reaches no widget at all. Measured: with no
-		// grab, a motion over B reached B 0 times, A 0, the window 0.
+		// ASSERTED ON THE PRESSED WIDGET, not on the other one: with no grab
+		// a move carries no button, and Qt drops such a move for a widget that
+		// does not track the mouse, so a motion over B reached B 0 times.
 		//
-		// That does not weaken the check, it is what makes it discriminate.
-		// A grab that survived the handover would SKIP that branch -- it is
-		// gated on `grab_.isNull()` -- and the motion would land on A
-		// exactly as the control above shows. So "A received nothing" can
-		// only mean the grab is gone.
+		// That does not weaken the check, it is what makes it discriminate. A
+		// grab that survived the handover would send the move to A with the
+		// button held, exactly as the control above shows. So "A received
+		// nothing" can only mean the grab is gone.
 		CHECK(a_moves == 0,
 		      "while a handover ends the grab, the release that would have"
 		      " cleared it having gone to whoever had the terminal");
