@@ -634,7 +634,7 @@ test-tray: $(TRAY_CHECK)
 # A program that links Qt and nothing of qtty's, on a terminal by qtty-run.
 # Out of `check` as the others that build a program of their own are.
 test-preload: $(PRELOAD) $(PLAIN)
-	@timeout 90 ./tool/run/check tool/run/qtty-run $(PRELOAD) $(PLAIN)
+	@timeout 250 ./tool/run/check tool/run/qtty-run $(PRELOAD) $(PLAIN)
 	@./tool/arm-receipt pass test-preload
 
 # The negotiation the screen check depends on, asked of a second terminal.

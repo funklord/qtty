@@ -5,6 +5,7 @@
 #include "src/qt_compat.h"
 #include "src/cell_geometry.h"
 #include <qtty/null_backend.h>
+#include "src/runtime/late_font.h"
 #include "src/runtime/title_keeper.h"
 // Internal, and included for one check: proving that an application's own
 // QDesktopServices::setUrlHandler() overrides qtty's DESTROYS qtty's, Qt
@@ -50,6 +51,12 @@ static void keep_message(QtMsgType, const QMessageLogContext &,
                         const QString &m) {
 	g_said += m;
 	g_said += QLatin1Char('\n');
+}
+
+// Its last statement is a call, so what runs is a jump and the caller's caller
+// is what the callee sees.
+__attribute__((noinline)) static void bring_forward(QWidget *w) {
+	w->activateWindow();
 }
 
 static int fails = 0;
@@ -725,8 +732,106 @@ int suite_runtime() {
 		          && GridMetrics::ch() == 18,
 		      "and one that gives them has its cell before the program's"
 		      " first window");
-		run(&grid, &window);                       // which puts it back
+		run(&grid, &window);
+		CHECK(GridMetrics::cw() == 9 && GridMetrics::ch() == 18,
+		      "which a question asked first, a run of its own, leaves as it was");
+		apply_font_now();
 		::close(tty);
+	}
+
+	// ---- a program that decides at its start, and what it holds ------------
+	{
+		NullBackend backend(QSize(40, 12));
+		QWidget win;
+		auto *v = new QVBoxLayout(&win);
+		QLineEdit *field[3];
+		for (QLineEdit *&f : field) v->addWidget(f = new QLineEdit);
+		// Before any loop runs quit() does nothing, so what is still running
+		// is ended by a timer, with another status.
+		QObject guard;
+		const auto run = [&](int ms) {
+			QTimer end;
+			QObject::connect(&end, &QTimer::timeout, &guard,
+			                 [] { QCoreApplication::exit(99); });
+			end.start(ms);
+			return exec(*qApp, win, backend);
+		};
+		QTimer::singleShot(0, &guard, [] { QCoreApplication::exit(3); });
+		CHECK(run(3000) == 3,
+		      "a program that leaves in its first events has left, with its own"
+		      " status");
+
+		// The style it set, set again by the same pointer.
+		QPointer<QStyle> chosen;
+		QTimer::singleShot(0, &guard, [&] {
+			chosen = QStyleFactory::create(QStringLiteral("Windows"));
+			QApplication::setStyle(chosen);
+			QApplication::setStyle(chosen);
+			QTimer::singleShot(50, &guard, [] { QCoreApplication::exit(4); });
+		});
+		run(3000);
+		CHECK(chosen, "a style a program sets twice is still there for it");
+
+		// Shown before the run, which makes the window active to Qt.
+		struct Told : QObject {
+			int in = 0, out = 0;
+			bool eventFilter(QObject *, QEvent *e) override {
+				in += e->type() == QEvent::FocusIn;
+				out += e->type() == QEvent::FocusOut;
+				return false;
+			}
+		} first, third;
+		QWidget other;
+		other.resize(GridMetrics::cells(40, 12));
+		bool at_once = false, forward = false;
+		int step = 0;
+		win.show();
+		field[0]->setFocus();
+		QTimer steps;
+		QObject::connect(&steps, &QTimer::timeout, &guard, [&] {
+			if (QThread::currentThread()->loopLevel() < 1) return;
+			switch (step++) {
+			case 0: {
+				field[0]->installEventFilter(&first);
+				field[2]->installEventFilter(&third);
+				MouseEvent m;
+				const QPoint px = field[2]->mapTo(&win, QPoint(GridMetrics::cw(),
+				                                              GridMetrics::ch() / 2));
+				m.cell = QPoint(px.x() / GridMetrics::cw(),
+				                px.y() / GridMetrics::ch());
+				m.button = 1;
+				m.press = true;
+				backend.sink()->on_mouse(m);
+				m.press = false;
+				m.release = true;
+				backend.sink()->on_mouse(m);
+				break;
+			}
+			case 1: {
+				field[0]->removeEventFilter(&first);
+				field[2]->removeEventFilter(&third);
+				field[1]->setFocus();
+				const bool has = field[1]->hasFocus(), had = field[2]->hasFocus();
+				at_once = has && !had && QApplication::focusWidget() == field[1];
+				other.show();
+				break;
+			}
+			case 2: bring_forward(&win); break;
+			case 3:
+				forward = current_window() == &win;
+				QCoreApplication::exit(5);
+				break;
+			default: break;
+			}
+		});
+		steps.start(60);
+		const int status = run(20000);
+		CHECK(status == 5 && first.out == 1 && third.in == 1 && !first.in
+		      && !third.out, "a press tells the field it leaves and the one it"
+		      " reaches once each, where Qt sends the events as well");
+		CHECK(at_once, "setFocus() is there to be asked about at once");
+		CHECK(forward, "and activateWindow() works as an event handler's last"
+		      " statement");
 	}
 
 	// ---- a font chosen DURING a run re-lays every window ------------------

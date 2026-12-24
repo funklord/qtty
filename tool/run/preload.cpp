@@ -56,33 +56,43 @@ QWidget *main_window() {
 	return win;
 }
 
-// Many show their window from a timer, so exec() may come first.
-QWidget *wait_for_window(int *quit) {
-	QEventLoop loop;
+// Many show their window from a timer, so exec() may come first. Waited for in
+// Qt's own exec(), where quit() and exit() end the program as they would
+// without this; the window is then run in a loop inside that one. A question
+// asked before there is a window runs a loop of its own and is drawn by qtty,
+// so only the outermost loop looks.
+int run_when_shown(const char *name) {
 	QTimer look;
-	bool found = false;
-	QObject::connect(&look, &QTimer::timeout, &loop, [&] {
-		if (main_window()) { found = true; loop.quit(); }
+	QObject::connect(&look, &QTimer::timeout, &look, [&look] {
+		if (QThread::currentThread()->loopLevel() > 1 || Qtty::is_tui_active())
+			return;
+		QWidget *const win = main_window();
+		if (!win) return;
+		look.stop();
+		qCDebug(lc_run, "the window \"%s\" (%s) was shown after exec() and is the"
+		        " one run in the terminal", qPrintable(win->windowTitle()),
+		        win->metaObject()->className());
+		QCoreApplication::exit(Qtty::exec(*qApp, *win));
 	});
 	look.start(50);
-	const int code = loop.exec();
-	if (!found) { *quit = code; return nullptr; }
-	return main_window();
+	const int code = qt<int()>(name)();
+	qCDebug(lc_run, "the program left with %d", code);
+	return code;
 }
 
 int run(const char *name) {
 	static bool running = false;
-	if (running) return qt<int()>(name)();
+	// The second is a program with no windows, whose exec() this is as well.
+	if (running || !qobject_cast<QApplication *>(QCoreApplication::instance()))
+		return qt<int()>(name)();
 	running = true;
 	int code = 0;
-	QWidget *win = main_window();
-	if (!win) win = wait_for_window(&code);
-	if (win) {
+	if (QWidget *const win = main_window()) {
 		qCDebug(lc_run, "the window \"%s\" (%s) is the one run in the terminal",
 		        qPrintable(win->windowTitle()), win->metaObject()->className());
 		code = Qtty::exec(*qApp, *win);
 	} else {
-		qCDebug(lc_run, "the program left with %d before it showed a window", code);
+		code = run_when_shown(name);
 	}
 	running = false;
 	return code;

@@ -1,4 +1,4 @@
-# Suppressions for `make test-valgrind`. One entry, and it is written out
+# Suppressions for `make test-valgrind`. The first is written out
 # at length because a suppression is a gate switched off in one place: the
 # next person has to be able to judge it rather than inherit it.
 #
@@ -52,4 +52,15 @@
    waitid(infop)
    fun:syscall
    obj:*libQt6Core.so*
+}
+
+# Qt's hash of a string reads sixteen bytes at a time and past the string's end,
+# within the page it is in, which is how it is written. Qt's style sheets hash
+# the names they index. Only from inside QtCore, called by QtGui.
+{
+   qt-hashes-a-string-sixteen-bytes-at-a-time
+   Memcheck:Addr16
+   obj:*libQt6Core.so*
+   obj:*libQt6Gui.so*
+   fun:_ZN4QCss10StyleSheet12buildIndexesEN2Qt15CaseSensitivityE
 }

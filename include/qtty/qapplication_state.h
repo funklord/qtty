@@ -18,13 +18,15 @@
 // Include it in ONE source file of the program and nowhere else, as
 // qtty/qdrag_exec.h is and for its reasons, which that file gives: it DEFINES
 // FUNCTIONS OF QT'S, and has no effect where Qt is linked statically or the
-// program is itself loaded as a library. Qtty::has_focus(), focusWidget(),
+// program is itself loaded as a library. Qtty::keyboard_focus(),
 // active_window(), widget_at(), held_buttons() and held_modifiers() are the
 // calls to make there. In a GUI run all are Qt's own.
 //
 // Qt's OWN CALLS of the first six keep Qt's own answer, which its widgets are
 // made to agree with: told that a window is active, QWidget::setFocus() sends
-// the focus events that the router has already sent.
+// the focus events that the router has already sent. Who called is read from the
+// return address, so an event handler that ENDS in `return hasFocus();` may be
+// answered as Qt is; keep the answer in a variable, or ask Qtty's.
 #pragma once
 #include <QApplication>
 #include <QWidget>
@@ -82,7 +84,12 @@ inline bool ours(void *caller) {
 
 __attribute__((noinline)) bool QWidget::hasFocus() const {
 	using namespace Qtty::state_detail;
-	if (ours(__builtin_return_address(0))) return Qtty::has_focus(this);
+	if (ours(__builtin_return_address(0))) {
+		const QWidget *const focus = Qtty::keyboard_focus();
+		for (const QWidget *w = this; focus && w; w = w->focusProxy())
+			if (w == focus) return true;
+		return false;
+	}
 	static auto *const f = qt<bool(const QWidget *)>("_ZNK7QWidget8hasFocusEv");
 	return f && f(this);
 }
@@ -99,7 +106,7 @@ __attribute__((noinline)) bool QWidget::isActiveWindow() const {
 __attribute__((noinline)) QWidget *QApplication::focusWidget() {
 	using namespace Qtty::state_detail;
 	if (ours(__builtin_return_address(0)))
-		return Qtty::terminal_focused() ? Qtty::focusWidget() : nullptr;
+		return Qtty::keyboard_focus();
 	static auto *const f = qt<QWidget *()>("_ZN12QApplication11focusWidgetEv");
 	return f ? f() : nullptr;
 }
@@ -130,9 +137,11 @@ __attribute__((noinline)) QWidget *QApplication::topLevelAt(const QPoint &at) {
 	return f ? f(at) : nullptr;
 }
 
-__attribute__((noinline)) void QWidget::activateWindow() {
+// Whoever calls: as the last statement of an event handler it is a jump, and
+// comes as though from Qt.
+void QWidget::activateWindow() {
 	using namespace Qtty::state_detail;
-	if (ours(__builtin_return_address(0)) && window()->isVisible()) window()->raise();
+	if (Qtty::is_tui_active() && window()->isVisible()) window()->raise();
 	static auto *const f = qt<void(QWidget *)>("_ZN7QWidget14activateWindowEv");
 	if (f) f(this);
 }

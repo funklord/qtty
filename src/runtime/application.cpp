@@ -10,7 +10,9 @@
 #include "window_fit.h"
 #include "late_font.h"
 #include "early_dialog.h"
+#include "input_state.h"
 #include <QPointer>
+#include <QThread>
 #include "title_keeper.h"
 #include "url_opener.h"
 #include "qtty/grid.h"
@@ -571,7 +573,9 @@ public:
 		// program may hold it, and Qt would have kept it for as long as it
 		// was the style. smplayer does, to put another base under it later,
 		// and died there. Until it sets another.
-		if (kept_) kept_->deleteLater();
+		// The same one set twice is a program applying its settings again: on a
+		// desktop Qt returns at once, and here it was deleted in its hands.
+		if (kept_ && kept_ != now) kept_->deleteLater();
 		kept_ = now;
 		now->setParent(this);
 		QApplication::setStyle(new GridStyle(
@@ -1125,6 +1129,8 @@ void setup(QApplication &app) {
 	// down and the widget paints normally.
 	hold_terminal();
 	install_early_dialogs(app);
+	QObject::connect(&app, &QApplication::focusChanged, &app,
+	                 [](QWidget *, QWidget *now) { note_focus_told(now); });
 	install_cell_paint_filter(app);
 	fill_empty_clipboard();
 	set_theme(CellTheme::terminal_default());
@@ -1665,6 +1671,7 @@ static int drive(QWidget &win, ITerminalBackend &backend,
 	// correct it: the terminal reports a CHANGE, so a session that starts
 	// focused is never told so.
 	set_terminal_focused(true);
+	const QSize fitted = s_fitted_cell;
 
 	const QSize cells = backend.size();
 	win.setAttribute(Qt::WA_DontShowOnScreen);
@@ -1712,12 +1719,17 @@ static int drive(QWidget &win, ITerminalBackend &backend,
 	// THE PROGRAM'S FIRST EVENTS, with everything in place to draw and to
 	// answer, since one of them may ask something and wait: Mixxx starts up in
 	// its window's first resize, says there that it found no sound device, and
-	// stood on a black screen for good.
-	QCoreApplication::processEvents();
-	report_window_fit(&win, cells);
-	set_focus_widget(win.focusWidget());
-
-	scheduler.render_now();                      // initial frame
+	// stood on a black screen for good. INSIDE THE LOOP, where a desktop has
+	// them: a program that decides there to leave calls quit(), and Qt drops
+	// that where no loop is running.
+	const QPointer<QWidget> shown(&win);
+	QTimer::singleShot(0, &router, [&] {
+		QCoreApplication::processEvents();
+		if (!shown) return;
+		report_window_fit(&win, cells);
+		if (!QApplication::activeModalWidget()) set_focus_widget(win.focusWidget());
+		scheduler.render_now();                  // initial frame
+	});
 	const int rc = loop();
 	backend.set_pointer_motion(false);
 	s_tuiActive = false;
@@ -1725,13 +1737,23 @@ static int drive(QWidget &win, ITerminalBackend &backend,
 	set_terminal_focused(true);
 	// THE GRID GOES BACK with the terminal it was fitted to (8.809): a cell
 	// from a run that has ended is a claim about a screen nobody owns, as
-	// terminal_cells() already says of its size.
+	// terminal_cells() already says of its size. To what it was before: a
+	// question asked first must not take away the cell the kernel gave.
 	if (s_fitted_cell.isValid()) apply_font_now();
+	if (fitted.isValid()) fit_grid_to_cell(fitted);
 	return rc;
 }
 
 int exec(QApplication &app, QWidget &win, ITerminalBackend &backend) {
-	return drive(win, backend, [&app] { return app.exec(); });
+	return drive(win, backend, [&app] {
+		// From inside the application's loop, as qtty-run calls it: Qt refuses
+		// a second exec(), and ends every loop there is at quit().
+		if (QThread::currentThread()->loopLevel() < 1) return app.exec();
+		qCDebug(lc_application, "the application's loop runs already, so the"
+		        " window is run in one inside it");
+		QEventLoop inner;
+		return inner.exec();
+	});
 }
 
 // ---- a dialog opened before exec() ----------------------------------------
@@ -1797,6 +1819,7 @@ private:
 		        dialog->metaObject()->className());
 		QWidget ground;
 		ground.setWindowTitle(dialog->windowTitle());
+		ground.setAttribute(Qt::WA_QuitOnClose, false);   // it is not the program's
 		QEventLoop loop;
 		// Until no dialog is open: one may be opened by another.
 		struct Closed : QObject {

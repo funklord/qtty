@@ -170,7 +170,7 @@ check = "and a wider one does not stop colouring them"
 [[sabotage]]
 name = "moving focus notifies nobody"
 file = "src/grid/grid_style.cpp"
-find = "\t\tQCoreApplication::sendEvent(before, &out);"
+find = "\t\tQCoreApplication::sendEvent(told, &out);"
 into = "\t\t(void)out;"
 count = 1
 check = "and so does moving the focus off it"
@@ -2745,7 +2745,7 @@ file = "src/runtime/compositor.cpp"
 find = "\t\t\t                                 cr.y() + cr.height() / 2));"
 into = "\t\t\t                                 cr.y()));"
 count = 1
-check = "the cursor lands on the row the edited text is drawn on"
+check = "and in a field four rows tall it is in the one the text is drawn on"
 
 [[sabotage]]
 # The link population dropped from pointer_only, so a link a keyboard user
@@ -3860,8 +3860,8 @@ check = "a source closed by the last move before the button came up"
 # is why the fixture flushes before reaching it. 8.247.
 name = "focus is handed on without re-reading who is still there"
 file = "src/grid/grid_style.cpp"
-find = "\tconst QPointer<QWidget> gaining(w), leaving(before);\n\tif (before) {\n\t\tQFocusEvent out(QEvent::FocusOut, reason);\n\t\tQCoreApplication::sendEvent(before, &out);\n\t}\n\tif (gaining) {\n\t\tQFocusEvent in(QEvent::FocusIn, reason);\n\t\tQCoreApplication::sendEvent(gaining.data(), &in);\n\t}"
-into = "\tconst QPointer<QWidget> gaining(w), leaving(before);\n\tif (before) {\n\t\tQFocusEvent out(QEvent::FocusOut, reason);\n\t\tQCoreApplication::sendEvent(before, &out);\n\t}\n\tif (w) {\n\t\tQFocusEvent in(QEvent::FocusIn, reason);\n\t\tQCoreApplication::sendEvent(w, &in);\n\t}"
+find = "\tif (gaining && s_focus == gaining && s_told != gaining) {\n\t\ts_told = gaining;\n\t\tQFocusEvent in(QEvent::FocusIn, reason);\n\t\tQCoreApplication::sendEvent(gaining.data(), &in);"
+into = "\tif (w) {\n\t\tQFocusEvent in(QEvent::FocusIn, reason);\n\t\tQCoreApplication::sendEvent(w, &in);"
 count = 1
 check = "is not told it has the focus"
 
@@ -12791,7 +12791,7 @@ check = "and a neighbour laid over a border takes none of it but its own cells"
 [[sabotage]]
 name = "Qt says nobody has the focus"
 file = "include/qtty/qapplication_state.h"
-find = "\t\treturn Qtty::terminal_focused() ? Qtty::focusWidget() : nullptr;\n"
+find = "\t\treturn Qtty::keyboard_focus();\n"
 into = "\t\treturn nullptr;\n"
 count = 1
 check = "a program's Copy reaches the field QApplication says has the focus"
@@ -12823,8 +12823,8 @@ check = "the active window is the one shown, and a dialog over it"
 [[sabotage]]
 name = "a window stays active when the terminal is left"
 file = "src/runtime/input_router.cpp"
-find = "\tif (!terminal_focused()) return nullptr;\n"
-into = ""
+find = "\tif (!terminal_focused()) return nullptr;\n\tif (QWidget *const modal"
+into = "\tif (QWidget *const modal"
 count = 1
 check = "and nothing is active or focused while the terminal is not"
 
@@ -12961,3 +12961,52 @@ find = "\treturn fit_grid_to_cell(cell);\n"
 into = "\treturn false;\n"
 count = 1
 check = "and one that gives them has its cell before the program's first window"
+
+# --- 2026-12-24, from an independent reading of the new runtime code (8.879).
+[[sabotage]]
+name = "a style set twice is deleted under the program"
+file = "src/runtime/application.cpp"
+find = "\t\tif (kept_ && kept_ != now) kept_->deleteLater();"
+into = "\t\tif (kept_) kept_->deleteLater();"
+count = 1
+check = "a style a program sets twice is still there for it"
+
+[[sabotage]]
+name = "the first events run before the loop, which quit() cannot end"
+file = "src/runtime/application.cpp"
+find = "\tconst QPointer<QWidget> shown(&win);"
+into = "\tQCoreApplication::processEvents();\n\tconst QPointer<QWidget> shown(&win);"
+count = 1
+check = "a program that leaves in its first events has left, with its own status"
+
+[[sabotage]]
+name = "a run takes the kernel's cell with it"
+file = "src/runtime/application.cpp"
+find = "\tif (fitted.isValid()) fit_grid_to_cell(fitted);"
+into = "\t;"
+count = 1
+check = "which a question asked first, a run of its own, leaves as it was"
+
+[[sabotage]]
+name = "Qt's own focus events are sent again"
+file = "src/runtime/application.cpp"
+find = "[](QWidget *, QWidget *now) { note_focus_told(now); });"
+into = "[](QWidget *, QWidget *) {});"
+count = 1
+check = "a press tells the field it leaves and the one it reaches once each, where Qt sends the events as well"
+
+[[sabotage]]
+name = "the focus asked about is the one last told"
+file = "src/runtime/input_router.cpp"
+find = "\treturn !now || now->isVisible() ? now : said;"
+into = "\treturn said ? said : now;"
+count = 1
+check = "setFocus() is there to be asked about at once"
+
+[[sabotage]]
+name = "activateWindow() asks who called"
+file = "include/qtty/qapplication_state.h"
+find = "\tif (Qtty::is_tui_active() && window()->isVisible()) window()->raise();"
+into = "\tif (ours(__builtin_return_address(0)) && window()->isVisible()) window()->raise();"
+count = 1
+check = "and activateWindow() works as an event handler's last statement"

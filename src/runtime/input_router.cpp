@@ -3910,6 +3910,17 @@ QWidget *active_window() {
 	return current_window();
 }
 
+QWidget *keyboard_focus() {
+	if (!terminal_focused()) return nullptr;
+	// What Qt has recorded for that window is newer than what the router has
+	// heard of: setFocus() from a slot is there at once.
+	QWidget *const said = focusWidget();
+	const QWidget *const in = said ? said->window() : active_window();
+	if (!in) return said;
+	QWidget *const now = in->focusWidget();
+	return !now || now->isVisible() ? now : said;
+}
+
 QWidget *widget_at(const QPoint &global) {
 	for (QWidget *top : {QApplication::activePopupWidget(),
 	                     QApplication::activeModalWidget(), current_window()}) {

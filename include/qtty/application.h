@@ -257,6 +257,10 @@ QStyle *widget_style(QStyle *wanted);
 // The active window is the dialog that has the input, or the window shown, and
 // null while the terminal has not the focus.
 QWidget *active_window();
+// Who has the keys at this moment, a setFocus() just made included, or null
+// while the terminal has not the focus. focusWidget() in qtty/grid.h is who was
+// last told, which is what is drawn.
+QWidget *keyboard_focus();
 // The innermost widget at a point of the screen, or null.
 QWidget *widget_at(const QPoint &global);
 Qt::MouseButtons held_buttons();

@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3026 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3033 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -65897,3 +65897,33 @@ terminal tells it (kitty, foot, xterm, tmux and ssh pass it on), so
 
 Not inside `setup()`, which cannot tell a run from a snapshot test started in a
 terminal: the test would be laid out in that terminal's cell (G4).
+
+### 8.879 What a second reader found in the runtime (2026-12-24)
+
+Eight faults in the code that answers Qt's questions and runs a program nobody
+rebuilt, each shown by a small program and none by the suite, which had been
+written by whoever wrote the code:
+
+- `quit()` and `exit()` in a program's first events were lost: they ran before
+  `exec()`'s loop, where Qt drops both. They run as the loop's first turn now.
+- `qtty-run` waited for a window in a loop of its own, so a program that left
+  before it had one never ended, nor did any console program. It waits inside
+  Qt's `exec()`, and runs the window in a loop inside that one, which `exec()`
+  of ours does wherever the application's loop runs already.
+- A question asked before the main window was taken for it, and the program left
+  with 0. Only the outermost loop looks for the window. **A program whose only
+  window is that question still ends with it**, as on a desktop: Qt quits for the
+  last window closed. Measured on offscreen and xcb with plain Qt.
+- `hasFocus()` right after `setFocus()` said no: the answer was who had last been
+  told. `keyboard_focus()` reads what Qt has recorded for the window.
+- A window shown before `exec()` is active to Qt, which sends the focus events
+  itself, and they were sent again. `set_focus_widget()` keeps who was told last,
+  by either, and tells only the others. One moved on from by its predecessor's
+  FocusOut is told nothing, as in Qt.
+- `activateWindow()` as a handler's last statement is a jump, so its caller looked
+  like Qt. It no longer asks. The questions still do, and the header says so.
+- A style set twice by the same pointer was deleted under the program.
+- A run gave the grid back to the font, not to the cell the kernel had given.
+
+**Read the return address only where a wrong guess is Qt's own answer**: a call
+that acts, rather than asks, must work whoever makes it.

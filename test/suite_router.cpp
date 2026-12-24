@@ -16428,6 +16428,36 @@ int suite_router() {
 			            " it agreed all along");
 			GridGuard::reset();
 		}
+		{
+			// Where the top of the caret is in the row above the text's: a
+			// field three rows tall, whose text is in the middle.
+			QWidget win;
+			auto *field = new QLineEdit(&win);
+			field->setGeometry(0, ch, 20 * cw, 4 * ch);
+			win.setAttribute(Qt::WA_DontShowOnScreen);
+			win.resize(GridMetrics::cells(40, 6));
+			win.show();
+			InputRouter keys(&win);
+			Compositor screen(&win, &keys);
+			field->setFocus();
+			set_focus_widget(field);
+			keys.on_key({0, QStringLiteral("Q"), false, false, false});
+			CellBuffer frame(40, 6);
+			screen.compose(frame);
+			int drawn = -1;
+			for (int y = 0; y < 6; ++y)
+				for (int x = 0; x < 40; ++x)
+					if (frame.at(x, y).ch == QStringLiteral("Q")) drawn = y;
+			const auto at = screen.cursor_cell();
+			printf("info: a field %d px tall is drawn in row %d and has the"
+			       " cursor in %d, its caret %d px down\n", field->height(), drawn,
+			       at ? at->y() : -1,
+			       field->inputMethodQuery(Qt::ImCursorRectangle).toRect().y());
+			CHECK(drawn >= 0 && at && at->y() == drawn,
+			      "and in a field four rows tall it is in the one the text is"
+			      " drawn on");
+			GridGuard::reset();
+		}
 		for (QWidget *t : hidden) t->show();
 		QCoreApplication::processEvents();
 		set_keyboard_conventions(had_conv);

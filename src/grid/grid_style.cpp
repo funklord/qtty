@@ -659,6 +659,11 @@ void GridMetrics::set(int cw, int ch) {
 // the widget is gone, rather than a pointer its caller must not follow.
 static QPointer<QWidget> s_focus;
 QWidget *focusWidget() { return s_focus.data(); }
+// Who was last sent a FocusIn, by this or by Qt. A window shown before the run
+// is active to Qt, which then sends the events itself at setFocus(), and a
+// field was told twice that it had lost the focus.
+static QPointer<QWidget> s_told;
+void note_focus_told(QWidget *now) { s_told = now; }
 // Setting focus DELIVERS the two events Qt's platform layer would have
 // delivered, because nothing else will. Qt sends a QFocusEvent only for an
 // ACTIVE window and no qtty window ever activates -- every one carries
@@ -721,20 +726,23 @@ void set_focus_widget(QWidget *w, Qt::FocusReason reason) {
 	// focus, while s_focus -- correctly -- says nobody has. Nothing crashes
 	// and a widget draws itself focused in a form the focus has left.
 	//
-	// `before` needs no such guard: nothing runs between reading it and
-	// sending to it, and s_focus being a QPointer means a widget destroyed
-	// before this call reads as null rather than as a stale address.
+	// The one that loses it needs no such guard: nothing runs between reading
+	// s_told and sending to it, and it is a QPointer as s_focus is.
 	//
 	// The status-tip block below has re-read s_focus since it was written --
 	// for re-entrancy rather than for this -- so that use was protected by
 	// accident. This is the same re-read at the FIRST use instead of the
 	// third.
 	const QPointer<QWidget> gaining(w), leaving(before);
-	if (before) {
+	if (s_told && s_told != w) {
+		QWidget *const told = s_told;
+		s_told.clear();
 		QFocusEvent out(QEvent::FocusOut, reason);
-		QCoreApplication::sendEvent(before, &out);
+		QCoreApplication::sendEvent(told, &out);
 	}
-	if (gaining) {
+	// Not where the FocusOut has moved it on: that one has been told.
+	if (gaining && s_focus == gaining && s_told != gaining) {
+		s_told = gaining;
 		QFocusEvent in(QEvent::FocusIn, reason);
 		QCoreApplication::sendEvent(gaining.data(), &in);
 	}
