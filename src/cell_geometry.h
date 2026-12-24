@@ -323,6 +323,23 @@ bool item_view_current(const QStyleOptionViewItem *vi, const QWidget *w);
 // `root` has been drawn at `origin`.
 void underline_current_item(QWidget &root, CellBuffer &buf, const QPoint &origin);
 
+// An item's text as the rows it is drawn in: one for each line it has, and
+// where `wrap` is set a line wider than `cells` goes on in the next. No more
+// than `most` rows, the last holding all that is left, elided; 0 is no limit,
+// for asking how many there are. Both painters of an item and both measurers
+// ask here.
+QStringList text_rows(const QString &text, int cells, int most, bool wrap,
+                      Qt::TextElideMode mode = Qt::ElideRight);
+
+// Whether a table adds its grid line's pixel to the rows it measures.
+bool row_pays_for_grid(const QWidget *view);
+
+// The first of `need` rows among `rows`, where the alignment puts them.
+inline int aligned_row(int rows, int need, Qt::Alignment at) {
+	const int spare = qMax(0, rows - need);
+	return at & Qt::AlignBottom ? spare : at & Qt::AlignVCenter ? spare / 2 : 0;
+}
+
 // Whether a decoration sits BESIDE the text or ABOVE it. Three places ask:
 // sizeFromContents, which keeps an item's extra rows for the second case,
 // and the two writers that draw an item. The sizing half asked first and

@@ -223,6 +223,72 @@ static void controls_reviewed() {
 		CHECK(hit == QRect(16 * cw, 0, 20 * cw, ch),
 		      "and is pressed there");
 	}
+
+	// ---------------------------------------------------- an item's lines
+	for (const bool delegate : { false, true }) {
+		QListWidget list;
+		list.setFrameShape(QFrame::NoFrame);
+		list.setWordWrap(true);
+		list.setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		// Qt 5 measures beside a bar that may come, and draws without one.
+		list.setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		if (delegate) list.setItemDelegate(new CellItemDelegate(&list));
+		list.addItem(QStringLiteral("Wrap this long item over lines"));
+		list.addItem(QStringLiteral("one\ntwo"));
+		list.addItem(QStringLiteral("after"));
+		const CellBuffer b = up(list, 16, 8);
+		QStringList rows;
+		for (int y = 0; y < 6; ++y) rows << row_of(b, y).trimmed();
+		printf("info: a wrapping list%s [%s]\n",
+		       delegate ? " with the delegate" : "",
+		       qPrintable(rows.join(QLatin1Char('|'))));
+		const bool all = rows == QStringList({ QStringLiteral("Wrap this long"),
+		    QStringLiteral("item over lines"), QStringLiteral("one"),
+		    QStringLiteral("two"), QStringLiteral("after"), QString() });
+		if (delegate)
+			CHECK(all, "and so has one that CellItemDelegate draws");
+		else
+			CHECK(all, "an item has a row for each of its lines, and a view that"
+			      " wraps breaks a long one between its words");
+	}
+	{
+		QTableWidget table(2, 1);
+		table.setFrameShape(QFrame::NoFrame);
+		table.horizontalHeader()->hide();
+		table.setColumnWidth(0, 12 * cw);
+		table.setItem(0, 0, new QTableWidgetItem(QStringLiteral("mid")));
+		table.setItem(1, 0, new QTableWidgetItem(
+		    QStringLiteral("one two three four five six seven")));
+		table.setRowHeight(0, 3 * ch);
+		table.setRowHeight(1, 2 * ch);
+		const CellBuffer b = up(table, 20, 6);
+		CHECK(row_of(b, 1).contains(QStringLiteral("mid"))
+		      && row_of(b, 1).startsWith(QLatin1Char('1')),
+		      "a tall row's words stand where the item's alignment has them,"
+		      " and the row's number beside them");
+		CHECK(row_of(b, 3).contains(QStringLiteral("one two"))
+		      && row_of(b, 4).contains(QStringLiteral("three four\u2026")),
+		      "and what has no more rows is elided in the last");
+	}
+	for (const bool delegate : { false, true }) {
+		QTableWidget table(40, 1);
+		if (delegate) table.setItemDelegate(new CellItemDelegate(&table));
+		for (int i = 0; i < 40; ++i)
+			table.setItem(i, 0, new QTableWidgetItem(QStringLiteral("r")));
+		table.setItem(3, 0, new QTableWidgetItem(QStringLiteral("a\nb")));
+		up(table, 20, 30);
+		table.resizeRowsToContents();
+		const int one = table.rowHeight(0), two = table.rowHeight(3);
+		printf("info: rows sized to contents%s are %d and %d px, a cell %d\n",
+		       delegate ? " by the delegate" : "", one, two, ch);
+		if (delegate)
+			CHECK(one == ch && two == 2 * ch,
+			      "and so are the rows CellItemDelegate measures");
+		else
+			CHECK(one == ch && two == 2 * ch,
+			      "a table's rows sized to their contents are whole cells,"
+			      " the grid's pixel in them");
+	}
 }
 
 int suite_widgets() {
@@ -11564,7 +11630,7 @@ int suite_widgets() {
 		// THE CONTROL, the other side of the predicate: beside a decoration
 		// the caption still moves along the row rather than down it, so a
 		// fix that sent every decoration to the rows above fails here.
-		CHECK(ls.col > 1 && ld.col > 1 && ls.row == 0,
+		CHECK(ls.col > 1 && ld.col > 1 && ls.row == ld.row && ls.row < 2,
 		      "while a decoration beside the text still pushes the caption"
 		      " along its own row");
 		GridGuard::reset();

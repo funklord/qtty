@@ -138,11 +138,8 @@ void CellItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
 	if (bg.kind() == Color::Default) bg = buffer.at(c.left(), c.top()).bg;
 	const Color fg = text_on(fg_for(opt.palette.color(QPalette::Text).rgba()), bg);
 
-	int row = c.top();
-	if (c.height() > 1) {
-		if (opt.displayAlignment & Qt::AlignBottom)       row = c.bottom();
-		else if (opt.displayAlignment & Qt::AlignVCenter) row = c.top() + (c.height() - 1) / 2;
-	}
+	const int row = c.top() + aligned_row(c.height(), 1, opt.displayAlignment);
+	int above = 0;                                // rows a picture takes first
 	// Laid out from the LEADING edge, by the leading_edge() the style's own
 	// CE_ItemViewItem and both of its rectangle answers now use. `used`
 	// counts cells consumed from that edge; the absolute column each element
@@ -194,7 +191,7 @@ void CellItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
 		painter->drawPixmap(decoration_rect(px, pm, opt.decorationSize), pm);
 		painter->restore();
 		if (beside) used += dw + 1;
-		else        row = c.top() + dh;
+		else        above = qMin(dh, qMax(0, c.height() - 1));
 	}
 
 	const int budget = c.width() - used;
@@ -203,14 +200,22 @@ void CellItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
 	if (budget > 0 && !opt.text.isEmpty()) {
 		// The view's own elide mode, for the reason the style records at
 		// its own call: the option carries it and both writers discarded it.
-		const QString s = elide_to_cells(opt.text, budget, opt.textElideMode);
-		const int width = text_cells(s);
-		int x = col;
+		const int rows = qMax(1, c.height() - above);
+		const QStringList lines =
+		    text_rows(opt.text, budget, rows,
+		              opt.features & QStyleOptionViewItem::WrapText,
+		              opt.textElideMode);
+		const int top = c.top() + above
+		              + aligned_row(rows, int(lines.size()), opt.displayAlignment);
 		const Qt::Alignment al =
 		    QStyle::visualAlignment(opt.direction, opt.displayAlignment);
-		if (al & Qt::AlignRight)        x = col + budget - width;
-		else if (al & Qt::AlignHCenter) x = col + (budget - width) / 2;
-		buffer.text(x, row, s, fg, bg, attrs, opt.direction);
+		for (int i = 0; i < lines.size(); ++i) {
+			const int width = text_cells(lines.at(i));
+			int x = col;
+			if (al & Qt::AlignRight)        x = col + budget - width;
+			else if (al & Qt::AlignHCenter) x = col + (budget - width) / 2;
+			buffer.text(x, top + i, lines.at(i), fg, bg, attrs, opt.direction);
+		}
 	}
 }
 
@@ -249,7 +254,17 @@ QSize CellItemDelegate::sizeHint(const QStyleOptionViewItem &option,
 	// decoration_beside() is the same predicate the style's sizing and both
 	// drawing paths ask. Four consumers of one distinction, and this was the
 	// last one not asking.
-	const int label = text_cells(index.data(Qt::DisplayRole).toString());
+	//
+	// The label is its widest line. Where the view wraps, the style has
+	// broken it to the view's width and its answer stands.
+	QStyleOptionViewItem opt = option;
+	initStyleOption(&opt, index);
+	const bool wraps = opt.features & QStyleOptionViewItem::WrapText
+	                && opt.rect.width() > 0;
+	int label = 0;
+	if (!wraps)
+		for (const QString &line : text_rows(opt.text, INT_MAX, 0, false))
+			label = qMax(label, text_cells(line));
 	const bool has_deco = index.data(Qt::DecorationRole).isValid();
 	const int deco = has_deco
 	    ? qMax(1, qRound(option.decorationSize.width() / double(cw))) : 0;
@@ -258,7 +273,10 @@ QSize CellItemDelegate::sizeHint(const QStyleOptionViewItem &option,
 	else
 		cells += qMax(deco, label);
 
-	return QSize(cells * cw, qMax(ch, ((base.height() + ch - 1) / ch) * ch));
+	// The grid's pixel is off a table's row, as the style has it off.
+	const int line = row_pays_for_grid(option.widget) ? 1 : 0;
+	return QSize(qMax(wraps ? base.width() : 0, cells * cw),
+	             qMax(ch, ((base.height() + ch - 1) / ch) * ch) - line);
 }
 
 } // namespace Qtty

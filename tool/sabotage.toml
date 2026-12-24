@@ -1864,8 +1864,8 @@ check = "while ElideNone truncates and marks nothing"
 # function and an unwired feature look identical. 8.139.
 name = "an item view discards the elide mode Qt gave it"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\t\t    : elide_to_cells(vi->text, room, vi->textElideMode);"
-into = "\t\t\t\t    : elide_to_cells(vi->text, room, Qt::ElideRight);"
+find = "\t\t\t\t                vi->textElideMode);"
+into = "\t\t\t\t                Qt::ElideRight);"
 count = 1
 check = "a tree column elides the end its view asked for"
 
@@ -2254,8 +2254,8 @@ check = "an action reached by two routes is one claim"
 # file was followed by a blank line. 8.167.
 name = "a decorated item spends a second row on a glyph"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\treturn QSize(qMax(width, cells * cw),\n\t\t\t             beside && fits ? ch : snapped);"
-into = "\t\t\treturn QSize(qMax(width, cells * cw), snapped);"
+find = "\t\t\tconst int high = beside && fits ? rows * ch\n"
+into = "\t\t\tconst int high = false ? rows * ch\n"
 count = 1
 check = "an item whose icon sits beside its text is one row tall"
 
@@ -2265,7 +2265,7 @@ check = "an item whose icon sits beside its text is one row tall"
 # wasted row rather than to overrule a request.
 name = "an avatar is squashed to one row"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\tconst bool fits = vi->decorationSize.height() <= ch;"
+find = "\t\t\tconst bool fits = !picture || vi->decorationSize.height() <= ch;"
 into = "\t\t\tconst bool fits = true;"
 count = 1
 check = "while a decoration taller than a row keeps its rows"
@@ -6442,16 +6442,16 @@ check = "a heading shares an edge with its data in both layout"
 [[sabotage]]
 name = "the style ignores a decoration the model supplied"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\t\tif ((vi->features & QStyleOptionViewItem::HasDecoration)\n\t\t\t\t    && !vi->icon.isNull()) {"
-into = "\t\t\t\tif (false) {"
+find = "\t\t\t\tconst bool pictured =\n\t\t\t\t    (vi->features & QStyleOptionViewItem::HasDecoration)\n\t\t\t\t    && !vi->icon.isNull();"
+into = "\t\t\t\tconst bool pictured = false;"
 count = 1
 check = "an item's decoration moves its label the same distance for"
 
 [[sabotage]]
 name = "the style draws every decoration beside the text"
 file = "src/grid/grid_style.cpp"
-find = "\t\t\t\t\tconst bool beside =\n\t\t\t\t\t    decoration_beside(vi->decorationPosition);"
-into = "\t\t\t\t\tconst bool beside = true;"
+find = "\t\t\t\tconst bool beside = decoration_beside(vi->decorationPosition);\n\t\t\t\tconst int dw"
+into = "\t\t\t\tconst bool beside = true;\n\t\t\t\tconst int dw"
 count = 1
 check = "an icon-mode item draws its caption, the icon taking rows"
 
@@ -8400,8 +8400,8 @@ check = "and falls back to an objectName for an action with no text, an icon-onl
 # given a size hint to. 8.540.
 name = "a tall row ignores its vertical alignment"
 file = "src/widget/cell_item_delegate.cpp"
-find = "\t\tif (opt.displayAlignment & Qt::AlignBottom)       row = c.bottom();\n\t\telse if (opt.displayAlignment & Qt::AlignVCenter) row = c.top() + (c.height() - 1) / 2;\n"
-into = ""
+find = "\t\t              + aligned_row(rows, int(lines.size()), opt.displayAlignment);"
+into = "\t\t              + 0;"
 count = 1
 check = "a tall item view row honours its vertical alignment -- top, centre and bottom each land on a different row of the same band, which nothing had rendered"
 
@@ -13554,4 +13554,52 @@ find = "(qint64(sb->sliderPosition) - sb->minimum) / span);\n\t\t\t\t\t// Mirror
 into = "(sb->sliderPosition - sb->minimum) / int(span));\n\t\t\t\t\t// Mirrored here TOO"
 count = 1
 check = "and is pressed there"
+
+[[sabotage]]
+name = "an item is one row of text however many lines it has"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\t    : text_rows(vi->text, room, rows,"
+into = "\t\t\t\t    : text_rows(vi->text, room, 1,"
+count = 1
+check = "an item has a row for each of its lines, and a view that wraps breaks a long one between its words"
+
+[[sabotage]]
+name = "the delegate draws an item's lines in one row"
+file = "src/widget/cell_item_delegate.cpp"
+find = "\t\t    text_rows(opt.text, budget, rows,"
+into = "\t\t    text_rows(opt.text, budget, 1,"
+count = 1
+check = "and so has one that CellItemDelegate draws"
+
+[[sabotage]]
+name = "a tall row's words stand at its top"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t\t    + aligned_row(rows, int(lines.size()), held);"
+into = "\t\t\t\t    + 0;"
+count = 1
+check = "a tall row's words stand where the item's alignment has them, and the row's number beside them"
+
+[[sabotage]]
+name = "what an item has no row for is dropped"
+file = "src/grid/grid_style.cpp"
+find = "\t\tout << elide_to_cells(text.mid(from), cells, mode);\n\t\treturn out;"
+into = "\t\treturn out;"
+count = 1
+check = "and what has no more rows is elided in the last"
+
+[[sabotage]]
+name = "a table's rows are a pixel more than their cells"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\t             high - (row_pays_for_grid(w) ? 1 : 0));"
+into = "\t\t\t             high);"
+count = 1
+check = "a table's rows sized to their contents are whole cells, the grid's pixel in them"
+
+[[sabotage]]
+name = "the delegate's rows are a pixel more than their cells"
+file = "src/widget/cell_item_delegate.cpp"
+find = "\tconst int line = row_pays_for_grid(option.widget) ? 1 : 0;"
+into = "\tconst int line = 0;"
+count = 1
+check = "and so are the rows CellItemDelegate measures"
 

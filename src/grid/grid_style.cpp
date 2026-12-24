@@ -1813,6 +1813,61 @@ static QString tab_label(const QStyleOptionTab *t, const QWidget *w) {
 	return tip_words(bar->tabToolTip(index));
 }
 
+// Declared in cell_geometry.h, which says what it is for.
+QStringList text_rows(const QString &text, int cells, int most, bool wrap,
+                      Qt::TextElideMode mode) {
+	if (most == 1 || cells < 1) return { elide_to_cells(text, cells, mode) };
+	QStringList out;
+	const auto last = [&] { return most > 0 && out.size() == most - 1; };
+	const auto rest = [&](int from) {
+		out << elide_to_cells(text.mid(from), cells, mode);
+		return out;
+	};
+	for (int from = 0; from < text.size() || out.isEmpty(); ) {
+		if (last()) return rest(from);
+		int end = from;
+		while (end < text.size() && text.at(end) != QLatin1Char('\n')
+		       && text.at(end) != QChar::LineSeparator) ++end;
+		const QString line = text.mid(from, end - from);
+		if (!wrap || text_cells(line) <= cells) {
+			out << elide_to_cells(line, cells, mode);
+			from = end + 1;
+			continue;
+		}
+		// Between words, and never within one: a number in two rows reads
+		// as two, so a word wider than its row is elided there, as Qt has
+		// it. The space a line is broken at may hang past the edge.
+		QTextBoundaryFinder words(QTextBoundaryFinder::Line, line);
+		int start = 0, at = 0, wide = 0, between = 0;
+		for (const QString &cl : to_clusters(line)) {
+			const int w = cluster_width(cl);
+			if (wide + w > cells && between > start && cl != QLatin1String(" ")) {
+				QString row = line.mid(start, between - start);
+				while (row.endsWith(QLatin1Char(' '))) row.chop(1);
+				out << elide_to_cells(row, cells, mode);
+				start = between;
+				if (last()) return rest(from + start);
+				wide = text_cells(line.mid(start, at - start));
+			}
+			at += int(cl.size());
+			wide += w;
+			words.setPosition(at);
+			if (words.isAtBoundary()) between = at;
+		}
+		out << elide_to_cells(line.mid(start), cells, mode);
+		from = end + 1;
+	}
+	return out;
+}
+
+// Whether a pixel of a table's rows is its own grid line's: Qt adds one to
+// what the row's items ask for, which on this grid put a blank or a ruled row
+// between two of them every nineteen.
+bool row_pays_for_grid(const QWidget *view) {
+	const auto *table = qobject_cast<const QTableView *>(view);
+	return table && table->showGrid();
+}
+
 GridStyle::GridStyle() : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion"))) {}
 GridStyle::GridStyle(QStyle *base) : QProxyStyle(base) {}
 
@@ -3025,9 +3080,26 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 			int cells = CellItemDelegate::indent_cells();
 			if (vi->features & QStyleOptionViewItem::HasCheckIndicator)
 				cells += CellItemDelegate::check_cells();
-			for (const QString &cl : to_clusters(vi->text))
-				cells += cluster_width(cl);
-			// ONE ROW, where the icon sits BESIDE the text. A decorated item
+			const bool beside = decoration_beside(vi->decorationPosition);
+			const bool picture = vi->features & QStyleOptionViewItem::HasDecoration;
+			// A ROW FOR EACH LINE OF THE TEXT, broken where the painting
+			// breaks it: the view gives the width in the option where it
+			// wraps, and none where it is asking for that very width.
+			int room = vi->rect.width() / cw - cells
+			         - grid_sep_cells(w, vi->index.column());
+			if (picture && beside)
+				room -= qMax(1, qRound(vi->decorationSize.width()
+				                       / double(cw))) + 1;
+			const bool wrap = (vi->features & QStyleOptionViewItem::WrapText)
+			               && room > 0;
+			const QStringList lines = text_rows(vi->text, wrap ? room : INT_MAX,
+			                                    0, wrap);
+			int longest = 0;
+			for (const QString &line : lines)
+				longest = qMax(longest, text_cells(line));
+			cells += longest;
+			const int rows = int(lines.size());
+			// NO MORE ROWS THAN THAT, where the icon sits BESIDE the text. A decorated item
 			// measured 38 pixels against a 19-pixel row -- the base style
 			// wants 16 for the icon plus margins, and the snap above then
 			// takes it to two rows. A terminal draws that icon as a glyph in
@@ -3044,8 +3116,7 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 			// an avatar, and a style that shrinks it to one is overruling a
 			// request rather than declining to waste a row on a 16-pixel
 			// icon.
-			const bool beside = decoration_beside(vi->decorationPosition);
-			const bool fits = vi->decorationSize.height() <= ch;
+			const bool fits = !picture || vi->decorationSize.height() <= ch;
 			// AND A CELL FOR THE SEPARATOR, where polish() took the grid
 			// over. The column pays for its own separator in whole cells
 			// rather than in Qt's pixel, which is what puts the section
@@ -3053,8 +3124,12 @@ QSize GridStyle::sizeFromContents(ContentsType t, const QStyleOption *o, const Q
 			// this reserves. Only for such a view -- a list or a tree has no
 			// grid to take over and must not be widened.
 			cells += grid_sep_cells(w, vi->index.column());
+			// Less the pixel a table adds for its grid line, so that the
+			// row is whole cells with it.
+			const int high = beside && fits ? rows * ch
+			                                : qMax(rows * ch, snapped);
 			return QSize(qMax(width, cells * cw),
-			             beside && fits ? ch : snapped);
+			             high - (row_pays_for_grid(w) ? 1 : 0));
 		}
 		return QSize(width, snapped);
 	case CT_HeaderSection:
@@ -4340,6 +4415,47 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// colour is a coloured ROW, and colouring only the cells its
 				// text happens to occupy leaves a stripe the width of the
 				// label.
+				// WHERE THE TEXT GOES, before anything is drawn: the columns
+				// left of the box, the picture and the separator, and the
+				// rows the alignment gives it. A picture above the text
+				// takes its rows first. An item one row tall is one row of
+				// text, whatever it holds.
+				const bool checkable =
+				    vi->features & QStyleOptionViewItem::HasCheckIndicator;
+				const bool pictured =
+				    (vi->features & QStyleOptionViewItem::HasDecoration)
+				    && !vi->icon.isNull();
+				const bool beside = decoration_beside(vi->decorationPosition);
+				const int dw = qMax(1, qRound(vi->decorationSize.width()
+				                              / double(GridMetrics::cw())));
+				const int dh = qMax(1, qRound(vi->decorationSize.height()
+				                              / double(GridMetrics::ch())));
+				const int above = pictured && !beside
+				    ? qMin(dh, qMax(0, c.height() - 1)) : 0;
+				const int room = c.width() - 1 - (checkable ? 4 : 0)
+				    - (pictured && beside ? dw + 1 : 0)
+				    - (c.width() > 1 ? grid_sep_cells(w, vi->index.column()) : 0);
+				const int rows = qMax(1, c.height() - above);
+				// A day's name in a calendar whose columns are two cells:
+				// "Su" and "Sa", where an ellipsis made both "S...".
+				const bool day = w && room < 3 && w->objectName()
+				    == QLatin1String("qt_calendar_calendarview");
+				// The view's own elide mode, which Qt puts in the option and
+				// this discarded: every item was elided on the right however
+				// the application had asked. A path column set to ElideLeft
+				// showed the directory and hid the filename.
+				const QStringList lines = day
+				    ? QStringList(vi->text.left(room))
+				    : text_rows(vi->text, room, rows,
+				                vi->features & QStyleOptionViewItem::WrapText,
+				                vi->textElideMode);
+				// A tree's branch marks stand on an item's first row, so its
+				// words do too.
+				const Qt::Alignment held = qobject_cast<const QTreeView *>(w)
+				    ? Qt::Alignment(Qt::AlignTop) : vi->displayAlignment;
+				const int text_top = c.top() + above
+				    + aligned_row(rows, int(lines.size()), held);
+				const int one_row = c.top() + aligned_row(c.height(), 1, held);
 				// The current item's underline is one line, under its words.
 				// On every row of a tall item it was a set of rules beside
 				// the icon, in Qt's easing example.
@@ -4348,16 +4464,10 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 					v.bg = bg;
 					v.attrs = a & ~Attrs(Attr::Underline);
 					dev->buffer().fill(c, v);
-					int under = c.top();
-					if ((vi->features & QStyleOptionViewItem::HasDecoration)
-					    && !vi->icon.isNull()
-					    && !decoration_beside(vi->decorationPosition))
-						under += qMax(1, qRound(vi->decorationSize.height()
-						                        / double(GridMetrics::ch())));
 					v.attrs = a;
 					if (a & Attr::Underline)
-						dev->buffer().fill(QRect(c.left(), qMin(under, c.bottom()),
-						                         c.width(), 1), v);
+						dev->buffer().fill(QRect(c.left(), text_top, c.width(),
+						                         int(lines.size())), v);
 				}
 				// On the ground the cell has now, which a style sheet or the
 				// application may have laid before the item was asked.
@@ -4395,17 +4505,14 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// rectangles above answer, which is the pairing this family
 				// keeps failing: an element drawn where no click reaches.
 				int used = 1;                      // the indent
-				// The row the label goes on, which is the item's own unless
-				// a decoration above it has taken the rows before.
-				int caption_row = c.top();
-				if (vi->features & QStyleOptionViewItem::HasCheckIndicator) {
+				if (checkable) {
 					const QString box =
 					    vi->checkState == Qt::Checked            ? QStringLiteral("[x]")
 					    : vi->checkState == Qt::PartiallyChecked ? QStringLiteral("[-]")
 					                                            : QStringLiteral("[ ]");
 					dev->buffer().text(leading_edge(c.left(), c.right(), used,
 					                                3, vi->direction),
-					                   c.top(), box, fg, bg, la);
+					                   one_row, box, fg, bg, la);
 					used += 4;                     // the box and one space
 				}
 				// THE SEPARATOR, in the cell sizeFromContents() reserved
@@ -4451,13 +4558,8 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// smaller substitutes a glyph. A second copy of that
 				// decision here would be a second answer to one question.
 				// The delegate's own comment says so at its call.
-				if ((vi->features & QStyleOptionViewItem::HasDecoration)
-				    && !vi->icon.isNull()) {
+				if (pictured) {
 					const int dcw = GridMetrics::cw(), dch = GridMetrics::ch();
-					const int dw = qMax(1, qRound(vi->decorationSize.width()
-					                              / double(dcw)));
-					const int dh = qMax(1, qRound(vi->decorationSize.height()
-					                              / double(dch)));
 					// BESIDE takes columns from the row run; ABOVE takes
 					// ROWS and leaves the run alone, which is the shape the
 					// sizing half has always kept an item's extra rows for.
@@ -4465,8 +4567,6 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 					// item whole: measured, its caption went from ` cap` to
 					// nothing at all, because the run had no cells left and
 					// the label elided to the empty string.
-					const bool beside =
-					    decoration_beside(vi->decorationPosition);
 					const int at = beside
 					    ? leading_edge(c.left(), c.right(), used, dw,
 					                   vi->direction)
@@ -4474,7 +4574,9 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 					                   vi->direction);
 					const QPixmap pm = vi->icon.pixmap(vi->decorationSize);
 					const QRect box(opt->rect.left() + (at - c.left()) * dcw,
-					                opt->rect.top(), dw * dcw, dh * dch);
+					                opt->rect.top()
+					                + (beside && dh == 1 ? one_row - c.top() : 0)
+					                  * dch, dw * dcw, dh * dch);
 					// Inside the item, as QCommonStyle has it: a picture
 					// taller than its row lay over the rows below.
 					p->save();
@@ -4482,22 +4584,9 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 					p->drawPixmap(decoration_rect(box, pm, vi->decorationSize), pm);
 					p->restore();
 					if (beside) used += dw + 1;    // the picture and one space
-					else        caption_row = c.top() + dh;
 				}
-				const int room = c.width() - used;
 				const int text_at = leading_edge(c.left(), c.right(), used,
 				                                 room, vi->direction);
-				// The view's own elide mode, which Qt puts in the option and
-				// this discarded: every item was elided on the right however
-				// the application had asked. A path column set to ElideLeft
-				// showed the directory and hid the filename.
-				// A day's name in a calendar whose columns are two cells:
-				// "Su" and "Sa", where an ellipsis made both "S...".
-				const bool day = w && room < 3 && w->objectName()
-				    == QLatin1String("qt_calendar_calendarview");
-				const QString shown = day
-				    ? vi->text.left(room)
-				    : elide_to_cells(vi->text, room, vi->textElideMode);
 				// And displayAlignment, discarded the same way. A model that
 				// right-aligns a numeric column is not being decorative: it
 				// is asking for the digits to line up, which is the whole
@@ -4519,16 +4608,18 @@ void GridStyle::drawControl(ControlElement ce, const QStyleOption *opt, QPainter
 				// Written as an offset from text_at rather than from
 				// c.right(), because the two are the same cell going one way
 				// and `used` cells apart going the other.
-				int text_x = text_at;
-				const int shown_cells = text_cells(shown);
 				const Qt::Alignment al =
 				    QStyle::visualAlignment(vi->direction, vi->displayAlignment);
-				if (al & Qt::AlignRight)
-					text_x = text_at + room - shown_cells;
-				else if (al & Qt::AlignHCenter)
-					text_x = text_at + (room - shown_cells) / 2;
-				dev->buffer().text(text_x, caption_row, shown, fg, bg, la,
-				                   vi->direction);
+				for (int i = 0; i < lines.size(); ++i) {
+					int text_x = text_at;
+					const int shown_cells = text_cells(lines.at(i));
+					if (al & Qt::AlignRight)
+						text_x = text_at + room - shown_cells;
+					else if (al & Qt::AlignHCenter)
+						text_x = text_at + (room - shown_cells) / 2;
+					dev->buffer().text(text_x, text_top + i, lines.at(i), fg, bg,
+					                   la, vi->direction);
+				}
 				return;
 			}
 			break;
