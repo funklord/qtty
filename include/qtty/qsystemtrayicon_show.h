@@ -54,7 +54,7 @@ inline SystemTrayIcon *made_for(QSystemTrayIcon *icon) {
 	                 [icon](SystemTrayIcon::ActivationReason why) {
 		if (why == SystemTrayIcon::Context && icon->contextMenu())
 			icon->contextMenu()->popup(QPoint());
-		emit icon->activated(QSystemTrayIcon::ActivationReason(int(why)));
+		Q_EMIT icon->activated(QSystemTrayIcon::ActivationReason(int(why)));
 	});
 	QObject::connect(shown, &SystemTrayIcon::message_clicked, icon,
 	                 &QSystemTrayIcon::messageClicked);

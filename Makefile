@@ -2163,6 +2163,11 @@ tools-check:
 # would report it cleared. Both directions are named -- a header in
 # include/qtty and not in the list, and a list entry with no file. 8.678 is
 # the same shape in $(PROFILES) and is what sent the lens here.
+#
+# WITH QT_NO_KEYWORDS, which a consumer may set (qmake's `no_keywords`) and
+# under which `signals`, `slots` and `emit` are not words: a header that
+# spelled them so stopped such a program at its first include. What compiles
+# with it compiles without.
 PUBLIC_HEADERS = $(wildcard include/qtty/*.h)
 header-check:
 	@n=0; \
@@ -2171,7 +2176,7 @@ header-check:
 		printf '#include <qtty/%s>\nint main(){return 0;}\n' "$$b" \
 			> $(BUILD_DIR)/header-check.cpp; \
 		$(CXX) -fsyntax-only -Wall -Wextra -std=gnu++17 -fPIC \
-			-DQT_NO_DEBUG -DQTTY_VERSION_STRING='"$(VERSION)"' \
+			-DQT_NO_KEYWORDS -DQT_NO_DEBUG -DQTTY_VERSION_STRING='"$(VERSION)"' \
 			-I include \
 			$(shell pkg-config --cflags Qt6Widgets Qt6Gui Qt6Core Qt6DBus) \
 			$(BUILD_DIR)/header-check.cpp \

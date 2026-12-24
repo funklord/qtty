@@ -68,7 +68,7 @@ public:
 	// Every key let go now, each with its released().
 	void clear();
 
-signals:
+Q_SIGNALS:
 	void pressed(int qt_key, quint32 native_scan_code);
 	void released(int qt_key, quint32 native_scan_code);
 

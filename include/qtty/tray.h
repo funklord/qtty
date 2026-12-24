@@ -83,7 +83,7 @@ public:
 	                  const QString &icon_name = QString(),
 	                  int timeout_ms = -1);
 
-signals:
+Q_SIGNALS:
 	// The desktop reports WHICH gesture, and the reasons above mirror
 	// QSystemTrayIcon's so an existing slot needs no rewriting.
 	void activated(Qtty::SystemTrayIcon::ActivationReason reason);
@@ -100,13 +100,12 @@ signals:
 	// returned true is what says the notification went out.
 	void message_clicked();
 
-private slots:
+private:
 	// The daemon's broadcast, filtered to the notifications this object
 	// sent. Private because it is wire plumbing rather than API, and a slot
 	// because QDBusConnection::connect() takes one.
-	void on_action_invoked(uint id, const QString &action);
+	Q_SLOT void on_action_invoked(uint id, const QString &action);
 
-private:
 	struct Private;
 	std::unique_ptr<Private> d_;
 };
