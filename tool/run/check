@@ -46,13 +46,15 @@ def main(argv):
 	wrong = (shown(run, library, program, [], [b"nobody rebuilt this"], 7)
 	         or shown(run, library, program, ["asks"],
 	                  [b"may it start", b"nobody rebuilt this"], 7)
+	         or shown(run, library, program, ["loads"], [b"nobody rebuilt this"], 7)
 	         or shown(run, library, program, ["leaves"], [], 5)
 	         or shown(run, library, program, ["console"], [], 6))
 	if wrong:
 		return wrong
 	print("test-preload: a program linked to Qt alone was drawn, answered a key,"
 	      " left with its own status and then said what it had printed; so did"
-	      " one that asks first, and two that leave without a window")
+	      " one that asks first, one that loads something first, and two that"
+	      " leave without a window")
 	return 0
 
 

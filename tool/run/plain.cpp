@@ -2,7 +2,8 @@
 // tool/run/check to run under qtty-run. It opens its window from a timer, as
 // many do, and leaves with 7 for its button and 3 for its window closed.
 // With `leaves` it calls exit(5) before it has a window, `console` has no
-// windows at all and leaves with 6, and `asks` puts a question first.
+// windows at all and leaves with 6, `asks` puts a question first, and `loads`
+// shows how far it has come with something, calling processEvents() meanwhile.
 #include <QtWidgets>
 #include <cstdio>
 
@@ -38,6 +39,16 @@ int main(int argc, char **argv) {
 	});
 	QObject::connect(&window, &QDialog::rejected, [] { QCoreApplication::exit(3); });
 	QTimer::singleShot(100, &window, [&window, &way] {
+		if (way == "loads") {
+			QProgressDialog reads(QStringLiteral("reading"), QString(), 0, 20);
+			reads.setWindowModality(Qt::ApplicationModal);
+			reads.setMinimumDuration(0);
+			for (int i = 0; i <= 20; ++i) {
+				reads.setValue(i);
+				QThread::msleep(20);
+				QCoreApplication::processEvents();
+			}
+		}
 		if (way != "asks") return window.show();
 		QMessageBox asks(QMessageBox::Question, QStringLiteral("asks"),
 		                 QStringLiteral("may it start"), QMessageBox::Yes);

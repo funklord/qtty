@@ -60,11 +60,14 @@ QWidget *main_window() {
 // Qt's own exec(), where quit() and exit() end the program as they would
 // without this; the window is then run in a loop inside that one. A question
 // asked before there is a window runs a loop of its own and is drawn by qtty,
-// so only the outermost loop looks.
+// so only the outermost loop looks. Nor while the program is in the middle of
+// something and calls processEvents(): run there, the window would never let it
+// go on.
 int run_when_shown(const char *name) {
 	QTimer look;
 	QObject::connect(&look, &QTimer::timeout, &look, [&look] {
-		if (QThread::currentThread()->loopLevel() > 1 || Qtty::is_tui_active())
+		if (QThread::currentThread()->loopLevel() > 1 || Qtty::is_tui_active()
+		    || !Qtty::loop_is_waiting())
 			return;
 		QWidget *const win = main_window();
 		if (!win) return;

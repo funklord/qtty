@@ -1813,6 +1813,28 @@ int suite_loops() {
 		limit.stop();
 		CHECK(given == 2, "and one merely shown takes no terminal");
 		open.close();
+		// Nor one that a program at work shows, inside its own exec() now.
+		bool went_on = false;
+		QTimer::singleShot(0, qApp, [&] {
+			limit.start(2000);
+			QDialog reading;
+			reading.setModal(true);
+			reading.setGeometry(open.geometry());
+			reading.show();
+			QElapsedTimer t;
+			for (t.start(); t.elapsed() < 100;) {
+				QCoreApplication::processEvents();
+				QThread::msleep(1);
+			}
+			went_on = reading.isVisible();
+			reading.hide();
+			limit.stop();
+			QCoreApplication::quit();
+		});
+		QCoreApplication::exec();
+		CHECK(given == 2 && went_on,
+		      "nor one a program shows while it works, calling processEvents():"
+		      " it goes on");
 		early_backend = usual;
 	}
 

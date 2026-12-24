@@ -11796,8 +11796,8 @@ check = "a dialog run before Qtty::exec() is drawn"
 [[sabotage]]
 name = "a dialog that nothing waits for takes a terminal"
 file = "src/runtime/application.cpp"
-find = "\t\t    || QThread::currentThread()->loopLevel() < 1) {"
-into = "\t\t    || QThread::currentThread()->loopLevel() < 0) {"
+find = "\t\tif (!loop_is_waiting()) {\n"
+into = "\t\tif (false) {\n"
 count = 1
 check = "and one merely shown takes no terminal"
 
@@ -14028,3 +14028,11 @@ find = "cells = run.isEmpty() ? s_cells_before : run;"
 into = "cells = run;"
 count = 1
 check = "a program that asks for its screen is given the terminal, before"
+
+[[sabotage]]
+name = "a program's own processEvents() counts as a loop that waits"
+file = "src/runtime/application.cpp"
+find = "\treturn s_loop_waits && QThread::currentThread()->loopLevel() > 0;"
+into = "\treturn QThread::currentThread()->loopLevel() > 0;"
+count = 1
+check = "nor one a program shows while it works, calling processEvents():"

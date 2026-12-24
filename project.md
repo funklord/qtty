@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3164 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3165 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -66218,3 +66218,16 @@ they share). `Qtty::terminal_area()` is the call without the header. It is known
 before a run where the kernel gives the size, since a window is mostly sized in
 its constructor. Rejected: a screen of the terminal's size for all, which is the
 fault that 8.466 mended.
+
+### 8.892 A dialog a program shows while it works is not waited for (2026-12-24)
+
+A dialog open before `exec()` has a window has a terminal of its own until it
+closes, and `qtty-run` runs the first window that is shown. Both asked how many
+loops run, which does not tell a loop from `processEvents()` inside one: KDiff3,
+started with two files, showed how much it had read and stood at none, since what
+reads was called by nobody until the dialog had closed.
+
+`loop_is_waiting()` asks the event dispatcher instead: it says `aboutToBlock()` only
+where it was told to wait, and `awake()` as any other pass begins. Neither the
+dialog nor the window is run from inside such a call; both are looked for again
+after it. The progress itself is not seen before there is a window.

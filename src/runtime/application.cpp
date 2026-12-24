@@ -1,6 +1,7 @@
 // src/runtime/application.cpp -- L6 entry points (section 5.6), wired to the real
 // section 5 architecture: AnsiBackend -> InputRouter -> Compositor -> FrameScheduler.
 #include "qtty/application.h"
+#include <QAbstractEventDispatcher>
 #include <QLoggingCategory>
 #include "qtty/audio.h"
 #include "qtty/notify.h"
@@ -1792,6 +1793,22 @@ static std::unique_ptr<ITerminalBackend> own_terminal() {
 
 std::function<std::unique_ptr<ITerminalBackend>()> early_backend = own_terminal;
 
+// A dispatcher says awake() as it begins and as it goes on, and aboutToBlock()
+// only where it was told to wait, which processEvents() does not do.
+static bool s_loop_waits = false;
+bool loop_is_waiting() {
+	return s_loop_waits && QThread::currentThread()->loopLevel() > 0;
+}
+
+static void watch_loops() {
+	auto *const loop = QAbstractEventDispatcher::instance();
+	if (!loop) return;
+	QObject::connect(loop, &QAbstractEventDispatcher::aboutToBlock, qApp,
+	                 [] { s_loop_waits = true; });
+	QObject::connect(loop, &QAbstractEventDispatcher::awake, qApp,
+	                 [] { s_loop_waits = false; });
+}
+
 namespace {
 class EarlyDialogs : public QObject {
 public:
@@ -1809,15 +1826,22 @@ public:
 		return false;
 	}
 private:
-	static void run(const QPointer<QWidget> &dialog) {
+	void run(const QPointer<QWidget> &dialog) {
 		// Only where a loop is waiting for it. One shown with open() is
-		// waiting for exec(), which will find it.
-		if (!dialog || !dialog->isVisible() || is_tui_active()
-		    || QThread::currentThread()->loopLevel() < 1) {
-			qCDebug(lc_application, "a dialog opened before exec() is not drawn"
-			        " yet: visible %d, a terminal already driven %d, loops"
-			        " running %d", dialog && dialog->isVisible(),
-			        is_tui_active(), QThread::currentThread()->loopLevel());
+		// waiting for exec(), which will find it. And one shown by a program at
+		// work is taken away by that program: KDiff3 shows how much it has read
+		// of the files it was started with, and stood at none, being called by
+		// nobody until the dialog had closed.
+		if (!dialog || !dialog->isVisible() || is_tui_active()) return;
+		if (!loop_is_waiting()) {
+			if (dialog != told_) {
+				qCDebug(lc_application, "a %s is open and no loop waits for it,"
+				        " %d running: it is not drawn yet",
+				        dialog->metaObject()->className(),
+				        QThread::currentThread()->loopLevel());
+				told_ = dialog;
+			}
+			QTimer::singleShot(20, this, [this, dialog] { run(dialog); });
 			return;
 		}
 		const std::unique_ptr<ITerminalBackend> backend = early_backend();
@@ -1871,6 +1895,7 @@ private:
 			return dialog && dialog->isVisible() ? loop.exec() : 0;
 		});
 	}
+	QPointer<QWidget> told_;               // of which the log has said that once
 };
 } // namespace
 
@@ -1885,6 +1910,7 @@ void fill_empty_clipboard() {
 
 void install_early_dialogs(QApplication &app) {
 	app.installEventFilter(new EarlyDialogs(&app));
+	watch_loops();
 }
 
 int exec(QApplication &app, QWidget &win) {

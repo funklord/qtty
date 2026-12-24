@@ -104,6 +104,14 @@ int exec(QApplication &app, QWidget &win, ITerminalBackend &backend);
 // convenience form of the above, on the built-in AnsiBackend.
 int exec(QApplication &app, QWidget &win);
 
+// Whether the event being handled was delivered by a loop that waits for the
+// next one, exec()'s or a dialog's, and not by a program calling
+// processEvents() in the middle of something. In the second case the program
+// goes on only when the handler returns: a run started there, for a window that
+// is shown meanwhile, never ends. For whoever starts one unasked, as qtty-run
+// does; false before setup().
+bool loop_is_waiting();
+
 // Hand the terminal back for the duration of `body`, and take it again
 // afterwards -- running an editor, a pager, or anything else that wants the
 // screen. Returns false when there was no terminal to hand over, in which
