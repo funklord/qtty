@@ -13176,6 +13176,22 @@ check = "until something else on the screen needs less room"
 
 # --- 2026-12-24, eight ways the router's input differed from a desktop's.
 [[sabotage]]
+name = "a context menu by key opens in the middle"
+file = "src/runtime/input_router.cpp"
+find = "seen ? caret.center() : target->rect().center();"
+into = "target->rect().center();"
+count = 1
+check = "a context menu asked for by key is about the list's current row"
+
+[[sabotage]]
+name = "a context menu by key opens at a row out of sight"
+file = "src/runtime/input_router.cpp"
+find = "const bool seen = !caret.isNull()\n\t\t               && target->rect().contains(caret.center());"
+into = "const bool seen = true;"
+count = 1
+check = "and opens in the middle where that row is scrolled out of sight"
+
+[[sabotage]]
 name = "a button's own key is not looked for"
 file = "src/runtime/input_router.cpp"
 find = "\t\tout.append({key, b, claim_label(b, key)});"
@@ -13246,3 +13262,19 @@ find = "\treturn w->isVisible() && w->isEnabled();\n}\n\n// WHERE"
 into = "\treturn w->isEnabled();\n}\n\n// WHERE"
 count = 1
 check = "a tool button's menu answers its keys while the button is there"
+
+[[sabotage]]
+name = "Tab goes past a completer's list"
+file = "src/runtime/input_router.cpp"
+find = "\t\tQWidget *const list = deferring_layer();"
+into = "\t\tQWidget *const list = nullptr;"
+count = 1
+check = "Tab closes a completer's list, keeps what was chosen in it and goes one field on"
+
+[[sabotage]]
+name = "Tab moves on where the completer had it"
+file = "src/runtime/input_router.cpp"
+find = "\t\tif (!list && (!target"
+into = "\t\tif ((!target"
+count = 1
+check = "and completes in an editor that leaves the key to the completer, which keeps the focus"

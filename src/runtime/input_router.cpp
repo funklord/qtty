@@ -2823,7 +2823,10 @@ static void follow_active_window(QWidget *target) {
 
 void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	Qt::KeyboardModifiers mods;
-	const int key = desktop_key(k, &mods);
+	int key = desktop_key(k, &mods);
+	// As Qt names it to a widget: see the Tab in on_key(). Not in
+	// desktop_key(), since a shortcut is written "Ctrl+Shift+Tab".
+	if (key == Qt::Key_Tab && k.shift) key = Qt::Key_Backtab;
 	// NO TEXT when Alt is held, which is what a desktop delivers and what
 	// this did not. A terminal sends Alt+Z as ESC then 'z', so the decoder
 	// sets alt with the letter still in `text` -- and a QLineEdit reads
@@ -2954,13 +2957,23 @@ void InputRouter::deliver_key(QWidget *target, const KeyEvent &k) {
 	// the Menu key for itself keeps it: the same order the Tab and arrow
 	// paths use, and the guard 8.70 exists to defend.
 	//
-	// The centre of the widget, because a keyboard press has no position
-	// and the menu has to appear somewhere the focused control is. Qt's
-	// own platform code makes the same choice.
+	// AT THE CARET, which for a list is its current row: a keyboard press
+	// has no position, and QWidgetWindow asks the focus widget where its
+	// cursor is. It was the widget's centre, so that a program's menu, which
+	// looks up the item under the event, was about a row the user was not
+	// on. The centre is for a widget with no such place, or with one that
+	// is scrolled out of sight.
 	if (!press.isAccepted() && target
 	    && (k.qt_key == Qt::Key_Menu
 	        || (k.qt_key == Qt::Key_F10 && k.shift))) {
-		const QPoint local = target->rect().center();
+		const QRect caret =
+		    target->inputMethodQuery(Qt::ImCursorRectangle).toRect();
+		const bool seen = !caret.isNull()
+		               && target->rect().contains(caret.center());
+		const QPoint local = seen ? caret.center() : target->rect().center();
+		qCDebug(lc_input, "a context menu asked for by key, at %d,%d of a %s: %s",
+		        local.x(), local.y(), target->metaObject()->className(),
+		        seen ? "its cursor" : "its centre, no cursor being in sight");
 		const QPoint global = target->mapToGlobal(local);
 		// And the recorded pointer goes with it, because this event's global
 		// position is one qtty INVENTED -- there was no pointer involved --
@@ -3513,8 +3526,19 @@ void InputRouter::on_key(const KeyEvent &k) {
 		QWidget *scope = input_scope();
 		QWidget *before = scope->focusWidget();
 		const Qt::KeyboardModifiers mods = qt_modifiers(k.ctrl, k.alt, k.shift);
-		QKeyEvent press(QEvent::KeyPress, k.qt_key, mods, k.text);
-		QWidget *target = key_target();
+		// Shift and Tab is a key of its own to Qt, Key_Backtab, and a widget
+		// that looks for that one -- an item view's editor, which goes to the
+		// cell before -- took this for a Tab.
+		QKeyEvent press(QEvent::KeyPress, k.shift ? Qt::Key_Backtab : Qt::Key_Tab,
+		                mods, k.text);
+		// A COMPLETER'S LIST HAS IT FIRST, as a popup on a desktop has: the
+		// completer hands it to the field, closes the list and, where the
+		// field did not want it, completes. Given to the field alone, the
+		// focus went on and the list stayed.
+		QWidget *const list = deferring_layer();
+		QWidget *target = list ? list : key_target();
+		if (list)
+			qCDebug(lc_input, "Tab goes to the open list of a completer first");
 		if (target) QApplication::sendEvent(target, &press);
 		// A QKeyEvent starts ACCEPTED, so with no target to offer it to the
 		// event would read as handled and the chain would never move. The
@@ -3523,7 +3547,10 @@ void InputRouter::on_key(const KeyEvent &k) {
 		// checks that had been passing -- Qt's own QWidget::event() reaches
 		// its Tab branch by a path the flag's starting value takes part in,
 		// and the measurement is the authority over the reasoning.
-		if ((!target || !press.isAccepted()) && scope->focusWidget() == before) {
+		// Nor after a list: what the field did with it is the whole of it, and
+		// one that left it to the completer keeps the focus.
+		if (!list && (!target || !press.isAccepted())
+		    && scope->focusWidget() == before) {
 			// Focus chain works without an active window (F4); drive it
 			// directly.
 			// The same defined route as the arrow conventions use, and

@@ -18052,6 +18052,43 @@ int suite_router() {
 		qApp->setProperty("qtty.key_releases_active", QVariant());
 	}
 
+	// ---- where a context menu asked for by key opens ---------------------
+	//
+	// At the current row of a list, as Qt has it, whose program looks up the
+	// item under the event; in the middle where that row is out of sight.
+	{
+		QListWidget list;
+		list.setAttribute(Qt::WA_DontShowOnScreen);
+		list.setContextMenuPolicy(Qt::CustomContextMenu);
+		for (int i = 0; i < 40; ++i) list.addItem(QString::number(i));
+		QStringList hit;
+		QPoint at;
+		QObject::connect(&list, &QWidget::customContextMenuRequested,
+		                 &list, [&](const QPoint &p) {
+			at = p;
+			const auto *const item = list.itemAt(p);
+			hit << (item ? item->text() : QStringLiteral("none"));
+		});
+		list.resize(GridMetrics::cells(20, 12));
+		list.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&list);
+		list.setFocus();
+		list.setCurrentRow(1);
+		r.on_key({Qt::Key_F10, QString(), false, false, true});
+		r.on_key({Qt::Key_Menu, QString(), false, false, false});
+		list.verticalScrollBar()->setValue(list.verticalScrollBar()->maximum());
+		r.on_key({Qt::Key_Menu, QString(), false, false, false});
+		printf("info: a context menu by key was about %s, and with that row out"
+		       " of sight at %d,%d\n", qPrintable(hit.join(QLatin1Char(' '))),
+		       at.x(), at.y());
+		CHECK(hit.size() == 3 && hit.at(0) == QLatin1String("1")
+		      && hit.at(1) == hit.at(0),
+		      "a context menu asked for by key is about the list's current row");
+		CHECK(hit.size() == 3 && at == list.rect().center(),
+		      "and opens in the middle where that row is scrolled out of sight");
+	}
+
 	// ---- keys that belong to neither an action nor a plain QShortcut -----
 	{
 		QWidget win;
@@ -18186,6 +18223,69 @@ int suite_router() {
 		bar->hide();
 		CHECK(shown == QLatin1String("B") && pressed({Qt::Key_B}).isEmpty(),
 		      "a tool button's menu answers its keys while the button is there");
+	}
+
+	// ---- Tab, with a completer's list open -------------------------------
+	{
+		// Qt's own custom completer example, which leaves the key to it.
+		struct Leaves : QPlainTextEdit {
+			QCompleter *completer = nullptr;
+			void keyPressEvent(QKeyEvent *e) override {
+				if (completer && completer->popup()->isVisible()) e->ignore();
+				else QPlainTextEdit::keyPressEvent(e);
+			}
+		};
+		QWidget win;
+		win.setAttribute(Qt::WA_DontShowOnScreen);
+		auto *v = new QVBoxLayout(&win);
+		auto *field = new QLineEdit;
+		auto *next = new QLineEdit;
+		auto *last = new QLineEdit;
+		auto *own = new Leaves;
+		const QStringList words{QStringLiteral("alpha"), QStringLiteral("alpine")};
+		auto *completer = new QCompleter(words, field);
+		field->setCompleter(completer);
+		own->completer = new QCompleter(words, own);
+		own->completer->setWidget(own);
+		QString chosen;
+		QObject::connect(own->completer,
+		                 QOverload<const QString &>::of(&QCompleter::activated),
+		                 own, [&](const QString &word) { chosen = word; });
+		for (QWidget *w : {static_cast<QWidget *>(field), static_cast<QWidget *>(next),
+		                   static_cast<QWidget *>(last), static_cast<QWidget *>(own)})
+			v->addWidget(w);
+		win.resize(GridMetrics::cells(30, 14));
+		win.show();
+		QCoreApplication::processEvents();
+		InputRouter r(&win);
+		field->setFocus();
+		set_focus_widget(field);
+		r.on_key({0, QStringLiteral("a"), false, false, false});
+		const bool open = completer->popup()->isVisible();
+		r.on_key({Qt::Key_Down, QString(), false, false, false});
+		r.on_key({Qt::Key_Tab, QString(), false, false, false});
+		CHECK(open && !completer->popup()->isVisible()
+		      && win.focusWidget() == next
+		      && field->text() == QLatin1String("alpha"),
+		      "Tab closes a completer's list, keeps what was chosen in it and"
+		      " goes one field on");
+		own->setFocus();
+		set_focus_widget(own);
+		own->completer->setCompletionPrefix(QStringLiteral("al"));
+		own->completer->complete();
+		QCoreApplication::processEvents();
+		const bool up = own->completer->popup()->isVisible();
+		r.on_key({Qt::Key_Down, QString(), false, false, false});
+		r.on_key({Qt::Key_Tab, QString(), false, false, false});
+		CHECK(up && chosen == QLatin1String("alpha")
+		      && !own->completer->popup()->isVisible()
+		      && win.focusWidget() == own,
+		      "and completes in an editor that leaves the key to the completer,"
+		      " which keeps the focus");
+		own->completer->popup()->hide();
+		completer->popup()->hide();
+		// Where Qt puts the lists, which is not on the grid.
+		GridGuard::reset();
 	}
 
 	return fails;
