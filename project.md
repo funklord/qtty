@@ -66062,3 +66062,23 @@ was wrong in them was general.
 Left: a control with a border and padding in a sheet is two rows, the words on
 the lower one. The padding is what the program asked for, and one row has no
 place for the border.
+
+### 8.885 A layout's margins and spacing are whole cells (2026-12-24)
+
+Scribus's New Document had no Size, no Default Unit and no Number of Pages, and
+blank rows where they belong. The widgets were there, with a height of nothing.
+The form has six pixels between its rows and nine around them, as designer
+writes into every form, so the dialog asked for 426 pixels; each edge was then
+rounded to the nearest cell by itself, one group came out eleven pixels short,
+the layout squeezed its rows, and those under half a row were rounded away.
+
+`cells_of_layout()` rounds the margins and the spacing themselves, for a box, a
+grid and a form layout and what is nested in them, when the widget is polished
+and whenever its layout is asked for again. Every sum is then of whole cells
+and nothing is squeezed. Less than a row is none, as the style's own vertical
+ones are; columns are rounded. Values the style gave are whole already, so only
+a program's own are changed, and a program reading them back reads the rounded
+ones. That is the cost, and it is the same as `raise_frame_line()`'s.
+
+Rejected: rounding up what would be rounded to nothing. The row it takes is
+another widget's.

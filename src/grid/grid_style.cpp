@@ -29,6 +29,7 @@
 #include <QFileDialog>
 #include <QFontDatabase>
 #include <QLayout>
+#include <QFormLayout>
 #include <dlfcn.h>
 #include <typeinfo>
 #include <QStyleFactory>
@@ -5934,6 +5935,53 @@ static void snap_sections(QWidget *w) {
 	h->setDefaultSectionSize(((size + unit - 1) / unit) * unit);
 }
 
+// A LAYOUT'S MARGINS AND SPACING IN WHOLE CELLS, where a program has set its
+// own. The style's are; six pixels between rows and nine around them, which is
+// what designer writes into every form, are not, and each edge is then rounded
+// by itself: the layout is given a row less than it asked for, squeezes its
+// widgets, and those under half a row are rounded to nothing. Scribus's New
+// Document had no Size, no Default Unit and no Number of Pages.
+//
+// Less than a row is none, as the style's own vertical ones are: a row is a
+// good deal more than six pixels. A column is not, and is rounded.
+static void cells_of_layout(QLayout *l) {
+	const int cw = GridMetrics::cw(), ch = GridMetrics::ch();
+	const auto across = [cw](int px) { return px < 0 ? px : qRound(double(px) / cw) * cw; };
+	const auto down = [ch](int px) {
+		return px < 0 ? px : px < ch ? 0 : qRound(double(px) / ch) * ch;
+	};
+	auto *const box = qobject_cast<QBoxLayout *>(l);
+	auto *const grid = qobject_cast<QGridLayout *>(l);
+	auto *const form = qobject_cast<QFormLayout *>(l);
+	if (!box && !grid && !form) return;
+	const QMargins had = l->contentsMargins();
+	const QMargins want(across(had.left()), down(had.top()),
+	                    across(had.right()), down(had.bottom()));
+	if (had != want) {
+		qCDebug(lc_grid, "a layout's margins %d,%d,%d,%d px are %d,%d,%d,%d on"
+		        " whole cells", had.left(), had.top(), had.right(), had.bottom(),
+		        want.left(), want.top(), want.right(), want.bottom());
+		l->setContentsMargins(want);
+	}
+	if (box) {
+		const bool flat = box->direction() == QBoxLayout::LeftToRight
+		               || box->direction() == QBoxLayout::RightToLeft;
+		const int gap = flat ? across(box->spacing()) : down(box->spacing());
+		if (box->spacing() != gap) box->setSpacing(gap);
+	} else {
+		const int h = grid ? grid->horizontalSpacing() : form->horizontalSpacing();
+		const int v = grid ? grid->verticalSpacing() : form->verticalSpacing();
+		if (h != across(h))
+			grid ? grid->setHorizontalSpacing(across(h))
+			     : form->setHorizontalSpacing(across(h));
+		if (v != down(v))
+			grid ? grid->setVerticalSpacing(down(v))
+			     : form->setVerticalSpacing(down(v));
+	}
+	for (int i = 0; i < l->count(); ++i)
+		if (QLayout *inner = l->itemAt(i)->layout()) cells_of_layout(inner);
+}
+
 static void apply_cells(QWidget *w) {
 	const QVariant v = w->property("qtty.cells");
 	if (!v.isValid()) return;
@@ -6043,7 +6091,14 @@ bool GridSnap::eventFilter(QObject *obj, QEvent *event) {
 		if (QWidget *pw = qobject_cast<QWidget *>(obj)) {
 			apply_cells(pw);
 			raise_frame_line(pw);
+			if (pw->layout()) cells_of_layout(pw->layout());
 		}
+		return false;
+	}
+	// A layout given to a window already polished, or changed in it.
+	if (event->type() == QEvent::LayoutRequest) {
+		const auto *pw = qobject_cast<QWidget *>(obj);
+		if (pw && pw->layout()) cells_of_layout(pw->layout());
 		return false;
 	}
 	// SECTIONS ARE SNAPPED ON SHOW, NOT ON POLISH, and the difference is

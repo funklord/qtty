@@ -13468,6 +13468,22 @@ count = 1
 check = "a button named by a tool tip in HTML has its words and no tags"
 
 [[sabotage]]
+name = "a layout keeps its spacing in pixels"
+file = "src/grid/grid_style.cpp"
+find = "\t\t\tif (pw->layout()) cells_of_layout(pw->layout());\n\t\t}\n\t\treturn false;\n\t}\n"
+into = "\t\t}\n\t\treturn false;\n\t}\n"
+count = 1
+check = "a form with spacing in pixels has a row for each of its rows"
+
+[[sabotage]]
+name = "spacing set later stays in pixels"
+file = "src/grid/grid_style.cpp"
+find = "\t\tif (pw && pw->layout()) cells_of_layout(pw->layout());"
+into = "\t\t(void)pw;"
+count = 1
+check = "and one whose spacing is set while it is shown"
+
+[[sabotage]]
 name = "an ink is chosen for the ground's pixels alone"
 file = "src/cell_geometry.h"
 find = "\tif (index < 0) return text;"

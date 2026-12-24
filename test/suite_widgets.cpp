@@ -579,6 +579,30 @@ int suite_widgets() {
 		CHECK(render(icon_only) == QStringLiteral("[Close it]"),
 		      "a button named by a tool tip in HTML has its words and no tags");
 
+		// The rows of a form from designer, six pixels apart in nine.
+		QWidget form_host;
+		auto *const form = new QGridLayout(&form_host);
+		form->setSpacing(6);
+		form->setContentsMargins(9, 9, 9, 9);
+		QVector<QWidget *> fields;
+		for (int i = 0; i < 6; ++i) {
+			auto *const field = new QSpinBox;
+			fields << field;
+			form->addWidget(new QLabel(QStringLiteral("Row")), i, 0);
+			form->addWidget(field, i, 1);
+		}
+		show(form_host, 30, 6);
+		bool rows_kept = form_host.minimumSizeHint().height() == 6 * ch;
+		for (int i = 0; i < fields.size(); ++i)
+			rows_kept = rows_kept && fields.at(i)->geometry().top() == i * ch
+			    && fields.at(i)->height() == ch;
+		GridGuard::reset();
+		CHECK(rows_kept, "a form with spacing in pixels has a row for each of its rows");
+		form->setVerticalSpacing(5);
+		QCoreApplication::processEvents();
+		CHECK(form->verticalSpacing() == 0 && form->horizontalSpacing() == cw,
+		      "and one whose spacing is set while it is shown");
+
 		// A theme that names its surfaces, where the terminal has sixteen colours.
 		const CellTheme had_theme = theme();
 		set_theme(CellTheme::from_palette(QApplication::palette()));
