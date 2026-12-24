@@ -19,8 +19,11 @@ Capabilities::GraphicsMode detect_graphics_mode();
 // ---- encoders --------------------------------------------------------------
 // Each returns complete escape-sequence bytes ready to write to the tty.
 
-// DEC SIXEL. P2=1 (untouched pixels transparent); palette quantised through
-// the xterm-256 cube; pixels with alpha < 128 are omitted (transparent).
+// DEC SIXEL. P2=1 (untouched pixels transparent); the image's own colours
+// where they fit the 256 registers, near shades sent as one where that halves
+// them, and a palette made for the image where they do not; pixels with
+// alpha < 128 are omitted (transparent). One that reaches the terminal's last
+// row scrolls the screen, so a caller ends it above that.
 QByteArray encode_sixel(const QImage &img);
 
 // kitty graphics protocol: transmit-and-display an RGBA image with id `id`

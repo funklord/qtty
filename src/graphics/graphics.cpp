@@ -1,11 +1,12 @@
 // src/graphics/graphics.cpp -- encoders, negotiation, rasterizer, halfblocks.
 #include "qtty/graphics.h"
 #include "kitty_diacritics.h"
+#include <algorithm>
 #include <cstring>
+#include <utility>                               // std::as_const
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QHash>
-#include <QSet>
 #include <QUrl>
 #include <QPixmap>
 #include <QTextFragment>
@@ -68,133 +69,271 @@ Capabilities::GraphicsMode detect_graphics_mode() {
 // Sixel states a colour as three PERCENTAGES, so two source pixels that
 // round to the same triple are one colour on the wire whatever they were in
 // the source. Collapsing to that scale first costs nothing -- it discards
-// exactly the precision the format cannot carry -- and on antialiased text
-// it takes 206 distinct colours to 82, and 128444 bytes to 95862.
+// exactly the precision the format cannot carry. ROUNDED, so that a mean a
+// hair under white is white: truncated it came out a step darker than the
+// cells beside the picture.
+static int percent(int v) { return (v * 100 + 127) / 255; }
+
 static QRgb on_the_wire(QRgb v) {
-	return qRgb(qRed(v) * 100 / 255, qGreen(v) * 100 / 255,
-	            qBlue(v) * 100 / 255);
+	return qRgb(percent(qRed(v)), percent(qGreen(v)), percent(qBlue(v)));
 }
+
+namespace {
+
+// A colour of the picture, or a few next to each other, and how many pixels
+// have it.
+struct Tone {
+	int c[3];
+	qint64 n;
+};
+
+Tone tone(QRgb v) { return {{qRed(v), qGreen(v), qBlue(v)}, 0}; }
+
+// Some of the tones, `from` up to `to` in the order they are kept in.
+struct Box {
+	int from, to;
+	int axis = 0;                 // the channel they differ most in
+	double error = 0;             // squared, all pixels; 0 is not to be cut
+};
+
+// The registers a picture is sent in, by median cut: all its colours in one
+// box, and the box with the most error cut in two until there are `most`, or
+// until no box is wider than `width` in any channel. The cut is where it
+// leaves the least error. Nothing here depends on a hash's order, so a picture
+// always gives the same bytes. Returns the register of each tone.
+class Registers {
+public:
+	Registers(const QVector<Tone> &tones, int most, int width)
+	    : tones_(tones), width_(width), order_(tones.size()) {
+		for (int i = 0; i < order_.size(); ++i) order_[i] = i;
+		boxes_.reserve(most);
+		boxes_.append(measured(0, order_.size()));
+		while (boxes_.size() < most) {
+			int worst = 0;
+			for (int i = 1; i < boxes_.size(); ++i)
+				if (boxes_[i].error > boxes_[worst].error) worst = i;
+			if (boxes_[worst].error <= 0) break;
+			const Box b = boxes_[worst];
+			const int at = cut(b);
+			boxes_[worst] = measured(b.from, at);
+			boxes_.append(measured(at, b.to));
+		}
+	}
+
+	int count() const { return boxes_.size(); }
+
+	QVector<int> of_tones() const {
+		QVector<int> of(tones_.size());
+		for (int r = 0; r < boxes_.size(); ++r)
+			for (int i = boxes_[r].from; i < boxes_[r].to; ++i)
+				of[order_[i]] = r;
+		return of;
+	}
+
+private:
+	Box measured(int from, int to) const {
+		int low[3] = {255, 255, 255}, high[3] = {0, 0, 0};
+		double n = 0, sum[3] = {}, square[3] = {};
+		for (int i = from; i < to; ++i) {
+			const Tone &t = tones_[order_[i]];
+			n += double(t.n);
+			for (int k = 0; k < 3; ++k) {
+				low[k] = qMin(low[k], t.c[k]);
+				high[k] = qMax(high[k], t.c[k]);
+				sum[k] += double(t.n) * t.c[k];
+				square[k] += double(t.n) * t.c[k] * t.c[k];
+			}
+		}
+		Box b{from, to};
+		double most = -1;
+		bool wide = false;
+		for (int k = 0; k < 3; ++k) {
+			wide = wide || high[k] - low[k] > width_;
+			if (high[k] == low[k]) continue;
+			const double e = square[k] - sum[k] * sum[k] / n;
+			b.error += e;
+			if (e > most) { most = e; b.axis = k; }
+		}
+		if (!wide) b.error = 0;
+		return b;
+	}
+
+	// Puts the box's tones either side of its best cut, and says where the
+	// second half begins.
+	int cut(const Box &b) {
+		double n[256] = {}, sum[256] = {}, all_n = 0, all = 0;
+		int low = 255, high = 0;
+		for (int i = b.from; i < b.to; ++i) {
+			const Tone &t = tones_[order_[i]];
+			const int v = t.c[b.axis];
+			n[v] += double(t.n);
+			sum[v] += double(t.n) * v;
+			low = qMin(low, v);
+			high = qMax(high, v);
+		}
+		for (int v = low; v <= high; ++v) { all_n += n[v]; all += sum[v]; }
+		double left_n = 0, left = 0, best = -1;
+		int last = low;                        // the highest of the first half
+		for (int v = low; v < high; ++v) {
+			left_n += n[v];
+			left += sum[v];
+			const double right_n = all_n - left_n, right = all - left;
+			const double gain = left * left / left_n + right * right / right_n;
+			if (gain > best) { best = gain; last = v; }
+		}
+		int *const o = order_.data();
+		return int(std::stable_partition(o + b.from, o + b.to, [&](int i) {
+			return tones_[i].c[b.axis] <= last;
+		}) - o);
+	}
+
+	const QVector<Tone> &tones_;
+	const int width_;
+	QVector<int> order_;
+	QVector<Box> boxes_;
+};
+
+} // namespace
+
+// How far apart in a channel two colours sent as one may be, of 255. A
+// terminal's own step is 2.55, so what is lost is about what the format
+// loses anyway; at twice this a sky was in bands.
+static const int kMergeWidth = 6;
 
 QByteArray encode_sixel(const QImage &src) {
 	const QImage img = src.convertToFormat(QImage::Format_ARGB32);
 	const int w = img.width(), h = img.height();
+	const auto row_of = [&img](int y) {
+		return reinterpret_cast<const QRgb *>(img.constScanLine(y));
+	};
 
 	// Pass one: the image's own colours, on the wire's own scale, bounded by
-	// the 256 registers sixel has. `seed` keeps one source colour per
-	// register, which is what the cube question below is asked about.
+	// the 256 registers sixel has.
 	QVector<int> idx(w * h, -1);                  // -1 = transparent
-	QVector<QRgb> reg, seed;                      // reg holds PERCENT triples
+	QVector<QRgb> reg;                            // PERCENT triples
+	QVector<Tone> tones;
 	QHash<QRgb, int> index;
 	bool fits = true;
+	QRgb last = 0;                                // a run is one lookup
+	int last_reg = -1;
 	for (int y = 0; y < h && fits; ++y) {
-		const QRgb *line = reinterpret_cast<const QRgb *>(img.constScanLine(y));
+		const QRgb *line = row_of(y);
 		for (int x = 0; x < w; ++x) {
 			if (qAlpha(line[x]) < 128) continue;
-			const QRgb wire = on_the_wire(line[x]);
-			const auto it = index.constFind(wire);
-			if (it != index.constEnd()) { idx[y * w + x] = *it; continue; }
-			if (reg.size() == 256) { fits = false; break; }
-			index.insert(wire, reg.size());
-			reg.append(wire);
-			seed.append(line[x] | 0xFF000000u);
-			idx[y * w + x] = reg.size() - 1;
+			const QRgb colour = line[x] | 0xFF000000u;
+			if (last_reg < 0 || colour != last) {
+				const QRgb wire = on_the_wire(colour);
+				const auto it = index.constFind(wire);
+				if (it != index.constEnd()) {
+					last_reg = *it;
+				} else {
+					if (reg.size() == 256) { fits = false; break; }
+					last_reg = reg.size();
+					index.insert(wire, last_reg);
+					reg.append(wire);
+					tones.append(tone(colour));
+				}
+				last = colour;
+			}
+			++tones[last_reg].n;
+			idx[y * w + x] = last_reg;
 		}
 	}
 
-	// A sixel colour register carries arbitrary RGB, so the image's own
-	// colours CAN be sent: the 256-colour cube is a constraint the TEXT path
-	// has and this one does not. Whether they SHOULD be is a second
-	// question, and what answers it is what the cube is doing to them. Where
-	// it merges many colours into few it is compressing a dense cluster and
-	// the error it introduces is correspondingly small; where it merges none
-	// it is introducing error and saving nothing. Measured:
+	// THE IMAGE'S OWN COLOURS WHERE THEY FIT, unless shades nobody can tell
+	// apart fill the registers. Antialiased text is that: some eighty greys,
+	// each switch between two of them a register selected and a run ended, and
+	// the frame half as large again for it. So near colours are sent as one
+	// where that at least halves the registers. A gradient whose steps are
+	// further apart than that keeps every one, and one with more colours than
+	// registers has them shared out by what each picture needs.
 	//
-	//     antialiased text      82 colours -> 26 cubed   exact costs +39%
-	//     flat widget colours    3 colours ->  3 cubed   exact costs  +0%
-	//
-	// and flat colours are what the cube gets worst -- QPalette::Highlight,
-	// which every selection in every widget is drawn in, by 48 per channel,
-	// against 3 for the percent scale. So the cube is taken where it halves
-	// the register count and the image's own colours where it does not,
-	// which regresses neither.
-	bool exact = fits;
+	// The xterm cube did both before, a palette sixel has no need of: a sky of
+	// 43 colours came out in three bands up to 40 off, and a photograph in
+	// patches of grey, olive and orange.
+	const auto merge = [&](const QVector<int> &of, int count) {
+		// Each register the mean of its pixels, from the pixels themselves:
+		// a tone may stand for several colours.
+		struct Sum { qint64 r = 0, g = 0, b = 0, n = 0; };
+		QVector<Sum> sums(count);
+		for (int y = 0; y < h; ++y) {
+			const QRgb *line = row_of(y);
+			for (int x = 0; x < w; ++x) {
+				int &v = idx[y * w + x];
+				if (v < 0) continue;
+				v = of[v];
+				Sum &s = sums[v];
+				s.r += qRed(line[x]);
+				s.g += qGreen(line[x]);
+				s.b += qBlue(line[x]);
+				++s.n;
+			}
+		}
+		reg.clear();
+		for (const Sum &s : sums)
+			reg.append(on_the_wire(qRgb(int((s.r + s.n / 2) / s.n),
+			                            int((s.g + s.n / 2) / s.n),
+			                            int((s.b + s.n / 2) / s.n))));
+	};
 	if (fits) {
-		QSet<int> collapsed;
-		for (const QRgb v : seed) collapsed.insert(Color::rgb(v).to_xterm256());
-		exact = collapsed.size() * 2 > reg.size();
-	}
-
-	if (!exact) {
-		// to_xterm256() returns -1 only for a Default colour, and the colour
-		// here is constructed with Color::rgb(), so it always takes the Lab
-		// match and always lands in 16..255. The clamp that stood here could
-		// not fire, and had it ever fired it would have written white into
-		// the pixel rather than reporting -- a silent wrong answer in the
-		// one path nothing else reads.
-		QVector<int> dense(256, -1);
-		QVector<QRgb> cube;
-		if (fits) {
-			// The palette is already collected, so the cube is reached by
-			// remapping it -- 256 Lab matches at most, rather than one per
-			// pixel. It is the same answer: every pixel of a register shares
-			// that register's colour.
-			QVector<int> remap(reg.size());
-			for (int r = 0; r < reg.size(); ++r) {
-				const int c = Color::rgb(seed[r]).to_xterm256();
-				if (dense[c] < 0) {
-					dense[c] = cube.size();
-					cube.append(on_the_wire(xterm256_rgb(c)));
+		const Registers near(tones, 256, kMergeWidth);
+		if (near.count() * 2 <= reg.size()) merge(near.of_tones(), near.count());
+	} else {
+		// Four levels of a channel to a tone: 262144 of them, found by index
+		// rather than by hashing. That is about the step the format has.
+		const auto place = [](QRgb v) {
+			return (qRed(v) >> 2) << 12 | (qGreen(v) >> 2) << 6 | qBlue(v) >> 2;
+		};
+		QVector<int> tone_of(1 << 18, -1);
+		tones.clear();
+		for (int y = 0; y < h; ++y) {
+			const QRgb *line = row_of(y);
+			for (int x = 0; x < w; ++x) {
+				if (qAlpha(line[x]) < 128) { idx[y * w + x] = -1; continue; }
+				int &t = tone_of[place(line[x])];
+				if (t < 0) {
+					t = tones.size();
+					tones.append(tone(line[x] & 0xfffcfcfcu));
 				}
-				remap[r] = dense[c];
-			}
-			for (int &v : idx)
-				if (v >= 0) v = remap[v];
-		} else {
-			for (int y = 0; y < h; ++y) {
-				const QRgb *line =
-				    reinterpret_cast<const QRgb *>(img.constScanLine(y));
-				for (int x = 0; x < w; ++x) {
-					if (qAlpha(line[x]) < 128) { idx[y * w + x] = -1; continue; }
-					const int c = Color::rgb(line[x]).to_xterm256();
-					if (dense[c] < 0) {
-						dense[c] = cube.size();
-						cube.append(on_the_wire(xterm256_rgb(c)));
-					}
-					idx[y * w + x] = dense[c];
-				}
+				++tones[t].n;
+				idx[y * w + x] = t;
 			}
 		}
-		reg = cube;
+		const Registers shared(tones, 256, kMergeWidth);
+		merge(shared.of_tones(), shared.count());
 	}
 
 	QByteArray out = "\033P0;1;0q";               // P2=1: untouched -> transparent
 	out += "\"1;1;" + QByteArray::number(w) + ';' + QByteArray::number(h);
 
-	// Both paths arrive here as one dense table of percent triples, so the
-	// emission does not know or care which was taken. xterm256_rgb() above
-	// is called rather than copied: this file once carried its own 16-colour
-	// table, its own grey ramp and its own cube arithmetic, all identical to
-	// the public function in color.h -- verified index by index, 0 of 256
-	// differing, before the copy was removed. Two copies of one table is the
-	// parallel-copy hazard code-style.md names: correct one and the other
-	// stays wrong, silently, in a path nothing else exercises. The sixel
-	// encoder is exactly such a path, since nothing but a sixel terminal
-	// reads its output.
 	for (int c = 0; c < reg.size(); ++c)
 		out += '#' + QByteArray::number(c) + ";2;"
 		     + QByteArray::number(qRed(reg[c]))   + ';'
 		     + QByteArray::number(qGreen(reg[c])) + ';'
 		     + QByteArray::number(qBlue(reg[c]));
 
+	// A band's sixels, a row of them to a register, made in ONE pass over its
+	// pixels. Looking for each register in turn read the band once for every
+	// colour in the picture, which was most of the time a photograph took.
+	QVector<uchar> bits(reg.size() * w, 0);
+	QVector<int> end(reg.size(), 0);              // past the last column inked
+	QVector<int> present;
+	const int *const at = idx.constData();
+	uchar *const ink = bits.data();
+	int *const ends = end.data();
 	for (int band = 0; band < h; band += 6) {
+		present.clear();
+		for (int y = band; y < qMin(band + 6, h); ++y)
+			for (int x = 0; x < w; ++x) {
+				const int c = at[y * w + x];
+				if (c < 0) continue;
+				if (!ends[c]) present.append(c);
+				ends[c] = qMax(ends[c], x + 1);
+				ink[c * w + x] |= uchar(1 << (y - band));
+			}
+		std::sort(present.begin(), present.end());
 		bool first_color = true;
-		for (int c = 0; c < reg.size(); ++c) {
-			// does this colour appear in the band?
-			bool present = false;
-			for (int y = band; y < qMin(band + 6, h) && !present; ++y)
-				for (int x = 0; x < w; ++x)
-					if (idx[y * w + x] == c) { present = true; break; }
-			if (!present) continue;
+		for (const int c : std::as_const(present)) {
 			if (!first_color) out += '$';          // carriage return within band
 			first_color = false;
 			// APPENDED rather than concatenated. `'#' + QByteArray::number(c)`
@@ -221,15 +360,15 @@ QByteArray encode_sixel(const QImage &src) {
 					for (int i = 0; i < run_len; ++i) out += char(run_char);
 				}
 			};
-			for (int x = 0; x < w; ++x) {
-				int bits = 0;
-				for (int dy = 0; dy < 6 && band + dy < h; ++dy)
-					if (idx[(band + dy) * w + x] == c) bits |= 1 << dy;
-				const int ch = 63 + bits;         // '?' + bits
+			uchar *const row = ink + c * w;
+			for (int x = 0; x < ends[c]; ++x) {
+				const int ch = 63 + row[x];       // '?' + bits
+				row[x] = 0;
 				if (ch == run_char) ++run_len;
 				else { flush(); run_char = ch; run_len = 1; }
 			}
 			flush();
+			ends[c] = 0;
 		}
 		out += '-';                               // next band
 	}

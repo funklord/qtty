@@ -603,13 +603,11 @@ int suite_graphics() {
 	}
 
 	// The other branch. There are 256 registers, so an image with more
-	// colours than that cannot be sent exactly and falls back to the cube --
-	// which is the branch a photograph takes, and the one that would
-	// otherwise go unexercised, the fixtures above all being small. The
-	// bound here is the cube's own worst case rather than the percent
-	// scale's: 96, measured over sRGB sampled every 8. What is being checked
-	// is that the fallback still produces a well-formed stream covering
-	// every pixel, not that it is precise -- it is not, and 96 says so.
+	// colours than that cannot be sent exactly and shares them out -- which is
+	// the branch a photograph takes, and the one that would otherwise go
+	// unexercised, the fixtures above all being small. By what this picture
+	// holds: the xterm cube, which took no notice of it, put the same colours
+	// up to 60 out.
 	{
 		QImage src(32, 32, QImage::Format_ARGB32);
 		int distinct = 0;
@@ -634,12 +632,38 @@ int suite_graphics() {
 					    qMax(qAbs(qGreen(want) - qGreen(got)),
 					         qAbs(qBlue(want)  - qBlue(got)))));
 				}
-		printf("info: %d distinct colours falls back to the cube,"
+		printf("info: %d distinct colours share the registers,"
 		       " worst channel error %d\n", distinct, worst_many);
 		CHECK(distinct > 256 && dec.ok && dec.w == 32 && dec.h == 32
-		      && unpainted == 0 && worst_many <= 96,
-		      "sixel: more colours than registers falls back to the cube,"
-		      " every pixel still painted");
+		      && unpainted == 0 && worst_many <= 24,
+		      "sixel: more colours than registers share them, near to their"
+		      " own and every pixel still painted");
+	}
+
+	// A GRADIENT, which has fewer colours than there are registers and was
+	// sent through the cube all the same, that halving the registers: a sky in
+	// three bands, forty out.
+	{
+		QImage sky(24, 200, QImage::Format_ARGB32);
+		for (int y = 0; y < 200; ++y)
+			for (int x = 0; x < 24; ++x)
+				sky.setPixel(x, y, qRgb(90 + y * 60 / 199, 150 + y * 50 / 199,
+				                        220 + y * 25 / 199));
+		const SixelImage dec = decode_sixel(encode_sixel(sky));
+		int worst = dec.ok ? 0 : 255;
+		QSet<QRgb> shades;
+		if (dec.ok)
+			for (int y = 0; y < 200; ++y) {
+				const QRgb want = sky.pixel(5, y), got = dec.at(5, y);
+				shades.insert(got);
+				worst = qMax(worst, qMax(qAbs(qRed(want) - qRed(got)),
+				        qMax(qAbs(qGreen(want) - qGreen(got)),
+				             qAbs(qBlue(want) - qBlue(got)))));
+			}
+		printf("info: a sky from top to bottom in %d shade(s), worst channel"
+		       " error %d\n", int(shades.size()), worst);
+		CHECK(shades.size() >= 6 && worst <= 8,
+		      "sixel: a gradient of few colours keeps its steps");
 	}
 
 	// The other half of the pair. The check above proves the encoder is
@@ -650,10 +674,9 @@ int suite_graphics() {
 	//
 	// A dense cluster of near-identical greys is what antialiased text is
 	// made of, and it is where sending the colours exactly costs most and
-	// gains least. The encoder is meant to notice: where the cube at least
-	// halves the register count it is compressing rather than merely
-	// erring, and it is taken. So the stream must define far fewer
-	// registers than the image has colours the wire could tell apart.
+	// gains least. The encoder is meant to notice: where sending near shades as
+	// one at least halves the register count it does. So the stream must define
+	// far fewer registers than the image has colours the wire could tell apart.
 	{
 		QImage grey(200, 60, QImage::Format_ARGB32);
 		QSet<QRgb> wire;

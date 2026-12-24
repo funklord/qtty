@@ -8416,8 +8416,8 @@ file = "src/graphics/graphics.cpp"
 # pixel. The deeper copy in the else arm was tried first and sabotaging it
 # changed nothing -- see 8.541, which records that branch as a redundant
 # re-test rather than a gap.
-find = "\t\t\tif (qAlpha(line[x]) < 128) continue;\n\t\t\tconst QRgb wire = on_the_wire(line[x]);"
-into = "\t\t\tconst QRgb wire = on_the_wire(line[x]);"
+find = "\t\t\tif (qAlpha(line[x]) < 128) continue;\n"
+into = ""
 count = 1
 check = "while a half-transparent one leaves exactly its transparent half unpainted, which is what P2=1 means -- untouched is transparent rather than black"
 
@@ -9484,8 +9484,8 @@ check = "payload > 4096 chunks with m=1/m=0"
 [[sabotage]]
 name = "the sixel colour scan misses each band's last row"
 file = "src/graphics/graphics.cpp"
-find = "\t\t\tfor (int y = band; y < qMin(band + 6, h) && !present; ++y)"
-into = "\t\t\tfor (int y = band; y < qMin(band + 5, h) && !present; ++y)"
+find = "\t\tfor (int y = band; y < qMin(band + 6, h); ++y)"
+into = "\t\tfor (int y = band; y < qMin(band + 5, h); ++y)"
 count = 1
 check = "sixel round-trip: band-boundary stripes stay on rows 5 and 6"
 
@@ -13851,3 +13851,27 @@ find = "QByteArray(answered ? \"\" : \"q=2,\")"
 into = "QByteArray(\"q=2,\")"
 count = 1
 check = "and one to be answered silences none of them"
+
+[[sabotage]]
+name = "a sky is merged into bands"
+file = "src/graphics/graphics.cpp"
+find = "static const int kMergeWidth = 6;"
+into = "static const int kMergeWidth = 40;"
+count = 1
+check = "sixel: a gradient of few colours keeps its steps"
+
+[[sabotage]]
+name = "near shades are never sent as one"
+file = "src/graphics/graphics.cpp"
+find = "if (near.count() * 2 <= reg.size()) merge("
+into = "if (near.count() < 0) merge("
+count = 1
+check = "sixel: a dense colour cluster is quantised rather than sent one register per shade"
+
+[[sabotage]]
+name = "a photograph shares sixteen registers"
+file = "src/graphics/graphics.cpp"
+find = "shared(tones, 256, kMergeWidth);"
+into = "shared(tones, 16, kMergeWidth);"
+count = 1
+check = "sixel: more colours than registers share them, near to their own and every pixel still painted"
