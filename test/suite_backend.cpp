@@ -6279,6 +6279,9 @@ int suite_backend() {
 					      && out.contains("end"),
 					      "a title with a C1 control in it is still sent,"
 					      " and the text around it survives");
+					CHECK(out.contains("safemid end"),
+					      "and a line separator in it leaves a space, not one"
+					      " word");
 					CHECK(!has_c1 && !has_sep,
 					      "and no C1 control or line separator reaches the"
 					      " wire inside it -- U+009C is ST, which would end"
@@ -9230,6 +9233,14 @@ int suite_backend() {
 			run(QByteArray(), [&](AnsiBackend &nb) { nb.notify(note); wezterm = take(); });
 			qputenv("TERM_PROGRAM", "iTerm.app");
 			run(QByteArray(), [&](AnsiBackend &nb) { nb.notify(note); iterm = take(); });
+			// Two lines of text, which every one of them runs together if the
+			// break is only dropped.
+			Qtty::Notification lines;
+			lines.title = QStringLiteral("Copy\r\ndone");
+			lines.body = QStringLiteral("3 files copied\r\n1\tfailed\033");
+			QByteArray lines_old, lines_99;
+			run(QByteArray(), [&](AnsiBackend &nb) { nb.notify(lines); lines_old = take(); });
+			run(can, [&](AnsiBackend &nb) { nb.notify(lines); lines_99 = take(); });
 
 			const QByteArray t64 = QByteArray("Back]up;").toBase64();
 			const QByteArray b64 = QByteArray("f\xc3\xa4rdig").toBase64();
@@ -9262,6 +9273,13 @@ int suite_backend() {
 			      && iterm.contains("\033]9;Back]up,: f\xc3\xa4rdig\033\\"),
 			      "and one that names itself is sent the older sequence it has,"
 			      " no semicolon left to end the title early");
+			CHECK(lines_old.contains("\033]9;Copy done: 3 files copied 1 failed\033\\"),
+			      "a notification of two lines keeps its words apart on one");
+			CHECK(lines_99.contains(QByteArray("Copy done").toBase64())
+			      && lines_99.contains(
+			             QByteArray("3 files copied\n1 failed").toBase64()),
+			      "and its body keeps the lines where the sequence can carry"
+			      " them");
 			::close(n_in);
 			::close(n_out);
 			::close(nm);
@@ -11870,7 +11888,7 @@ int suite_exec() {
 			CHECK(nasty.count('\033') == 2,
 			      "an escape inside a title does not reach the terminal");
 			CHECK(!nasty.contains('\007') && !nasty.contains('\n')
-			      && nasty.contains("a]0;evilbc"),
+			      && nasty.contains("a]0;evilb c"),
 			      "nor any other control character, and what is left of the "
 			      "title is still shown");
 			// Bounded, because this goes out on every change and a terminal

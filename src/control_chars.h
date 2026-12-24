@@ -126,6 +126,49 @@ inline QString without_controls(const QString &s) {
 	return out;
 }
 
+// ONE LINE OF IT, for a title and for what a notification shows. What parted
+// two words goes on parting them: a line break or a tab, any number together,
+// is one space, and dropped with the rest it left "3 files copied1 failed".
+inline bool parts_words(char32_t u) {
+	return (u >= 0x09 && u <= 0x0d) || u == 0x85 || u == 0x2028 || u == 0x2029;
+}
+
+inline QString one_line(const QString &s) {
+	if (!has_control(s)) return s;
+	QString out;
+	out.reserve(s.size());
+	bool parted = false;
+	for (const QChar c : s) {
+		if (parts_words(c.unicode())) { parted = true; continue; }
+		if (is_control(c.unicode())) continue;
+		if (parted && !out.isEmpty() && !out.endsWith(QLatin1Char(' '))
+		    && c != QLatin1Char(' '))
+			out += QLatin1Char(' ');
+		parted = false;
+		out += c;
+	}
+	return out;
+}
+
+// The same with its lines kept, each ended by a newline and nothing else, for
+// a text sent where a newline is not read as a control.
+inline QString plain_lines(const QString &s) {
+	if (!has_control(s)) return s;
+	QString even = s;
+	even.replace(QLatin1String("\r\n"), QLatin1String("\n"));
+	QString out, line;
+	for (const QChar c : even) {
+		const char16_t u = c.unicode();
+		if (parts_words(u) && u != 0x09) {
+			out += one_line(line) + QLatin1Char('\n');
+			line.clear();
+		} else {
+			line += c;
+		}
+	}
+	return out + one_line(line);
+}
+
 // A CELL SUBSTITUTES WHERE A TITLE STRIPS, and the difference is columns.
 // Dropping a glyph's only character leaves a cell with nothing to emit, so
 // every cell after it on the row moves one left -- a corrupted frame rather

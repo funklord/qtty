@@ -539,7 +539,7 @@ check = "next_window moves to another window and previous_window"
 # they replace, which is what the loop used to be.
 name = "a title keeps C1 controls and line separators"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tQString safe = without_controls(title);"
+find = "\tQString safe = one_line(title);"
 into = "\tQString safe;\n\tfor (const QChar c : title)\n\t\tif (c.unicode() >= 0x20 && c.unicode() != 0x7f) safe += c;"
 count = 1
 check = "and no C1 control or line separator reaches the wire inside it -- U+009C is ST, which would end the OSC string and let what follows be executed"
@@ -547,7 +547,7 @@ check = "and no C1 control or line separator reaches the wire inside it -- U+009
 [[sabotage]]
 name = "a title goes out with its control characters intact"
 file = "src/backend/ansi/ansi_backend.cpp"
-find = "\tQString safe = without_controls(title);"
+find = "\tQString safe = one_line(title);"
 into = "\tQString safe = title;"
 count = 1
 check = "an escape inside a title does not reach the terminal"
@@ -13907,6 +13907,30 @@ find = "\t\t\tbackend_->present(cells, pix & low);\n"
 into = ""
 count = 1
 check = "and that row goes out as text, with the overlay in half blocks"
+
+[[sabotage]]
+name = "a line break in a title joins two words"
+file = "src/control_chars.h"
+find = "if (parts_words(c.unicode())) { parted = true; continue; }"
+into = "if (parts_words(c.unicode())) continue;"
+count = 1
+check = "and a line separator in it leaves a space, not one word"
+
+[[sabotage]]
+name = "a line break in a notification joins two words"
+file = "src/control_chars.h"
+find = "if (parts_words(c.unicode())) { parted = true; continue; }"
+into = "if (parts_words(c.unicode())) continue;"
+count = 1
+check = "a notification of two lines keeps its words apart on one"
+
+[[sabotage]]
+name = "a notification's body loses its lines"
+file = "src/backend/ansi/ansi_backend.cpp"
+find = "? plain_lines(n.body)"
+into = "? one_line(n.body)"
+count = 1
+check = "and its body keeps the lines where the sequence can carry them"
 
 [[sabotage]]
 name = "a row written under a sixel frame stands for the whole screen"

@@ -44,8 +44,10 @@ bool notifications_available();
 
 // Sends `n` to the terminal. False where nothing was sent -- no terminal, one
 // not known to show any, one handed to a child by shell_out(), an empty title
-// and body. Control characters are dropped, and each text is cut at 2048
-// bytes of UTF-8, the most one OSC 99 sequence carries.
+// and body. Control characters are dropped, a line break or a tab in the title
+// becoming a space; the body keeps its lines where the terminal has OSC 99, and
+// they too are parted by spaces elsewhere. Each text is cut at 2048 bytes of
+// UTF-8, the most one OSC 99 sequence carries.
 bool notify(const Notification &n);
 
 } // namespace Qtty

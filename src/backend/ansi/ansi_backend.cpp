@@ -2474,8 +2474,10 @@ static QByteArray utf8_at_most(const QString &text, int most) {
 bool AnsiBackend::notify(const Notification &n) {
 	constexpr int kMost = 2048;                // what one OSC 99 payload carries
 	const NotifyBy by = notify_by();
-	QByteArray title = utf8_at_most(without_controls(n.title), kMost);
-	QByteArray body = utf8_at_most(without_controls(n.body), kMost);
+	QByteArray title = utf8_at_most(one_line(n.title), kMost);
+	// In base64 a body keeps its lines; the older two have one line for it.
+	QByteArray body = utf8_at_most(by == NotifyBy::Osc99 ? plain_lines(n.body)
+	                                                     : one_line(n.body), kMost);
 	if (by == NotifyBy::Nothing || !active_ || (title.isEmpty() && body.isEmpty())) {
 		qCInfo(lc_notify, "a notification of %d byte(s) was not sent: %s",
 		       int(title.size() + body.size()),
@@ -3195,7 +3197,9 @@ void AnsiBackend::set_title(const QString &title) {
 	// the cell one turned out to read a single character where this one
 	// reads them all -- so the narrower spelling survived unifying the
 	// predicate, in the half nobody re-read. 8.578.
-	QString safe = without_controls(title);
+	//
+	// A line break in one is a space, as a desktop's title bar shows it.
+	QString safe = one_line(title);
 
 	// Bounded, because this goes out on every title change and a terminal
 	// has to keep it. The cut is at a character rather than a byte so a
