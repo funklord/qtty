@@ -597,9 +597,11 @@ QPixmap icon_on_ground(const QPixmap &pm, const QPalette &palette, const Cell *c
 	for (int y = 0; y < img.height(); ++y)
 		for (int x = 0; x < img.width(); ++x) {
 			const QRgb v = img.pixel(x, y);
-			if (qAlpha(v) < 128) continue;
+			// What shows is as strong as it is laid on: a disabled icon is
+			// a dark one at half strength. A soft shadow is no ink at all.
+			if (qAlpha(v) < 64) continue;
 			++inked;
-			if (qAbs(qGray(v) - under) >= 48) ++seen;
+			if (qAbs(qGray(v) - under) * qAlpha(v) >= 48 * 255) ++seen;
 		}
 	out = pm;
 	if (seen * 4 < inked) {
@@ -1471,8 +1473,11 @@ static bool of_a_main_window(const QWidget *w) {
 	const QWidget *const in = w->parentWidget();
 	if (const auto *dock = qobject_cast<const QDockWidget *>(in))
 		return w == dock->widget() || w == dock->titleBarWidget();
+	// A dock is the program's whatever it is called: Qt Designer calls its own
+	// qt_designer_propertyeditor and the like, and one's title was gone.
 	return qobject_cast<const QMainWindow *>(in) && placed_by_qt(w)
-	       && !w->objectName().startsWith(QLatin1String("qt_"));
+	       && (qobject_cast<const QDockWidget *>(w)
+	           || !w->objectName().startsWith(QLatin1String("qt_")));
 }
 
 bool GridGuard::is_exempt(const QWidget *w) {

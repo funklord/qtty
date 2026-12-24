@@ -13988,3 +13988,19 @@ find = "\tif (cell && cell->attrs.testFlag(Attr::Reverse))\n\t\tunder"
 into = "\tif (false)\n\t\tunder"
 count = 1
 check = "and one in a list has it but for the row that is selected"
+
+[[sabotage]]
+name = "a faint dark icon counts as nothing drawn"
+file = "src/grid/grid_style.cpp"
+find = "if (qAlpha(v) < 64) continue;"
+into = "if (qAlpha(v) < 128) continue;"
+count = 1
+check = "and a black icon that is half transparent has it too"
+
+[[sabotage]]
+name = "a dock named as Qt names its own is off the grid"
+file = "src/grid/grid_style.cpp"
+find = "(qobject_cast<const QDockWidget *>(w)\n"
+into = "(w->isWindow()\n"
+count = 1
+check = "a main window's docks and what is in them are on whole cells"

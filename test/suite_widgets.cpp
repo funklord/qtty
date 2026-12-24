@@ -13170,6 +13170,8 @@ int suite_widgets() {
 		win.setAttribute(Qt::WA_DontShowOnScreen);
 		const auto dock = [&win](const char *title, Qt::DockWidgetArea area) {
 			auto *d = new QDockWidget(QString::fromLatin1(title), &win);
+			// As Qt Designer calls its own, and Qt what it makes itself.
+			d->setObjectName(QStringLiteral("qt_program_dock"));
 			auto *stack = new QStackedWidget;
 			stack->addWidget(new QPlainTextEdit);
 			d->setWidget(stack);

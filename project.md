@@ -88,7 +88,7 @@ frame's cached insets, and the contract that said one event filter where
 there are seven), the sabotage spec at 1106 entries, what a full sweep
 costs, and what each blocked thing waits for.
 
-3159 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
+3161 checks, 0 failures (2026-12-24). **The duration is 8.54 seconds of user time, taken
 2026-11-18 over 2534 of them** -- `/usr/bin/time
 ./build-test/qtty-tests`, best of three: 8.54, 9.52, 12.58 user, 1.20 to
 1.38 sys, 19.86 to 32.86 wall. **The load was 18.26** one-minute, rising
@@ -66190,3 +66190,14 @@ view: in Qt Creator's New File only the selected row, light behind its icon, had
 one. `icon_on_ground()` is asked by both writers of an item now, of the cell the
 picture begins in, so a selected row keeps the icon as it is. The answer is kept
 in the pixmap cache, a list asking it of every picture in every frame.
+
+### 8.890 A dock named as Qt names its own, and icons at half strength (2026-12-24)
+
+Qt Designer's Property Editor had no title. What a main window arranges is put on
+whole cells, except what is named `qt_...`, which is Qt's own furniture; Designer
+calls its docks that, and one at 17.4 rows had its title's row written over by the
+separator. A dock is on the grid whatever its name.
+
+A disabled icon is a dark one at half strength, and `icon_on_ground()` passed over
+every pixel under half: Okular's page arrows were dark grey on black. A pixel
+counts by how strongly it is laid on, from a quarter up; below that is a shadow.

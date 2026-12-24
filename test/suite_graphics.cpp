@@ -4065,12 +4065,12 @@ int suite_graphics() {
 			if (ci.pixmap.toImage().pixelColor(0, 0) == light) ++grounds;
 		CHECK(grounds == 1, "a black icon on a black terminal has the button's"
 		      " colour behind it, and only that one");
-		const auto listed = [&](bool delegate) {
+		const auto listed = [&](bool delegate, const QPixmap &picture) {
 			QListWidget list;
 			list.setAttribute(Qt::WA_DontShowOnScreen);
 			if (delegate) list.setItemDelegate(new Qtty::CellItemDelegate(&list));
 			for (const char *name : { "one", "two", "three" })
-				new QListWidgetItem(QIcon(arrow), QLatin1String(name), &list);
+				new QListWidgetItem(QIcon(picture), QLatin1String(name), &list);
 			list.resize(GridMetrics::cells(20, 6));
 			list.setCurrentRow(1);
 			list.show();
@@ -4084,10 +4084,20 @@ int suite_graphics() {
 				    ? QLatin1Char('+') : QLatin1Char('-');
 			return has;
 		};
-		CHECK(listed(false) == QStringLiteral("+-+"),
+		CHECK(listed(false, arrow) == QStringLiteral("+-+"),
 		      "and one in a list has it but for the row that is selected");
-		CHECK(listed(true) == QStringLiteral("+-+"),
+		CHECK(listed(true, arrow) == QStringLiteral("+-+"),
 		      "as one drawn by the delegate has");
+		// As a theme's disabled icon is: the same at under half its strength.
+		QPixmap faint(arrow.size());
+		faint.fill(Qt::transparent);
+		{
+			QPainter p(&faint);
+			p.setOpacity(0.4);
+			p.drawPixmap(0, 0, arrow);
+		}
+		CHECK(listed(false, faint) == QStringLiteral("+-+"),
+		      "and a black icon that is half transparent has it too");
 		Qtty::release_terminal(&t);
 		Qtty::set_pixel_surfaces(pictures);
 	}
