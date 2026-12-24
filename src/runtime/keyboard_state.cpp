@@ -70,7 +70,8 @@ void KeyboardState::clear() {
 	const auto down = d->down;
 	d->down.clear();
 	d->timer->stop();
-	for (auto it = down.cbegin(); it != down.cend(); ++it)
+	const QPointer<KeyboardState> self(this);
+	for (auto it = down.cbegin(); self && it != down.cend(); ++it)
 		emit released(it.key(), it.value().scan);
 }
 
@@ -100,11 +101,16 @@ void KeyboardState::expire() {
 		++it;
 	}
 	if (next >= 0) d->timer->start(int(next - now));
-	for (const auto &g : gone) emit released(g.first, g.second);
+	// The answer to one may close the view, and this with it.
+	const QPointer<KeyboardState> self(this);
+	for (const auto &g : gone)
+		if (self) emit released(g.first, g.second);
 }
 
 bool KeyboardState::eventFilter(QObject *o, QEvent *e) {
 	if (o != d->widget) return false;
+	// What hears of a key may delete the widget, and this with it.
+	const QPointer<KeyboardState> self(this);
 	switch (e->type()) {
 	case QEvent::KeyPress: {
 		const auto *k = static_cast<QKeyEvent *>(e);
@@ -127,7 +133,7 @@ bool KeyboardState::eventFilter(QObject *o, QEvent *e) {
 		if (!real) h.until = d->clock.elapsed() + d->first;
 		d->down.insert(key, h);
 		emit pressed(key, h.scan);
-		if (!real) expire();
+		if (self && !real) expire();
 		break;
 	}
 	case QEvent::KeyRelease: {
@@ -152,7 +158,7 @@ bool KeyboardState::eventFilter(QObject *o, QEvent *e) {
 	default:
 		break;
 	}
-	return false;
+	return !self;                          // no widget is left to deliver it to
 }
 
 } // namespace Qtty

@@ -12888,3 +12888,39 @@ find = "\ttyped_ahead_.chop(answer.size());"
 into = "\ttyped_ahead_.clear();"
 count = 1
 check = "a key typed before the terminal is handed over is the program's when it comes back, and one after it the next program's"
+
+[[sabotage]]
+name = "a view closed by one key let go hears of the next"
+file = "src/runtime/keyboard_state.cpp"
+find = "\t\tif (self) emit released(g.first, g.second);"
+into = "\t\temit released(g.first, g.second);"
+count = 1
+expect = "crash"
+check = "a view that a key let go closes hears of no other key let go with it"
+
+[[sabotage]]
+name = "a view closed as the focus leaves hears of the next key"
+file = "src/runtime/keyboard_state.cpp"
+find = "\tfor (auto it = down.cbegin(); self && it != down.cend(); ++it)"
+into = "\tfor (auto it = down.cbegin(); it != down.cend(); ++it)"
+count = 1
+expect = "crash"
+check = "nor where the keys are let go because the focus left"
+
+[[sabotage]]
+name = "an event goes on to the view that it closed"
+file = "src/runtime/keyboard_state.cpp"
+find = "\treturn !self; "
+into = "\treturn false; "
+count = 1
+expect = "crash"
+check = "nor where the keys are let go because the focus left"
+
+[[sabotage]]
+name = "a view closed by a press is asked which keys ran out"
+file = "src/runtime/keyboard_state.cpp"
+find = "\t\tif (self && !real) expire();"
+into = "\t\tif (!real) expire();"
+count = 1
+expect = "crash"
+check = "and one that a key's press closes is not asked which keys have run out"

@@ -17832,5 +17832,62 @@ int suite_router() {
 		      "and after the arrows went on to the next menu");
 	}
 
+	// ---- a view closed by a key ------------------------------------------
+	//
+	// The answer to a key deletes the view, whose keyboard state goes with it:
+	// to the first of two that run out together, to the first of two let go as
+	// the focus leaves, and to a press. Its memory is wiped, so that a second
+	// signal from it is a crash and not luck.
+	{
+		struct Wiped : Qtty::KeyboardState {
+			using KeyboardState::KeyboardState;
+			static void operator delete(void *p, size_t n) {
+				volatile char *const c = static_cast<char *>(p);
+				for (size_t i = 0; i < n; ++i) c[i] = 0;
+				::operator delete(p);
+			}
+		};
+		enum { RunOut, FocusOut, Pressed };
+		const auto closes = [](int by) {
+			QPointer<QWidget> view = new QWidget;
+			auto *keys = new Wiped(view);
+			keys->set_hold(by == RunOut ? 20 : 5000, 20);
+			int heard = 0;
+			const auto close = [&] {
+				++heard;
+				delete view.data();
+			};
+			if (by == Pressed)
+				QObject::connect(keys, &Qtty::KeyboardState::pressed, qApp, close);
+			else
+				QObject::connect(keys, &Qtty::KeyboardState::released, qApp, close);
+			for (const int key : {int(Qt::Key_A), int(Qt::Key_B)}) {
+				if (!view) break;
+				QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+				QApplication::sendEvent(view, &press);
+			}
+			if (by == RunOut) QThread::msleep(40);
+			if (by == FocusOut) {
+				QFocusEvent out(QEvent::FocusOut);
+				QApplication::sendEvent(view, &out);
+			}
+			QElapsedTimer waited;
+			waited.start();
+			while (view && waited.elapsed() < 2000)
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+			const bool gone = !view;
+			delete view.data();
+			return gone && heard == 1;
+		};
+		qApp->setProperty("qtty.key_releases_active", false);
+		CHECK(closes(RunOut), "a view that a key let go closes hears of no"
+		      " other key let go with it");
+		CHECK(closes(FocusOut), "nor where the keys are let go because the"
+		      " focus left");
+		CHECK(closes(Pressed), "and one that a key's press closes is not asked"
+		      " which keys have run out");
+		qApp->setProperty("qtty.key_releases_active", QVariant());
+	}
+
 	return fails;
 }
