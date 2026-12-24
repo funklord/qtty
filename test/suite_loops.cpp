@@ -553,12 +553,15 @@ int suite_loops() {
 			auto *drag4 = new QDrag(&h);
 			drag4->setMimeData(mime4);
 			const int drops_before = t->drops, enters_before = t->enters;
+			bool cancelled = false;
 			QTimer::singleShot(0, [&] {
 				// The target is offered the drag first, or cancelling proves
 				// nothing -- an unstarted drag cancels trivially.
 				r.on_mouse({QPoint(2, 0), 1, false, false, true, 0});
 				back_end.handed = 1;
 				sched.render_now();
+				// At once: whatever else ends the loop would hide it.
+				cancelled = !Qtty::drag_active();
 			});
 			bool needed_rescue = false;
 			// A STACK TIMER rather than singleShot(), because this one must not
@@ -588,7 +591,7 @@ int suite_loops() {
 			      "a drag interrupted by a handover was offered to the"
 			      " target first, so the cancel below is not a trivial one");
 			CHECK(ended == Qt::IgnoreAction && t->drops == drops_before
-			      && !needed_rescue,
+			      && cancelled && !needed_rescue,
 			      "and a handover abandons it without a drop, the release"
 			      " that would have ended it having gone to whoever had the"
 			      " terminal");

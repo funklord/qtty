@@ -4797,8 +4797,15 @@ int suite_runtime() {
 		           ? "on screen" : "OFF SCREEN");
 		if (!b.to_text().contains(QStringLiteral("Discard")))
 			printf("info: the frame holds:\n%s", qPrintable(b.to_text()));
+		// And one with no room for a frame beside it, which is moved in for
+		// its own edge and not for its frame's.
+		dlg.resize(GridMetrics::cells(29, 3));
+		dlg.move(25 * cw, 1 * ch);
+		c.compose(b);
+		const int wide_at = dlg.geometry().x() / cw;
+		printf("info: and one of 29 cells sits at x=%d\n", wide_at);
 		CHECK(b.to_text().contains(QStringLiteral("Discard"))
-		      && row5_at == 0,
+		      && row5_at == 0 && wide_at == 1,
 		      "a modal moved past the terminal's right edge slides back onto"
 		      " it, rather than off the screen or taking the window behind"
 		      " it sideways");
